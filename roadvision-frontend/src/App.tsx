@@ -32,9 +32,6 @@ const InspectionTasksPage = lazy(() =>
 const ConstructionTasksPage = lazy(() =>
   import('./pages/ConstructionTasksPage').then((m) => ({ default: m.ConstructionTasksPage }))
 );
-const PatrolModePage = lazy(() =>
-  import('./pages/PatrolModePage').then((m) => ({ default: m.PatrolModePage }))
-);
 const AdminAnalyticsPage = lazy(() =>
   import('./pages/AdminAnalyticsPage').then((m) => ({ default: m.AdminAnalyticsPage }))
 );
@@ -49,6 +46,12 @@ const LeaderboardPage = lazy(() =>
 );
 const PhotoGuidePage = lazy(() =>
   import('./pages/PhotoGuidePage').then((m) => ({ default: m.PhotoGuidePage }))
+);
+const NotificationsPage = lazy(() =>
+  import('./pages/NotificationsPage').then((m) => ({ default: m.NotificationsPage }))
+);
+const CitizenFeedbackPage = lazy(() =>
+  import('./pages/CitizenFeedbackPage').then((m) => ({ default: m.CitizenFeedbackPage }))
 );
 const IncidentReportsPage = lazy(() =>
   import('./pages/IncidentReportsPage').then((m) => ({ default: m.IncidentReportsPage }))
@@ -75,22 +78,32 @@ export function App() {
                   <Route path="/photo-guide" element={<PhotoGuidePage />} />
                   <Route path="/incidents/:id" element={<IncidentDossierPage />} />
 
-                  {/* Tuyến Tuần Tra AI Chuyên Nghiệp: Dành riêng cho Kỹ thuật viên / Tuần tra viên & Admin */}
-                  <Route
-                    path="/patrol"
-                    element={
-                      <ProtectedRoute allowedRoles={['ROLE_STAFF', 'ROLE_ADMIN']}>
-                        <PatrolModePage />
-                      </ProtectedRoute>
-                    }
-                  />
-
                   {/* Tuyến Công Dân (Citizen & Admin): Lịch sử phản ánh */}
                   <Route
                     path="/my-reports"
                     element={
                       <ProtectedRoute allowedRoles={['ROLE_CITIZEN', 'ROLE_ADMIN']}>
                         <MyReportsPage />
+                      </ProtectedRoute>
+                    }
+                  />
+
+                  {/* Tuyến Trung Tâm Thông Báo (Tất cả vai trò đã đăng nhập) */}
+                  <Route
+                    path="/notifications"
+                    element={
+                      <ProtectedRoute allowedRoles={['ROLE_CITIZEN', 'ROLE_STAFF', 'ROLE_ADMIN']}>
+                        <NotificationsPage />
+                      </ProtectedRoute>
+                    }
+                  />
+
+                  {/* Tuyến Phản Hồi & Đánh Giá Dịch Vụ (Pha 5: Nghiệm thu & Chấm sao) */}
+                  <Route
+                    path="/feedback"
+                    element={
+                      <ProtectedRoute allowedRoles={['ROLE_CITIZEN', 'ROLE_ADMIN']}>
+                        <CitizenFeedbackPage />
                       </ProtectedRoute>
                     }
                   />

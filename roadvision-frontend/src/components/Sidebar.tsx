@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useNotifications } from '../context/NotificationContext';
+import { AuthModal } from './AuthModal';
 import {
   Shield,
   LayoutDashboard,
@@ -21,6 +23,14 @@ import {
   BookOpen,
   History,
   Settings,
+  ClipboardList,
+  Bell,
+  MessageSquareHeart,
+  User,
+  LogOut,
+  X,
+  Star,
+  Sparkles,
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -37,7 +47,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   setIsMobileOpen,
 }) => {
   const location = useLocation();
-  const { user } = useAuth();
+  const { user, logout, switchRoleWithCredentials } = useAuth();
+  const { unreadCount } = useNotifications();
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
+  const [isProfileModalOpen, setIsProfileModalOpen] = useState<boolean>(false);
 
   const isActive = (path: string) => {
     if (path === '/') return location.pathname === '/';
@@ -149,21 +162,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <div className="border-t border-[#243048] my-2" />
               )}
               <nav className="space-y-1">
-                {/* 1. Tuần tra Tuyến đường: Nhân viên thuộc Tổ Tuần tra (PATROL) / Khẩn cấp */}
-                {(user?.teamType === 'PATROL' || user?.teamType === 'EMERGENCY' || (!user?.teamType && user?.email?.includes('patrol'))) && (
-                  <Link
-                    to="/patrol"
-                    onClick={closeMobile}
-                    className={navItemClass('/patrol')}
-                    title="Tuần tra tuyến đường bằng Camera AI hành trình"
-                  >
-                    <Video className="w-4 h-4 shrink-0 text-cyan-400" />
-                    {!isCollapsed && <span>Tuần tra Tuyến đường (AI)</span>}
-                  </Link>
-                )}
-
-                {/* 2. Khảo sát hiện trường: Nhân viên thuộc Tổ Khảo sát (INSPECTION) / Khẩn cấp */}
-                {(user?.teamType === 'INSPECTION' || user?.teamType === 'EMERGENCY' || (!user?.teamType && !user?.email?.includes('khu4') && !user?.email?.includes('patrol'))) && (
+                {/* 1. Khảo sát hiện trường: Nhân viên thuộc Tổ Khảo sát (INSPECTION) / Khẩn cấp */}
+                {(user?.teamType === 'INSPECTION' || user?.teamType === 'EMERGENCY' || (!user?.teamType && !user?.email?.includes('khu4'))) && (
                   <Link
                     to="/inspection-tasks"
                     onClick={closeMobile}
@@ -257,16 +257,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
               )}
               <nav className="space-y-1">
                 <Link
-                  to="/patrol"
-                  onClick={closeMobile}
-                  className={navItemClass('/patrol')}
-                  title="Kế hoạch giao ca, giám sát hành trình GPS & phân tích AI tuyến đường"
-                >
-                  <Video className="w-4 h-4 shrink-0 text-cyan-400" />
-                  {!isCollapsed && <span>Quản lý tuần tra (AI)</span>}
-                </Link>
-
-                <Link
                   to="/admin/teams"
                   onClick={closeMobile}
                   className={navItemClass('/admin/teams')}
@@ -309,8 +299,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           )}
 
-          {/* GROUP 4: DỊCH VỤ DÀNH RIÊNG CHO CÔNG DÂN (ROLE_CITIZEN) */}
-          {user?.role === 'ROLE_CITIZEN' && (
+          {/* GROUP 4: DỊCH VỤ DÀNH RIÊNG CHO CÔNG DÂN (ROLE_CITIZEN HOẶC KHÁCH) */}
+          {(!user || user.role === 'ROLE_CITIZEN') && (
             <div>
               {!isCollapsed ? (
                 <div className="px-3 pb-2 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
@@ -320,16 +310,54 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <div className="border-t border-[#243048] my-2" />
               )}
               <nav className="space-y-1">
+                {/* 1. Phản ánh của tôi */}
                 <Link
                   to="/my-reports"
                   onClick={closeMobile}
                   className={navItemClass('/my-reports')}
-                  title="Lịch sử phản ánh của tôi"
+                  title="Danh sách và tiến độ các phản ánh của tôi"
                 >
-                  <FileText className="w-4 h-4 shrink-0 text-emerald-400" />
-                  {!isCollapsed && <span>Lịch sử phản ánh</span>}
+                  <ClipboardList className="w-4 h-4 shrink-0 text-emerald-400" />
+                  {!isCollapsed && <span>Phản ánh của tôi</span>}
                 </Link>
 
+                {/* 2. Thông báo */}
+                <Link
+                  to="/notifications"
+                  onClick={closeMobile}
+                  className={navItemClass('/notifications')}
+                  title="Trung tâm thông báo & Cảnh báo an toàn"
+                >
+                  <div className="relative shrink-0">
+                    <Bell className="w-4 h-4 text-rose-400" />
+                    {unreadCount > 0 && (
+                      <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
+                    )}
+                  </div>
+                  {!isCollapsed && (
+                    <div className="flex items-center justify-between flex-1">
+                      <span>Thông báo</span>
+                      {unreadCount > 0 && (
+                        <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-rose-500 text-white">
+                          {unreadCount > 99 ? '99+' : unreadCount}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </Link>
+
+                {/* 3. Phản hồi & đánh giá */}
+                <Link
+                  to="/feedback"
+                  onClick={closeMobile}
+                  className={navItemClass('/feedback')}
+                  title="Nghiệm thu mặt đường & Đánh giá chất lượng phục vụ"
+                >
+                  <MessageSquareHeart className="w-4 h-4 shrink-0 text-sky-400" />
+                  {!isCollapsed && <span>Phản hồi & đánh giá</span>}
+                </Link>
+
+                {/* 4. Bảng vinh danh */}
                 <Link
                   to="/leaderboard"
                   onClick={closeMobile}
@@ -340,20 +368,197 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   {!isCollapsed && <span>Bảng vinh danh</span>}
                 </Link>
 
+                {/* 5. Cẩm nang chụp ảnh */}
                 <Link
                   to="/photo-guide"
                   onClick={closeMobile}
                   className={navItemClass('/photo-guide')}
                   title="Cẩm nang chụp ảnh hiện trường chuẩn AI"
                 >
-                  <BookOpen className="w-4 h-4 shrink-0 text-sky-400" />
+                  <BookOpen className="w-4 h-4 shrink-0 text-cyan-400" />
                   {!isCollapsed && <span>Cẩm nang chụp ảnh</span>}
                 </Link>
               </nav>
             </div>
           )}
         </div>
+
+        {/* 3. Chân Sidebar: Tài khoản cá nhân */}
+        <div className="p-3 border-t border-[#243048]">
+          <button
+            type="button"
+            onClick={() => {
+              if (user) {
+                setIsProfileModalOpen(true);
+              } else {
+                setIsAuthModalOpen(true);
+              }
+            }}
+            className={`w-full flex items-center justify-between p-2 rounded-xl text-slate-300 hover:text-white hover:bg-[#25324d] transition-colors cursor-pointer group ${
+              isCollapsed ? 'justify-center' : ''
+            }`}
+            title="Tài khoản cá nhân & Cài đặt"
+          >
+            <div className="flex items-center gap-2.5 overflow-hidden">
+              <div className="w-8 h-8 rounded-lg bg-slate-800 border border-slate-700 flex items-center justify-center text-slate-300 group-hover:text-white group-hover:border-slate-500 transition-colors shrink-0">
+                <User className="w-4 h-4" />
+              </div>
+              {!isCollapsed && (
+                <div className="flex flex-col text-left overflow-hidden">
+                  <span className="text-xs font-semibold text-slate-200 truncate group-hover:text-white">
+                    {user?.fullName || 'Tài khoản cá nhân'}
+                  </span>
+                  <span className="text-[10px] text-slate-400 truncate">
+                    {user?.role === 'ROLE_ADMIN'
+                      ? 'Quản trị viên'
+                      : user?.role === 'ROLE_STAFF'
+                      ? 'Kỹ thuật viên'
+                      : user?.role === 'ROLE_CITIZEN'
+                      ? 'Công dân đô thị'
+                      : 'Đăng nhập / Đăng ký'}
+                  </span>
+                </div>
+              )}
+            </div>
+            {!isCollapsed && (
+              <Settings className="w-4 h-4 text-slate-400 group-hover:text-white group-hover:rotate-45 transition-transform duration-200 shrink-0 ml-2" />
+            )}
+          </button>
+        </div>
       </aside>
+
+      {/* Modal Đăng nhập / Đăng ký khi chưa có tài khoản */}
+      <AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} />
+
+      {/* Popover / Modal thông tin tài khoản cá nhân khi đã đăng nhập */}
+      {isProfileModalOpen && user && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-sm w-full overflow-hidden">
+            {/* Header */}
+            <div className="p-5 bg-gradient-to-br from-slate-900 to-blue-950 text-white relative">
+              <button
+                onClick={() => setIsProfileModalOpen(false)}
+                className="absolute top-4 right-4 text-slate-400 hover:text-white transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-2xl bg-blue-600 text-white font-bold text-lg flex items-center justify-center shadow-lg shadow-blue-500/30">
+                  {user.fullName?.charAt(0) || 'U'}
+                </div>
+                <div>
+                  <h3 className="font-bold text-base text-white">{user.fullName}</h3>
+                  <p className="text-xs text-slate-300 font-mono">{user.email}</p>
+                  <span className="inline-block mt-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-500/30 text-blue-200 border border-blue-400/30">
+                    {user.role === 'ROLE_ADMIN'
+                      ? 'Quản trị viên Ban QL'
+                      : user.role === 'ROLE_STAFF'
+                      ? 'Kỹ thuật viên hiện trường'
+                      : 'Công dân giám sát đô thị'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Body */}
+            <div className="p-5 space-y-4 text-xs">
+              {/* Điểm uy tín cho công dân */}
+              {user.role === 'ROLE_CITIZEN' && (
+                <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200 text-amber-900 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Trophy className="w-4 h-4 text-amber-600" />
+                    <div>
+                      <span className="font-bold block">Điểm uy tín công dân:</span>
+                      <span className="text-[11px] text-amber-700">Đóng góp tích cực cho thành phố</span>
+                    </div>
+                  </div>
+                  <span className="text-lg font-mono font-extrabold text-amber-600">
+                    {user.reputationScore ?? 50}
+                  </span>
+                </div>
+              )}
+
+              {/* Chuyển nhanh tài khoản demo 1-Click */}
+              <div className="space-y-2">
+                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
+                  Chuyển nhanh tài khoản (1-Click)
+                </span>
+                <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      switchRoleWithCredentials('citizen.an@gmail.com');
+                      setIsProfileModalOpen(false);
+                    }}
+                    className={`p-2 rounded-xl text-left border font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
+                      user.role === 'ROLE_CITIZEN'
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-800 font-bold'
+                        : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
+                    }`}
+                  >
+                    <span>👤 Dân (An)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      switchRoleWithCredentials('admin@roadcare.gov.vn');
+                      setIsProfileModalOpen(false);
+                    }}
+                    className={`p-2 rounded-xl text-left border font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
+                      user.role === 'ROLE_ADMIN'
+                        ? 'bg-rose-50 border-rose-300 text-rose-800 font-bold'
+                        : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
+                    }`}
+                  >
+                    <span>👑 Admin</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      switchRoleWithCredentials('staff.khu4@roadcare.gov.vn');
+                      setIsProfileModalOpen(false);
+                    }}
+                    className={`p-2 rounded-xl text-left border font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
+                      user.email?.includes('khu4')
+                        ? 'bg-amber-50 border-amber-300 text-amber-800 font-bold'
+                        : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
+                    }`}
+                  >
+                    <span>👷 Thi công</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Nút Đăng xuất */}
+              <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsProfileModalOpen(false);
+                    setIsAuthModalOpen(true);
+                  }}
+                  className="text-xs text-blue-600 hover:text-blue-700 font-semibold cursor-pointer"
+                >
+                  Đăng nhập tài khoản khác
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    logout();
+                    setIsProfileModalOpen(false);
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Đăng xuất</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 };

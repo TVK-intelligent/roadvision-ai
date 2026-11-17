@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { authApi } from '../services/authApi';
-import { Shield, ShieldCheck, Lock, Mail, User, Phone, AlertCircle, X, Compass, HardHat, ArrowRight, Video } from 'lucide-react';
+import { Shield, ShieldCheck, Lock, Mail, User, Phone, AlertCircle, AlertTriangle, X, Compass, HardHat, ArrowRight } from 'lucide-react';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -33,15 +33,15 @@ const DEMO_ACCOUNTS: DemoAccount[] = [
     description: 'Điều hành toàn diện, duyệt thẩm định & giao việc',
   },
   {
-    id: 'PATROL',
-    label: '2. Đội trưởng Tuần tra (AI)',
-    roleBadge: 'Tổ Tuần tra',
-    fullName: 'Trần Tuần Kiểm (Phía Bắc Hà Nội)',
-    email: 'patrol.khu1@roadcare.gov.vn',
-    icon: <Video className="w-4 h-4 text-cyan-600 shrink-0" />,
-    badgeClass: 'bg-cyan-100 text-cyan-800 border-cyan-200',
-    cardClass: 'hover:border-cyan-400 hover:bg-cyan-50/50 border-cyan-200/80 bg-cyan-50/20',
-    description: 'Chạy xe camera AI tuần đường & lập sổ nhật ký ca',
+    id: 'EMERGENCY',
+    label: '2. Đội trưởng Cơ động Khẩn cấp',
+    roleBadge: 'Tổ Khẩn cấp 24/7',
+    fullName: 'Lê Văn Miền Trung',
+    email: 'staff.khu2@roadcare.gov.vn',
+    icon: <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />,
+    badgeClass: 'bg-rose-100 text-rose-800 border-rose-200',
+    cardClass: 'hover:border-rose-400 hover:bg-rose-50/50 border-rose-200/80 bg-rose-50/20',
+    description: 'Ứng cứu sạt lở, ngập úng & chướng ngại vật khẩn cấp',
   },
   {
     id: 'INSPECTION',

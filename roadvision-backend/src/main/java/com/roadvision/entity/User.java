@@ -70,6 +70,12 @@ public class User {
     @Column(name = "specialization", length = 150)
     private String specialization;
 
+    @Column(name = "corridor", length = 100)
+    private String corridor;
+
+    @Column(name = "zone_name", length = 150)
+    private String zoneName;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -81,7 +87,7 @@ public class User {
     public User() {
     }
 
-    public User(Long id, String email, String password, String fullName, String phone, Role role, String avatarUrl, Boolean isActive, Integer reputationScore, Integer spamStrikes, LocalDateTime suspendedUntil, String suspendReason, Team team, Boolean isTeamLeader, String specialization, LocalDateTime createdAt, LocalDateTime updatedAt) {
+    public User(Long id, String email, String password, String fullName, String phone, Role role, String avatarUrl, Boolean isActive, Integer reputationScore, Integer spamStrikes, LocalDateTime suspendedUntil, String suspendReason, Team team, Boolean isTeamLeader, String specialization, String corridor, String zoneName, LocalDateTime createdAt, LocalDateTime updatedAt) {
         this.id = id;
         this.email = email;
         this.password = password;
@@ -97,11 +103,13 @@ public class User {
         this.team = team;
         this.isTeamLeader = isTeamLeader != null ? isTeamLeader : false;
         this.specialization = specialization;
+        this.corridor = corridor;
+        this.zoneName = zoneName;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
     }
 
     public User(Long id, String email, String password, String fullName, String phone, Role role, String avatarUrl, Boolean isActive, Integer reputationScore, Integer spamStrikes, LocalDateTime suspendedUntil, String suspendReason, LocalDateTime createdAt, LocalDateTime updatedAt) {
-        this(id, email, password, fullName, phone, role, avatarUrl, isActive, reputationScore, spamStrikes, suspendedUntil, suspendReason, null, false, null, createdAt, updatedAt);
+        this(id, email, password, fullName, phone, role, avatarUrl, isActive, reputationScore, spamStrikes, suspendedUntil, suspendReason, null, false, null, null, null, createdAt, updatedAt);
     }
 }

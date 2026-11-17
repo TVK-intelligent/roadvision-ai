@@ -306,6 +306,13 @@ public class TeamService {
                 ? request.getPassword().trim()
                 : "12345678";
 
+        String corridor = request.getCorridor();
+        String zoneName = request.getZoneName();
+        if (team != null) {
+            corridor = team.getCorridor();
+            zoneName = team.getZoneName();
+        }
+
         User staff = User.builder()
                 .fullName(request.getFullName().trim())
                 .email(request.getEmail().trim().toLowerCase())
@@ -315,6 +322,8 @@ public class TeamService {
                 .team(team)
                 .isTeamLeader(request.getIsTeamLeader() != null ? request.getIsTeamLeader() : false)
                 .specialization(request.getSpecialization())
+                .corridor(corridor)
+                .zoneName(zoneName)
                 .isActive(true)
                 .build();
 
@@ -347,6 +356,12 @@ public class TeamService {
         staff.setFullName(request.getFullName().trim());
         staff.setPhone(request.getPhone() != null ? request.getPhone().trim() : null);
         staff.setSpecialization(request.getSpecialization());
+        if (request.getCorridor() != null) {
+            staff.setCorridor(request.getCorridor());
+        }
+        if (request.getZoneName() != null) {
+            staff.setZoneName(request.getZoneName());
+        }
         if (request.getIsActive() != null) {
             staff.setIsActive(request.getIsActive());
         }
@@ -357,6 +372,8 @@ public class TeamService {
                 Team newTeam = teamRepository.findById(request.getTeamId())
                         .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tổ đội có ID: " + request.getTeamId()));
                 staff.setTeam(newTeam);
+                staff.setCorridor(newTeam.getCorridor());
+                staff.setZoneName(newTeam.getZoneName());
             }
         } else {
             staff.setTeam(null);
@@ -477,15 +494,19 @@ public class TeamService {
         Long teamId = null;
         String teamName = null;
         TeamType teamType = null;
-        String corridor = null;
-        String zoneName = null;
+        String corridor = staff.getCorridor();
+        String zoneName = staff.getZoneName();
 
         if (staff.getTeam() != null) {
             teamId = staff.getTeam().getId();
             teamName = staff.getTeam().getName();
             teamType = staff.getTeam().getTeamType();
-            corridor = staff.getTeam().getCorridor();
-            zoneName = staff.getTeam().getZoneName();
+            if (staff.getTeam().getCorridor() != null) {
+                corridor = staff.getTeam().getCorridor();
+            }
+            if (staff.getTeam().getZoneName() != null) {
+                zoneName = staff.getTeam().getZoneName();
+            }
         }
 
         return StaffResponse.builder()

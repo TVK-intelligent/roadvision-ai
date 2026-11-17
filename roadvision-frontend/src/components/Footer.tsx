@@ -44,11 +44,6 @@ export const Footer: React.FC = () => {
                   Gửi phản ánh sự cố
                 </Link>
               </li>
-              <li>
-                <Link to="/patrol" className="hover:text-blue-600 transition-colors">
-                  Tuần tra video trực tuyến
-                </Link>
-              </li>
             </ul>
           </div>
 

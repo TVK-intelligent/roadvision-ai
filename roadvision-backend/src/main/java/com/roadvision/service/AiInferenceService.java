@@ -11,7 +11,9 @@ import org.springframework.core.io.ResourceLoader;
 import org.springframework.stereotype.Service;
 
 import javax.imageio.ImageIO;
+import java.awt.Graphics2D;
 import java.awt.Rectangle;
+import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.InputStream;
 import java.nio.FloatBuffer;
@@ -179,6 +181,38 @@ public class AiInferenceService {
                     }
                 }
 
+                // PASS 3: VỚI ẢNH ĐỘ PHÂN GIẢI THẤP (< 450px), QUÉT BỔ SUNG PHÓNG ĐẠI BICUBIC ĐỂ BẮT CHI TIẾT VẬT CẢN/NỨT
+                if (origWidth < 450 || origHeight < 350) {
+                    try {
+                        int targetW = Math.max(800, origWidth * 2);
+                        int targetH = (int) ((long) origHeight * targetW / origWidth);
+                        BufferedImage upscaled = new BufferedImage(targetW, targetH, BufferedImage.TYPE_INT_RGB);
+                        Graphics2D g2 = upscaled.createGraphics();
+                        g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+                        g2.drawImage(image, 0, 0, targetW, targetH, null);
+                        g2.dispose();
+
+                        List<ImageTensorUtil.BoundingBox> upBoxes = inferSingleSubImage(
+                                upscaled, modelInputSize, effectiveThreshold, 0, 0, targetW, targetH);
+                        for (ImageTensorUtil.BoundingBox b : upBoxes) {
+                            int origX = Math.round((float) b.getX() * origWidth / targetW);
+                            int origY = Math.round((float) b.getY() * origHeight / targetH);
+                            int origW = Math.round((float) b.getWidth() * origWidth / targetW);
+                            int origH = Math.round((float) b.getHeight() * origHeight / targetH);
+                            allCandidates.add(ImageTensorUtil.BoundingBox.builder()
+                                    .className(b.getClassName())
+                                    .confidence(b.getConfidence())
+                                    .x(origX)
+                                    .y(origY)
+                                    .width(origW)
+                                    .height(origH)
+                                    .build());
+                        }
+                    } catch (Exception ue) {
+                        log.debug("Lỗi quét upscaled pass cho ảnh nhỏ: {}", ue.getMessage());
+                    }
+                }
+
                 if (log.isDebugEnabled()) {
                     for (ImageTensorUtil.BoundingBox c : allCandidates) {
                         log.debug("PRE-NMS {} raw={} [x={}, y={}, w={}, h={}]", c.getClassName(),
@@ -213,13 +247,14 @@ public class AiInferenceService {
                     List<ImageTensorUtil.BoundingBox> nonFloodGhostBoxes = filterPotholesInFlood(sanitizedBoxes, origWidth, origHeight);
 
                     // BƯỚC 3.2: KHỬ XUNG ĐỘT ĐA LỚP
-                    List<ImageTensorUtil.BoundingBox> conflictResolvedBoxes = suppressCrossClassConflicts(nonFloodGhostBoxes, origWidth, origHeight);
+                    List<ImageTensorUtil.BoundingBox> conflictResolvedBoxes = suppressCrossClassConflicts(image, nonFloodGhostBoxes, origWidth, origHeight);
 
                     // BƯỚC 3.3: CHUẨN HÓA VẬT THỂ THEO BỐI CẢNH
                     List<ImageTensorUtil.BoundingBox> calibratedBoxes = calibratePlanAObjects(conflictResolvedBoxes, origWidth, origHeight);
 
-                    // BƯỚC 3.4: HỢP NHẤT DẢI NỨT CÙNG PHƯƠNG & Ổ GÀ TRÙNG LẶP
-                    List<ImageTensorUtil.BoundingBox> mergedBoxes = mergeOverlappingPotholes(mergeCollinearCracks(calibratedBoxes, origWidth, origHeight));
+                    // BƯỚC 3.4: HỢP NHẤT DẢI NỨT CÙNG PHƯƠNG, Ổ GÀ & VẬT CẢN TRÙNG LẶP
+                    List<ImageTensorUtil.BoundingBox> mergedBoxes = mergeOverlappingObstacles(
+                            mergeOverlappingPotholes(mergeCollinearCracks(calibratedBoxes, origWidth, origHeight)));
 
                     // BƯỚC 3.5: THU GỌN KHUNG + LOẠI BOX RÁC
                     List<ImageTensorUtil.BoundingBox> tightenedBoxes = tightenAndFilterBoundingBoxes(image, mergedBoxes);
@@ -320,7 +355,7 @@ public class AiInferenceService {
                     } else if ("POTHOLE".equals(className)) {
                         candidateCollectThresh = Math.max(0.32f, effectiveThreshold * 0.95f);
                     } else if ("ROAD_FLOODING".equals(className)) {
-                        candidateCollectThresh = Math.max(0.25f, effectiveThreshold * 0.85f);
+                        candidateCollectThresh = Math.max(0.16f, effectiveThreshold * 0.85f);
                     } else if ("ROAD_OBSTACLE".equals(className)) {
                         candidateCollectThresh = Math.max(0.22f, effectiveThreshold * 0.80f);
                     } else {
@@ -356,7 +391,7 @@ public class AiInferenceService {
                                 continue;
                             }
                             if (boxAreaRatio > 0.45 || (boxWidthRatio > 0.80 && boxAreaRatio > 0.30)) continue;
-                            if (isLaneMarkingOrPaint(subImg, lx, ly, lw, lh)) {
+                            if (isLaneMarkingOrPaint(subImg, lx, ly, lw, lh) || isBrightRoadMarking(subImg, lx, ly, lw, lh)) {
                                 continue;
                             }
                             if (isShadowArtifact(subImg, lx, ly, lw, lh)) {
@@ -372,7 +407,7 @@ public class AiInferenceService {
                             }
                         } else if ("ROAD_CRACK".equals(className)) {
                             if (boxAreaRatio > 0.80) continue;
-                            if (isLaneMarkingOrPaint(subImg, lx, ly, lw, lh)) {
+                            if (isLaneMarkingOrPaint(subImg, lx, ly, lw, lh) || isBrightRoadMarking(subImg, lx, ly, lw, lh)) {
                                 continue;
                             }
                             if (isShadowArtifact(subImg, lx, ly, lw, lh)) {
@@ -398,16 +433,6 @@ public class AiInferenceService {
                             if (isRoadsideGuardrailOrCurb(subImg, lx, ly, lw, lh, gx, origWidth)) {
                                 continue;
                             }
-                            // Chỉ chuyển đổi thành POTHOLE nếu kích thước nhỏ (hốc trũng / vũng nước nhỏ mặt đường)
-                            // Các vật cản lớn (cây đổ, rào chắn, chướng ngại vật mưa bão) TUYỆT ĐỐI KHÔNG chuyển thành ổ gà
-                            if (boxAreaRatio < 0.15 && boxWidthRatio < 0.35 && lh < origHeight * 0.25f) {
-                                if (isWaterCavity(subImg, lx, ly, lw, lh) || isTruePotholeCavity(subImg, lx, ly, lw, lh)) {
-                                    float obstAspect = (float) lw / Math.max(1, lh);
-                                    if (obstAspect >= 1.25f) {
-                                        className = "POTHOLE";
-                                    }
-                                }
-                            }
                         } else if ("ROAD_FLOODING".equals(className)) {
                             if (boxAreaRatio > 0.85) continue;
                             if ((gy + lh) < origHeight * 0.40f || isStandingTreeCanopy(subImg, lx, ly, lw, lh, gy, origHeight)) {
@@ -416,7 +441,7 @@ public class AiInferenceService {
                             if (bestConf < 0.50f && isDryAsphalt(subImg, lx, ly, lw, lh)) {
                                 continue;
                             }
-                            if (bestConf < 0.35f) {
+                            if (bestConf < candidateCollectThresh) {
                                 continue;
                             }
                         }
@@ -669,6 +694,50 @@ public class AiInferenceService {
         }
 
         return isStripeShape && paintRatio >= 0.18f && darkRatio < 0.008f;
+    }
+
+    private boolean isBrightRoadMarking(BufferedImage img, int x, int y, int w, int h) {
+        if (img == null || w <= 0 || h <= 0) return false;
+        int imgW = img.getWidth();
+        int imgH = img.getHeight();
+
+        int rx = Math.max(0, Math.min(x, imgW - 1));
+        int ry = Math.max(0, Math.min(y, imgH - 1));
+        int rw = Math.min(w, imgW - rx);
+        int rh = Math.min(h, imgH - ry);
+        if (rw <= 8 || rh <= 8) return false;
+
+        int step = Math.max(1, Math.min(rw, rh) / 25);
+        int total = 0;
+        int brightPaintCount = 0;
+        int deepDarkCavityCount = 0;
+
+        for (int py = ry; py < ry + rh; py += step) {
+            for (int px = rx; px < rx + rw; px += step) {
+                int rgb = img.getRGB(px, py);
+                int r = (rgb >> 16) & 0xFF;
+                int g = (rgb >> 8) & 0xFF;
+                int b = rgb & 0xFF;
+                int luma = (int) (0.299 * r + 0.587 * g + 0.114 * b);
+                total++;
+
+                boolean isWhiteStripe = (luma >= 170 && Math.abs(r - g) <= 25 && Math.abs(g - b) <= 25 && Math.abs(r - b) <= 25);
+                boolean isYellowStripe = (r > 160 && g > 125 && (r - b) >= 30);
+                if (isWhiteStripe || isYellowStripe) {
+                    brightPaintCount++;
+                }
+                if (luma < 60) {
+                    deepDarkCavityCount++;
+                }
+            }
+        }
+
+        if (total == 0) return false;
+        float paintRatio = (float) brightPaintCount / total;
+        float darkRatio = (float) deepDarkCavityCount / total;
+
+        // Nếu hộp chứa vạch sơn rõ ràng (sơn chiếm >= 14%) và không hề có hốc sâu tối màu (dark < 2%)
+        return (paintRatio >= 0.14f && darkRatio < 0.02f);
     }
 
     private boolean isShadowArtifact(BufferedImage img, int x, int y, int w, int h) {
@@ -1018,15 +1087,15 @@ public class AiInferenceService {
                 int diffRG = Math.abs(r - g);
                 int diffGB = Math.abs(g - b);
                 int diffRB = Math.abs(r - b);
-                boolean isNeutralGrayOrWhite = (diffRG <= 18 && diffGB <= 18 && diffRB <= 18);
+                boolean isNeutralGrayOrWhite = (diffRG <= 20 && diffGB <= 20 && diffRB <= 20);
 
                 boolean isSkyTintWater = (b > r + 15 && b > g + 8 && luma > 105);
-                boolean isMuddyFlood = (r > b + 28 && g > b + 12 && luma >= 60 && luma <= 155);
-                boolean isWaterReflection = (!isNeutralGrayOrWhite && luma > 225 && Math.abs(r - b) < 25);
+                boolean isMuddyFlood = (r > b + 25 && g > b + 10 && luma >= 50 && luma <= 165);
+                boolean isWaterReflection = (luma >= 165 && Math.abs(r - b) <= 25);
 
                 if (isSkyTintWater || isMuddyFlood || isWaterReflection) {
                     waterLikePixels++;
-                } else if (isNeutralGrayOrWhite && luma >= 15 && luma <= 250) {
+                } else if (isNeutralGrayOrWhite && luma >= 25 && luma <= 155) {
                     dryAsphaltPixels++;
                 }
             }
@@ -1145,7 +1214,45 @@ public class AiInferenceService {
         return result;
     }
 
-    private List<ImageTensorUtil.BoundingBox> suppressCrossClassConflicts(List<ImageTensorUtil.BoundingBox> inputBoxes, int origW, int origH) {
+    private boolean isFallenTreeObstacle(BufferedImage img, ImageTensorUtil.BoundingBox b) {
+        if (img == null || b == null) return false;
+        int bx = Math.max(0, b.getX());
+        int by = Math.max(0, b.getY());
+        int bw = Math.min(img.getWidth() - bx, b.getWidth());
+        int bh = Math.min(img.getHeight() - by, b.getHeight());
+        if (bw < 30 || bh < 30) return false;
+
+        int step = Math.max(1, Math.min(bw, bh) / 30);
+        int treePixelCount = 0;
+        int totalSampled = 0;
+
+        for (int y = by; y < by + bh; y += step) {
+            for (int x = bx; x < bx + bw; x += step) {
+                int rgb = img.getRGB(x, y);
+                int r = (rgb >> 16) & 0xFF;
+                int g = (rgb >> 8) & 0xFF;
+                int bVal = rgb & 0xFF;
+                int luma = (int) (0.299 * r + 0.587 * g + 0.114 * bVal);
+                totalSampled++;
+
+                boolean isFoliage = (g > r + 8 && g > bVal + 5 && luma > 35 && luma < 200);
+                boolean isWoodOrRoot = (r > bVal + 12 && g > bVal && luma >= 30 && luma <= 150);
+                boolean isDarkTrunk = (luma < 50 && Math.abs(r - bVal) < 18);
+
+                boolean isSidewalkTile = (Math.abs(r - g) <= 14 && Math.abs(g - bVal) <= 14 && luma >= 80 && luma <= 190 && !isFoliage);
+                boolean isPlainWetAsphalt = (Math.abs(r - g) <= 8 && Math.abs(g - bVal) <= 8 && luma < 80 && !isFoliage);
+
+                if ((isFoliage || isWoodOrRoot || isDarkTrunk) && !isSidewalkTile && !isPlainWetAsphalt) {
+                    treePixelCount++;
+                }
+            }
+        }
+
+        float treeRatio = totalSampled > 0 ? (float) treePixelCount / totalSampled : 0;
+        return (treePixelCount >= 60 && treeRatio >= 0.15f);
+    }
+
+    private List<ImageTensorUtil.BoundingBox> suppressCrossClassConflicts(BufferedImage img, List<ImageTensorUtil.BoundingBox> inputBoxes, int origW, int origH) {
         if (inputBoxes == null || inputBoxes.size() < 2) return inputBoxes;
 
         List<ImageTensorUtil.BoundingBox> boxes = new ArrayList<>(inputBoxes);
@@ -1258,6 +1365,19 @@ public class AiInferenceService {
                             if ("ROAD_FLOODING".equals(pot.getClassName())) {
                                 float floodWidthRatio = (float) pot.getWidth() / Math.max(1, origW);
                                 float floodAreaRatio = (float) (pot.getWidth() * pot.getHeight()) / Math.max(1, (origW * origH));
+
+                                // Nếu vật cản thực sự là cây đổ trên đường (có tán lá cây, thân gỗ đứt gãy):
+                                boolean isTree = isFallenTreeObstacle(img, obs) && (obs.getWidth() >= origW * 0.35f || obs.getHeight() >= origH * 0.30f);
+                                if (isTree && (obs.getConfidence() >= pot.getConfidence() || pot.getConfidence() < 0.75f)) {
+                                    // Cây đổ là sự cố giao thông nghiêm trọng -> Ưu tiên giữ lại ROAD_OBSTACLE, loại bỏ bóng nước phản chiếu giả do mưa
+                                    if (aIsObs) {
+                                        suppressed[j] = true;
+                                        continue;
+                                    } else {
+                                        suppressed[i] = true;
+                                        break;
+                                    }
+                                }
 
                                 // Nếu vùng ngập nước trải rộng khắp lòng đường (ngập úng đô thị / đường ngập sâu):
                                 if (floodWidthRatio >= 0.60f || floodAreaRatio >= 0.25f) {
@@ -1479,7 +1599,10 @@ public class AiInferenceService {
                     float areaB = (float) b.getWidth() * b.getHeight();
                     float minArea = Math.min(areaA, areaB);
 
-                    if (interArea / minArea >= 0.35f || ImageTensorUtil.computeIoU(a, b) >= 0.20f) {
+                    float centerDistX = Math.abs((a.getX() + a.getWidth() / 2.0f) - (b.getX() + b.getWidth() / 2.0f));
+                    boolean isSameVerticalObject = centerDistX < Math.min(a.getWidth(), b.getWidth()) * 0.70f;
+
+                    if ((isSameVerticalObject && interArea / minArea >= 0.48f) || ImageTensorUtil.computeIoU(a, b) >= 0.42f) {
                         int nx = Math.min(a.getX(), b.getX());
                         int ny = Math.min(a.getY(), b.getY());
                         int nr = Math.max(a.getX() + a.getWidth(), b.getX() + b.getWidth());
@@ -1508,6 +1631,78 @@ public class AiInferenceService {
 
         List<ImageTensorUtil.BoundingBox> result = new ArrayList<>(nonPotholes);
         result.addAll(potholes);
+        result.sort((a, b) -> Float.compare(b.getConfidence(), a.getConfidence()));
+        return result;
+    }
+
+    private List<ImageTensorUtil.BoundingBox> mergeOverlappingObstacles(
+            List<ImageTensorUtil.BoundingBox> boxes) {
+        if (boxes == null || boxes.size() < 2) return boxes;
+
+        List<ImageTensorUtil.BoundingBox> nonObstacles = new ArrayList<>();
+        List<ImageTensorUtil.BoundingBox> obstacles = new ArrayList<>();
+
+        for (ImageTensorUtil.BoundingBox b : boxes) {
+            if ("ROAD_OBSTACLE".equals(b.getClassName())) {
+                obstacles.add(b);
+            } else {
+                nonObstacles.add(b);
+            }
+        }
+
+        if (obstacles.size() < 2) return boxes;
+
+        boolean mergedAny = true;
+        while (mergedAny) {
+            mergedAny = false;
+            for (int i = 0; i < obstacles.size(); i++) {
+                for (int j = i + 1; j < obstacles.size(); j++) {
+                    ImageTensorUtil.BoundingBox a = obstacles.get(i);
+                    ImageTensorUtil.BoundingBox b = obstacles.get(j);
+
+                    int interX1 = Math.max(a.getX(), b.getX());
+                    int interY1 = Math.max(a.getY(), b.getY());
+                    int interX2 = Math.min(a.getX() + a.getWidth(), b.getX() + b.getWidth());
+                    int interY2 = Math.min(a.getY() + a.getHeight(), b.getY() + b.getHeight());
+                    float interArea = Math.max(0, interX2 - interX1) * Math.max(0, interY2 - interY1);
+
+                    float areaA = (float) a.getWidth() * a.getHeight();
+                    float areaB = (float) b.getWidth() * b.getHeight();
+                    float minArea = Math.min(areaA, areaB);
+
+                    float centerDistX = Math.abs((a.getX() + a.getWidth() / 2.0f) - (b.getX() + b.getWidth() / 2.0f));
+                    boolean isSameVerticalObject = centerDistX < Math.min(a.getWidth(), b.getWidth()) * 0.70f;
+
+                    if ((isSameVerticalObject && interArea / minArea >= 0.48f) || ImageTensorUtil.computeIoU(a, b) >= 0.42f) {
+                        int nx = Math.min(a.getX(), b.getX());
+                        int ny = Math.min(a.getY(), b.getY());
+                        int nr = Math.max(a.getX() + a.getWidth(), b.getX() + b.getWidth());
+                        int nb = Math.max(a.getY() + a.getHeight(), b.getY() + b.getHeight());
+
+                        ImageTensorUtil.BoundingBox merged = ImageTensorUtil.BoundingBox.builder()
+                                .className("ROAD_OBSTACLE")
+                                .confidence(Math.max(a.getConfidence(), b.getConfidence()))
+                                .x(nx)
+                                .y(ny)
+                                .width(nr - nx)
+                                .height(nb - ny)
+                                .polygon(a.getPolygon() != null ? a.getPolygon() : b.getPolygon())
+                                .trackId(a.getTrackId() != null ? a.getTrackId() : b.getTrackId())
+                                .build();
+
+                        obstacles.remove(j);
+                        obstacles.remove(i);
+                        obstacles.add(merged);
+                        mergedAny = true;
+                        break;
+                    }
+                }
+                if (mergedAny) break;
+            }
+        }
+
+        List<ImageTensorUtil.BoundingBox> result = new ArrayList<>(nonObstacles);
+        result.addAll(obstacles);
         result.sort((a, b) -> Float.compare(b.getConfidence(), a.getConfidence()));
         return result;
     }
@@ -1615,6 +1810,12 @@ public class AiInferenceService {
         int rh = Math.min(b.getHeight(), imgH - ry);
         if (rw <= 16 || rh <= 16) return b;
 
+        // Vạch kẻ đường / sơn giao thông phản quang không bao giờ là ổ gà!
+        if (isLaneMarkingOrPaint(img, rx, ry, rw, rh) || isBrightRoadMarking(img, rx, ry, rw, rh)) {
+            log.info("Loại bỏ POTHOLE giả trên vạch kẻ đường / sơn giao thông tại [x={}, y={}, w={}, h={}]", rx, ry, rw, rh);
+            return null;
+        }
+
         int minX = rx + rw, maxX = rx, minY = ry + rh, maxY = ry;
         int cavityPixelCount = 0;
         int step = Math.max(1, Math.min(rw, rh) / 30);
@@ -1685,7 +1886,9 @@ public class AiInferenceService {
         }
 
         if (isStandingTreeCanopy(img, bx, by, bw, bh, by, img.getHeight())) {
-            return null;
+            if (!isFallenTreeObstacle(img, b)) {
+                return null;
+            }
         }
 
         // Loại bỏ vật thể lơ lửng trên cao / đường chân trời / mái nhà / ngọn cây xa (không chạm mặt đường)

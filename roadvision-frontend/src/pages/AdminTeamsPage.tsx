@@ -1,8 +1,13 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { incidentApi } from '../services/incidentApi';
 import { Team, Staff, TeamType, TeamRequest, StaffCreateRequest, StaffUpdateRequest } from '../types';
 import { useToast } from '../components/Toast';
+import { MapPicker } from '../components/MapPicker';
+import { NATIONAL_34_PROVINCES, Province34 } from '../data/national34Provinces';
+import { forwardGeocodeAddress, reverseGeocodeAddress } from '../utils/geoAddress';
+import { SelectDropdown } from '../components/SelectDropdown';
+import { ProvinceSelectDropdown } from '../components/ProvinceSelectDropdown';
 import {
   Users,
   UserCheck,
@@ -16,6 +21,7 @@ import {
   Mail,
   MapPin,
   Compass,
+  Crosshair,
   AlertTriangle,
   CheckCircle2,
   XCircle,
@@ -39,6 +45,12 @@ import {
   Eye,
   Clock,
   LogOut,
+  Activity,
+  LayoutGrid,
+  List,
+  ChevronDown,
+  ChevronUp,
+  ArrowUpRight,
 } from 'lucide-react';
 
 // Helper tách tên thực và tên đơn vị phụ trong ngoặc đơn
@@ -53,6 +65,22 @@ export const parseStaffName = (rawName?: string) => {
   return { name: rawName.trim(), affiliation: null };
 };
 
+// Helper kiểm tra tổ đội thuộc Tỉnh nào (Hỗ trợ cả tên đơn vị hợp nhất như Hà Nam, Nam Định, Ninh Bình -> Ninh Bình)
+export const checkTeamBelongsToProvince = (team: Team, prov: Province34) => {
+  const raw = `${team.name} ${team.corridor || ''} ${team.zoneName || ''} ${team.baseAddress || ''}`.toLowerCase();
+  const provId = prov.id.toLowerCase();
+  const shortName = prov.shortName.toLowerCase();
+  if (raw.includes(provId) || raw.includes(shortName)) return true;
+  if (prov.mergedFrom) {
+    const parts = prov.mergedFrom.toLowerCase().split(/[,+-]+/).map((s) => s.trim()).filter(Boolean);
+    for (const p of parts) {
+      if (p.length >= 3 && raw.includes(p)) return true;
+    }
+  }
+  return false;
+};
+
+
 export const AdminTeamsPage: React.FC = () => {
   const toast = useToast();
 
@@ -61,26 +89,38 @@ export const AdminTeamsPage: React.FC = () => {
   const [staffList, setStaffList] = useState<Staff[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
 
-  // Filters for Teams tab
+  // Bộ lọc Tổ đội: Tỉnh/Thành phố, Miền, Loại đội, Tìm kiếm
+  const [selectedProvinceId, setSelectedProvinceId] = useState<string>('ALL');
+  const [provinceRegionFilter, setProvinceRegionFilter] = useState<'ALL' | 'NORTH' | 'CENTRAL' | 'SOUTH'>('ALL');
   const [teamTypeFilter, setTeamTypeFilter] = useState<string>('ALL');
-  const [availabilityFilter, setAvailabilityFilter] = useState<'ALL' | 'READY' | 'BUSY' | 'OVERLOADED' | 'INACTIVE'>('ALL');
   const [teamSearch, setTeamSearch] = useState<string>('');
   const [viewingTasksTeam, setViewingTasksTeam] = useState<Team | null>(null);
 
-  // Filters for Staff tab
-  const [staffSearch, setStaffSearch] = useState<string>('');
+  // Bộ lọc Nhân viên: Tỉnh/Thành phố, Miền, Tổ đội / Tự do, Tìm kiếm
+  const [staffProvinceFilter, setStaffProvinceFilter] = useState<string>('ALL');
+  const [staffRegionFilter, setStaffRegionFilter] = useState<'ALL' | 'NORTH' | 'CENTRAL' | 'SOUTH'>('ALL');
   const [staffTeamFilter, setStaffTeamFilter] = useState<string>('ALL');
-  const [staffStatusFilter, setStaffStatusFilter] = useState<string>('ALL');
-
-  // Modals state
+  const [staffSearch, setStaffSearch] = useState<string>('');
+  const [teamsDisplayMode, setTeamsDisplayMode] = useState<'GROUPED' | 'CARDS' | 'TABLE'>('GROUPED');
+  const [showEmptyProvinces, setShowEmptyProvinces] = useState<boolean>(false);
+  const [collapsedProvinces, setCollapsedProvinces] = useState<Record<string, boolean>>({});
   const [isTeamModalOpen, setIsTeamModalOpen] = useState<boolean>(false);
+
+  const toggleProvinceCollapse = (provId: string) => {
+    setCollapsedProvinces((prev) => ({ ...prev, [provId]: !prev[provId] }));
+  };
   const [editingTeam, setEditingTeam] = useState<Team | null>(null);
+  const [addressSearchQuery, setAddressSearchQuery] = useState<string>("");
+  const [isSearchingAddress, setIsSearchingAddress] = useState<boolean>(false);
   const [teamFormData, setTeamFormData] = useState<TeamRequest>({
     name: '',
     teamType: 'CONSTRUCTION',
     corridor: '',
     zoneName: '',
     description: '',
+    baseAddress: "",
+    baseLatitude: 16.0712,
+    baseLongitude: 108.2205,
     leaderId: undefined,
     memberIds: [],
   });
@@ -88,13 +128,31 @@ export const AdminTeamsPage: React.FC = () => {
   // Quản lý thành viên tổ đội Modal
   const [managingMembersTeam, setManagingMembersTeam] = useState<Team | null>(null);
   const [selectedStaffToAdd, setSelectedStaffToAdd] = useState<string>('');
-  const [allowTransferFromOtherTeams, setAllowTransferFromOtherTeams] = useState<boolean>(false);
   const [staffToAddInTeamForm, setStaffToAddInTeamForm] = useState<string>('');
 
   // Danh sách nhân sự kỹ thuật tự do (chưa gán vào tổ đội nào)
   const unassignedStaff = useMemo(() => {
     return staffList.filter((s) => !s.teamId);
   }, [staffList]);
+
+  // Nhân sự tự do thuộc cùng Tỉnh / Thành phố của tổ đội đang quản lý thành viên
+  const unassignedStaffInManagingTeamProvince = useMemo(() => {
+    if (!managingMembersTeam) return [];
+    const prov = NATIONAL_34_PROVINCES.find((p) => p.id === managingMembersTeam.corridor);
+    return unassignedStaff.filter((s) => {
+      if (s.corridor && s.corridor === managingMembersTeam.corridor) return true;
+      if (prov && s.zoneName && s.zoneName.toLowerCase().includes(prov.shortName.toLowerCase())) return true;
+      if (prov && s.fullName && s.fullName.toLowerCase().includes(prov.shortName.toLowerCase())) return true;
+      return false;
+    });
+  }, [managingMembersTeam, unassignedStaff]);
+
+  // Nhân sự tự do các khu vực khác
+  const otherUnassignedStaff = useMemo(() => {
+    return unassignedStaff.filter(
+      (s) => !unassignedStaffInManagingTeamProvince.some((local) => local.id === s.id)
+    );
+  }, [unassignedStaff, unassignedStaffInManagingTeamProvince]);
 
   // Danh sách nhân sự đủ điều kiện làm Tổ trưởng (Chỉ gồm thành viên của tổ đội này + nhân sự tự do, KHÔNG kéo nhân sự tổ khác)
   const eligibleLeaders = useMemo(() => {
@@ -128,6 +186,8 @@ export const AdminTeamsPage: React.FC = () => {
     phone: string;
     password?: string;
     specialization: string;
+    corridor?: string;
+    zoneName?: string;
     teamId?: number;
     isTeamLeader: boolean;
   }>({
@@ -136,9 +196,19 @@ export const AdminTeamsPage: React.FC = () => {
     phone: '',
     password: '',
     specialization: '',
+    corridor: 'HANOI',
+    zoneName: 'TP. Hà Nội',
     teamId: undefined,
     isTeamLeader: false,
   });
+
+  // Danh sách tổ đội thuộc Tỉnh đang được chọn trong Form Nhân Viên
+  const teamsInSelectedProvince = useMemo(() => {
+    if (!staffFormData.corridor) return teams;
+    const prov = NATIONAL_34_PROVINCES.find((p) => p.id === staffFormData.corridor);
+    if (!prov) return teams;
+    return teams.filter((t) => checkTeamBelongsToProvince(t, prov));
+  }, [teams, staffFormData.corridor]);
 
   const [submitting, setSubmitting] = useState<boolean>(false);
 
@@ -164,50 +234,121 @@ export const AdminTeamsPage: React.FC = () => {
     fetchData();
   }, []);
 
-  // Filtered Teams
+
+  // Tra cứu Tỉnh/Thành phố hiện tại trong danh mục 34 Tỉnh/Thành Quốc gia
+  const currentProvince = useMemo(() => {
+    return NATIONAL_34_PROVINCES.find((p) => p.id === selectedProvinceId) || NATIONAL_34_PROVINCES[3]; // Mặc định Đà Nẵng
+  }, [selectedProvinceId]);
+
+  // Danh sách 34 Tỉnh/Thành lọc theo Miền cho tab Tổ đội
+  const filteredProvinces = useMemo(() => {
+    if (provinceRegionFilter === 'ALL') return NATIONAL_34_PROVINCES;
+    return NATIONAL_34_PROVINCES.filter((p) => p.region === provinceRegionFilter);
+  }, [provinceRegionFilter]);
+
+  // Danh sách 34 Tỉnh/Thành lọc theo Miền cho tab Nhân viên
+  const filteredStaffProvinces = useMemo(() => {
+    if (staffRegionFilter === 'ALL') return NATIONAL_34_PROVINCES;
+    return NATIONAL_34_PROVINCES.filter((p) => p.region === staffRegionFilter);
+  }, [staffRegionFilter]);
+
+  // Mở modal tạo tổ đội mới tại Tỉnh
+  const handleOpenCreateTeamForProvince = (prov: Province34) => {
+    setEditingTeam(null);
+    const defaultAddr = prov.defaultAddress || `Trụ sở Đội Bảo trì Giao thông, ${prov.name}`;
+    setAddressSearchQuery(defaultAddr);
+    setTeamFormData({
+      name: `Đội Bảo Trì Tuyến - ${prov.shortName}`,
+      teamType: 'INSPECTION',
+      corridor: prov.id,
+      zoneName: prov.name,
+      description: `Phụ trách quản lý hạ tầng giao thông và duy tu mặt đường tại ${prov.name}`,
+      baseAddress: defaultAddr,
+      baseLatitude: prov.center[0],
+      baseLongitude: prov.center[1],
+      leaderId: undefined,
+      memberIds: [],
+    });
+    setIsTeamModalOpen(true);
+  };
+
+  // Danh sách tổ đội sau khi lọc theo: Tỉnh/Thành phố, Loại đội, Từ khóa tìm kiếm
   const filteredTeams = useMemo(() => {
     return teams.filter((t) => {
-      const matchesType = teamTypeFilter === 'ALL' || t.teamType === teamTypeFilter;
-      const matchesAvailability =
-        availabilityFilter === 'ALL' ||
-        (availabilityFilter === 'READY' && t.isActive && (!t.activeTaskCount || t.activeTaskCount === 0)) ||
-        (availabilityFilter === 'BUSY' && t.isActive && (t.activeTaskCount || 0) > 0 && (t.activeTaskCount || 0) < 3) ||
-        (availabilityFilter === 'OVERLOADED' && t.isActive && (t.activeTaskCount || 0) >= 3) ||
-        (availabilityFilter === 'INACTIVE' && !t.isActive);
-      const query = teamSearch.toLowerCase().trim();
-      const matchesQuery =
-        !query ||
-        t.name.toLowerCase().includes(query) ||
-        (t.corridor && t.corridor.toLowerCase().includes(query)) ||
-        (t.zoneName && t.zoneName.toLowerCase().includes(query)) ||
-        (t.leaderName && t.leaderName.toLowerCase().includes(query));
-      return matchesType && matchesAvailability && matchesQuery;
-    });
-  }, [teams, teamTypeFilter, availabilityFilter, teamSearch]);
+      // 1. Lọc theo Tỉnh / Thành phố
+      if (selectedProvinceId !== 'ALL') {
+        const prov = NATIONAL_34_PROVINCES.find((p) => p.id === selectedProvinceId);
+        if (prov && !checkTeamBelongsToProvince(t, prov)) return false;
+      } else if (provinceRegionFilter !== 'ALL') {
+        const provsInRegion = NATIONAL_34_PROVINCES.filter((p) => p.region === provinceRegionFilter);
+        const belongsToRegion = provsInRegion.some((prov) => checkTeamBelongsToProvince(t, prov));
+        if (!belongsToRegion) return false;
+      }
 
-  // Filtered Staff
+      // 2. Lọc theo Loại tổ đội
+      if (teamTypeFilter !== 'ALL' && t.teamType !== teamTypeFilter) return false;
+
+      // 3. Tìm kiếm theo Tên đội, Tuyến, Trụ sở, Tổ trưởng
+      const query = teamSearch.toLowerCase().trim();
+      if (query) {
+        const matchName = t.name.toLowerCase().includes(query);
+        const matchCorridor = t.corridor && t.corridor.toLowerCase().includes(query);
+        const matchZone = t.zoneName && t.zoneName.toLowerCase().includes(query);
+        const matchLeader = t.leaderName && t.leaderName.toLowerCase().includes(query);
+        const matchBase = t.baseAddress && t.baseAddress.toLowerCase().includes(query);
+        if (!matchName && !matchCorridor && !matchZone && !matchLeader && !matchBase) return false;
+      }
+
+      return true;
+    });
+  }, [teams, selectedProvinceId, provinceRegionFilter, teamTypeFilter, teamSearch]);
+
+  // Danh sách nhân viên sau khi lọc theo: Tỉnh/Thành phố, Tổ đội, Từ khóa tìm kiếm
   const filteredStaff = useMemo(() => {
     return staffList.filter((s) => {
+      const team = s.teamId ? teams.find((t) => t.id === s.teamId) : null;
+
+      // 1. Lọc theo Tỉnh / Thành phố
+      if (staffProvinceFilter !== 'ALL') {
+        const prov = NATIONAL_34_PROVINCES.find((p) => p.id === staffProvinceFilter);
+        const matchesByTeam = team && prov && checkTeamBelongsToProvince(team, prov);
+        const matchesByCorridor = s.corridor === staffProvinceFilter;
+        const matchesByName = prov && (
+          (s.zoneName && s.zoneName.toLowerCase().includes(prov.shortName.toLowerCase())) ||
+          (s.fullName && s.fullName.toLowerCase().includes(prov.shortName.toLowerCase()))
+        );
+
+        if (!matchesByTeam && !matchesByCorridor && !matchesByName) return false;
+      } else if (staffRegionFilter !== 'ALL') {
+        const provsInRegion = NATIONAL_34_PROVINCES.filter((p) => p.region === staffRegionFilter);
+        const matchesByTeam = team && provsInRegion.some((prov) => checkTeamBelongsToProvince(team, prov));
+        const matchesByCorridor = provsInRegion.some((p) => p.id === s.corridor);
+        const matchesByName = provsInRegion.some((prov) =>
+          (s.zoneName && s.zoneName.toLowerCase().includes(prov.shortName.toLowerCase())) ||
+          (s.fullName && s.fullName.toLowerCase().includes(prov.shortName.toLowerCase()))
+        );
+
+        if (!matchesByTeam && !matchesByCorridor && !matchesByName) return false;
+      }
+
+      // 2. Lọc theo Tổ đội (Tất cả / Chưa phân đội / Đội cụ thể)
+      if (staffTeamFilter === 'UNASSIGNED' && s.teamId) return false;
+      if (staffTeamFilter !== 'ALL' && staffTeamFilter !== 'UNASSIGNED' && s.teamId?.toString() !== staffTeamFilter) return false;
+
+      // 3. Tìm kiếm theo Tên, Email, SĐT, Tên tổ đội, Địa bàn
       const query = staffSearch.toLowerCase().trim();
-      const matchesQuery =
-        !query ||
-        s.fullName.toLowerCase().includes(query) ||
-        s.email.toLowerCase().includes(query) ||
-        (s.phone && s.phone.includes(query)) ||
-        (s.specialization && s.specialization.toLowerCase().includes(query));
+      if (query) {
+        const matchName = s.fullName.toLowerCase().includes(query);
+        const matchEmail = s.email.toLowerCase().includes(query);
+        const matchPhone = s.phone && s.phone.includes(query);
+        const matchTeam = s.teamName && s.teamName.toLowerCase().includes(query);
+        const matchZone = s.zoneName && s.zoneName.toLowerCase().includes(query);
+        if (!matchName && !matchEmail && !matchPhone && !matchTeam && !matchZone) return false;
+      }
 
-      const matchesTeam =
-        staffTeamFilter === 'ALL' ||
-        (staffTeamFilter === 'UNASSIGNED' ? !s.teamId : s.teamId?.toString() === staffTeamFilter);
-
-      const matchesStatus =
-        staffStatusFilter === 'ALL' ||
-        (staffStatusFilter === 'ACTIVE' && s.isActive) ||
-        (staffStatusFilter === 'INACTIVE' && !s.isActive);
-
-      return matchesQuery && matchesTeam && matchesStatus;
+      return true;
     });
-  }, [staffList, staffSearch, staffTeamFilter, staffStatusFilter]);
+  }, [staffList, teams, staffProvinceFilter, staffRegionFilter, staffTeamFilter, staffSearch]);
 
   // KPI counts
   const kpiStats = useMemo(() => {
@@ -281,30 +422,66 @@ export const AdminTeamsPage: React.FC = () => {
   // Open Create Team Modal
   const handleOpenCreateTeam = () => {
     setEditingTeam(null);
+    const defaultProvId = selectedProvinceId !== 'ALL'
+      ? selectedProvinceId
+      : (provinceRegionFilter !== 'ALL' ? (filteredProvinces[0]?.id || 'HANOI') : 'HANOI');
+    const prov = NATIONAL_34_PROVINCES.find((p) => p.id === defaultProvId);
+    const defaultAddr = prov?.defaultAddress || 'Trụ sở Hạt Quản Lý Đường Bộ';
+    const defaultLat = prov?.center[0] || 21.0285;
+    const defaultLng = prov?.center[1] || 105.8542;
+
     setTeamFormData({
       name: '',
-      teamType: 'INSPECTION',
-      corridor: '',
-      zoneName: '',
+      teamType: 'CONSTRUCTION',
+      corridor: defaultProvId,
+      zoneName: prov?.name || 'TP. Hà Nội',
       description: '',
+      baseAddress: defaultAddr,
+      baseLatitude: defaultLat,
+      baseLongitude: defaultLng,
       leaderId: undefined,
       memberIds: [],
     });
+    setAddressSearchQuery(defaultAddr);
     setIsTeamModalOpen(true);
   };
 
   // Open Edit Team Modal
   const handleOpenEditTeam = (team: Team) => {
     setEditingTeam(team);
+    // Tự động nhận diện Tỉnh/Thành chuẩn từ corridor, zoneName hoặc tên đội
+    let resolvedProv = NATIONAL_34_PROVINCES.find((p) => p.id === team.corridor);
+    if (!resolvedProv) {
+      resolvedProv = NATIONAL_34_PROVINCES.find((p) => checkTeamBelongsToProvince(team, p));
+    }
+    const defaultProv = resolvedProv || NATIONAL_34_PROVINCES.find((p) => p.id === 'HANOI') || NATIONAL_34_PROVINCES[0];
+
+    // Lấy địa chỉ cũ, nếu chưa có thì lấy địa chỉ mặc định của Tỉnh/Thành phố
+    const currentAddress = team.baseAddress && team.baseAddress.trim()
+      ? team.baseAddress
+      : (defaultProv.defaultAddress || `Trụ sở Đội Bảo trì, ${defaultProv.name}`);
+
+    // Lấy tọa độ cũ, nếu chưa có thì lấy tọa độ trung tâm của Tỉnh/Thành phố
+    const currentLat = (team.baseLatitude && team.baseLatitude !== 0)
+      ? team.baseLatitude
+      : defaultProv.center[0];
+    const currentLng = (team.baseLongitude && team.baseLongitude !== 0)
+      ? team.baseLongitude
+      : defaultProv.center[1];
+
     setTeamFormData({
       name: team.name,
       teamType: team.teamType,
-      corridor: team.corridor || '',
-      zoneName: team.zoneName || '',
+      corridor: resolvedProv?.id || team.corridor || defaultProv.id,
+      zoneName: resolvedProv?.name || team.zoneName || defaultProv.name,
       description: team.description || '',
+      baseAddress: currentAddress,
+      baseLatitude: currentLat,
+      baseLongitude: currentLng,
       leaderId: team.leaderId,
       memberIds: (team.members || []).map((m) => m.id),
     });
+    setAddressSearchQuery(currentAddress);
     setIsTeamModalOpen(true);
   };
 
@@ -313,7 +490,6 @@ export const AdminTeamsPage: React.FC = () => {
     const currentTeam = teams.find((t) => t.id === team.id) || team;
     setManagingMembersTeam(currentTeam);
     setSelectedStaffToAdd('');
-    setAllowTransferFromOtherTeams(false);
   };
 
   // Thêm nhân viên vào tổ đội
@@ -399,6 +575,85 @@ export const AdminTeamsPage: React.FC = () => {
     }
   };
 
+
+  const handleTeamBaseLocationChange = async (lat: number, lng: number) => {
+    const latFixed = Number(lat.toFixed(6));
+    const lngFixed = Number(lng.toFixed(6));
+    setTeamFormData((prev) => ({
+      ...prev,
+      baseLatitude: latFixed,
+      baseLongitude: lngFixed,
+    }));
+    try {
+      const addr = await reverseGeocodeAddress(lat, lng);
+      if (addr) {
+        setTeamFormData((prev) => ({
+          ...prev,
+          baseAddress: addr,
+          zoneName: addr.includes(',') ? addr.split(',').slice(-2).join(',').trim() : prev.zoneName,
+        }));
+        // ĐỒNG BỘ 2 CHIỀU: Tự động cập nhật thanh tìm kiếm & định vị theo điểm click
+        setAddressSearchQuery(addr);
+      }
+    } catch (err) {
+      console.warn('Reverse geocode error:', err);
+    }
+  };
+
+  const handleSearchBaseAddress = async () => {
+    const trimmed = addressSearchQuery.trim();
+    if (!trimmed) return;
+
+    // Nếu người dùng vừa click trên map và ô input đang chứa địa chỉ đã chọn -> Xác nhận vị trí luôn
+    if (teamFormData.baseAddress && trimmed === teamFormData.baseAddress.trim() && teamFormData.baseLatitude && teamFormData.baseLongitude) {
+      toast.success('Đã định vị vị trí trụ sở theo điểm chọn trên bản đồ');
+      return;
+    }
+
+    setIsSearchingAddress(true);
+    try {
+      const result = await forwardGeocodeAddress(trimmed);
+      if (result) {
+        const latFixed = Number(result.lat.toFixed(6));
+        const lngFixed = Number(result.lng.toFixed(6));
+        setTeamFormData((prev) => ({
+          ...prev,
+          baseLatitude: latFixed,
+          baseLongitude: lngFixed,
+          baseAddress: result.displayName,
+          zoneName: result.displayName.includes(',') ? result.displayName.split(',').slice(-2).join(',').trim() : prev.zoneName,
+        }));
+        setAddressSearchQuery(result.displayName);
+        toast.success('Đã định vị thành công vị trí trụ sở');
+      } else {
+        toast.warning('Không tìm thấy địa chỉ này trên bản đồ');
+      }
+    } catch (err) {
+      toast.error('Lỗi khi tra cứu địa chỉ trên bản đồ');
+    } finally {
+      setIsSearchingAddress(false);
+    }
+  };
+
+  const handleGetMyLocation = () => {
+    if (!navigator.geolocation) {
+      toast.warning('Trình duyệt không hỗ trợ định vị GPS');
+      return;
+    }
+    toast.info('Đang lấy vị trí GPS hiện tại...');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        handleTeamBaseLocationChange(pos.coords.latitude, pos.coords.longitude);
+        toast.success('Đã lấy vị trí hiện tại thành công');
+      },
+      (err) => {
+        console.warn(err);
+        toast.warning('Không thể lấy vị trí GPS hiện tại');
+      },
+      { timeout: 8000, enableHighAccuracy: true }
+    );
+  };
+
   // Submit Team Form
   const handleSubmitTeam = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -447,12 +702,18 @@ export const AdminTeamsPage: React.FC = () => {
   // Open Create Staff Modal
   const handleOpenCreateStaff = () => {
     setEditingStaff(null);
+    const defaultProv = staffProvinceFilter !== 'ALL'
+      ? staffProvinceFilter
+      : (provinceRegionFilter !== 'ALL' ? (filteredProvinces[0]?.id || 'HANOI') : 'HANOI');
+    const provObj = NATIONAL_34_PROVINCES.find((p) => p.id === defaultProv);
     setStaffFormData({
       fullName: '',
       email: '',
       phone: '',
       password: '',
       specialization: '',
+      corridor: defaultProv,
+      zoneName: provObj ? provObj.name : 'TP. Hà Nội',
       teamId: undefined,
       isTeamLeader: false,
     });
@@ -462,12 +723,17 @@ export const AdminTeamsPage: React.FC = () => {
   // Open Edit Staff Modal
   const handleOpenEditStaff = (staff: Staff) => {
     setEditingStaff(staff);
+    const staffTeam = staff.teamId ? teams.find((t) => t.id === staff.teamId) : null;
+    const provId = staff.corridor || staffTeam?.corridor || 'HANOI';
+    const provObj = NATIONAL_34_PROVINCES.find((p) => p.id === provId);
     setStaffFormData({
       fullName: staff.fullName,
       email: staff.email,
       phone: staff.phone || '',
       password: '',
       specialization: staff.specialization || '',
+      corridor: provId,
+      zoneName: staff.zoneName || staffTeam?.zoneName || provObj?.name || 'TP. Hà Nội',
       teamId: staff.teamId,
       isTeamLeader: staff.isTeamLeader,
     });
@@ -493,6 +759,8 @@ export const AdminTeamsPage: React.FC = () => {
           fullName: staffFormData.fullName,
           phone: staffFormData.phone,
           specialization: staffFormData.specialization,
+          corridor: staffFormData.corridor,
+          zoneName: staffFormData.zoneName,
           teamId: staffFormData.teamId || undefined,
           isTeamLeader: staffFormData.isTeamLeader,
           ...(staffFormData.password ? { password: staffFormData.password } : {}),
@@ -506,6 +774,8 @@ export const AdminTeamsPage: React.FC = () => {
           phone: staffFormData.phone,
           password: staffFormData.password || '12345678',
           specialization: staffFormData.specialization,
+          corridor: staffFormData.corridor,
+          zoneName: staffFormData.zoneName,
           teamId: staffFormData.teamId || undefined,
           isTeamLeader: staffFormData.isTeamLeader,
         };
@@ -555,31 +825,33 @@ export const AdminTeamsPage: React.FC = () => {
           </p>
         </div>
 
-        {/* Nút hành động chuẩn */}
-        <div className="flex items-center gap-2.5 flex-wrap">
+        {/* Nút hành động duy nhất, tự động đổi theo Tab đang chọn */}
+        <div className="flex items-center gap-2.5">
           <button
             onClick={fetchData}
             title="Làm mới dữ liệu"
-            className="p-2 bg-white hover:bg-slate-50 text-slate-600 rounded-md border border-slate-300 transition-colors"
+            className="p-2 bg-white hover:bg-slate-50 text-slate-600 rounded-lg border border-slate-300 transition-colors cursor-pointer"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
 
-          <button
-            onClick={handleOpenCreateTeam}
-            className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded-md shadow-xs transition-colors flex items-center gap-1.5"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Thêm Tổ Đội</span>
-          </button>
-
-          <button
-            onClick={handleOpenCreateStaff}
-            className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium rounded-md shadow-xs transition-colors flex items-center gap-1.5"
-          >
-            <UserPlus className="w-4 h-4" />
-            <span>Thêm Nhân Viên</span>
-          </button>
+          {activeTab === 'TEAMS' ? (
+            <button
+              onClick={handleOpenCreateTeam}
+              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Thêm Tổ Đội Mới</span>
+            </button>
+          ) : (
+            <button
+              onClick={handleOpenCreateStaff}
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+            >
+              <UserPlus className="w-4 h-4" />
+              <span>Thêm Nhân Viên Mới</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -680,412 +952,579 @@ export const AdminTeamsPage: React.FC = () => {
         </button>
       </div>
 
-      {/* 4. NỘI DUNG TAB 1: DANH SÁCH TỔ ĐỘI */}
+      {/* 4. NỘI DUNG TAB 1: QUẢN LÝ TỔ ĐỘI THEO TỈNH THÀNH & TRỤ SỞ BẢN ĐỒ GIS */}
       {activeTab === 'TEAMS' && (
-        <div className="flex flex-col gap-4">
-          {/* Thanh lọc & tìm kiếm */}
-          <div className="flex flex-col md:flex-row items-center justify-between gap-3 bg-white p-3.5 rounded-lg border border-slate-200 shadow-xs">
-            <div className="flex items-center gap-1.5 overflow-x-auto w-full md:w-auto pb-1 md:pb-0">
-              <span className="text-xs text-slate-500 font-medium mr-1 flex items-center gap-1">
-                <Filter className="w-3.5 h-3.5 text-slate-400" />
-                Lọc:
-              </span>
-              {(['ALL', 'PATROL', 'INSPECTION', 'CONSTRUCTION', 'EMERGENCY'] as const).map((type) => (
-                <button
-                  key={type}
-                  onClick={() => setTeamTypeFilter(type)}
-                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
-                    teamTypeFilter === type
-                      ? 'bg-blue-600 text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  {type === 'ALL'
-                    ? 'Tất cả tổ đội'
-                    : type === 'PATROL'
-                    ? 'Tuần tra Camera AI'
-                    : type === 'INSPECTION'
-                    ? 'Khảo sát hiện trường'
-                    : type === 'CONSTRUCTION'
-                    ? 'Thi công sửa chữa'
-                    : 'Cơ động khẩn cấp'}
-                </button>
-              ))}
-            </div>
+        <div className="flex flex-col gap-3.5">
+          {/* ========================================================================= */}
+          {/* THANH ĐIỀU HÀNH TỔ ĐỘI DUY NHẤT: TẤT CẢ TRONG 1 THANH CÔNG CỤ COMPACT     */}
+          {/* ========================================================================= */}
+          <div className="bg-white p-3.5 rounded-xl border border-slate-200/90 shadow-xs flex flex-col gap-2.5">
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3 text-xs">
+              {/* Dãy bộ lọc chính bên trái: Khu vực (Miền), Tỉnh/Thành phố, Loại tổ đội, Tìm kiếm */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 flex-1">
+                {/* 1. Chọn Miền / Khu vực (Select Miền) */}
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                    Khu vực
+                  </label>
+                  <SelectDropdown
+                    value={provinceRegionFilter}
+                    onChange={(val) => {
+                      setProvinceRegionFilter(val as any);
+                      setSelectedProvinceId('ALL');
+                    }}
+                    options={[
+                      { value: 'ALL', label: '🌐 Toàn quốc' },
+                      { value: 'NORTH', label: 'Miền Bắc' },
+                      { value: 'CENTRAL', label: 'Miền Trung' },
+                      { value: 'SOUTH', label: 'Miền Nam' },
+                    ]}
+                  />
+                </div>
 
-            <div className="relative w-full md:w-72">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Tìm tên đội, tuyến đường, tổ trưởng..."
-                value={teamSearch}
-                onChange={(e) => setTeamSearch(e.target.value)}
-                className="w-full pl-9 pr-8 py-1.5 bg-white border border-slate-300 rounded-md text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-500 transition-colors"
-              />
-              {teamSearch && (
-                <button
-                  onClick={() => setTeamSearch('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-          </div>
+                {/* 2. Chọn Tỉnh / Thành phố */}
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                    Tỉnh / Thành phố
+                  </label>
+                  <ProvinceSelectDropdown
+                    value={selectedProvinceId}
+                    onChange={setSelectedProvinceId}
+                    provinces={filteredProvinces}
+                    regionFilter={provinceRegionFilter}
+                  />
+                </div>
 
-          {/* Thanh hiển thị năng lực trực ban thời gian thực & Bộ lọc nhanh */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5 bg-slate-50 border border-slate-200 px-4 py-2.5 rounded-lg text-xs">
-            <div className="flex items-center gap-2">
-              <span className="font-semibold text-slate-700 flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                Năng lực trực ban thời gian thực:
-              </span>
-              {availabilityFilter !== 'ALL' && (
-                <button
-                  onClick={() => setAvailabilityFilter('ALL')}
-                  className="text-[11px] text-blue-600 hover:text-blue-800 font-medium underline flex items-center gap-0.5 ml-1"
-                >
-                  (Xóa lọc trạng thái)
-                </button>
-              )}
-            </div>
+                {/* 3. Lọc Loại tổ đội */}
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                    Loại tổ đội
+                  </label>
+                  <SelectDropdown
+                    value={teamTypeFilter}
+                    onChange={setTeamTypeFilter}
+                    options={[
+                      { value: 'ALL', label: 'Tất cả loại đội' },
+                      { value: 'INSPECTION', label: 'Khảo sát hiện trường' },
+                      { value: 'CONSTRUCTION', label: 'Thi công sửa chữa' },
+                      { value: 'EMERGENCY', label: 'Cơ động khẩn cấp' },
+                    ]}
+                  />
+                </div>
 
-            <div className="flex items-center gap-2 flex-wrap">
-              <button
-                type="button"
-                onClick={() => setAvailabilityFilter('ALL')}
-                className={`px-2.5 py-1 rounded-full text-xs font-medium transition-all cursor-pointer ${
-                  availabilityFilter === 'ALL'
-                    ? 'bg-slate-800 text-white shadow-xs'
-                    : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                }`}
-              >
-                Tất cả: <strong>{teams.length}</strong>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setAvailabilityFilter(availabilityFilter === 'READY' ? 'ALL' : 'READY')}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium transition-all cursor-pointer border ${
-                  availabilityFilter === 'READY'
-                    ? 'bg-emerald-600 text-white border-emerald-700 ring-2 ring-emerald-300 shadow-xs'
-                    : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100/80'
-                }`}
-              >
-                <span className={`w-1.5 h-1.5 rounded-full ${availabilityFilter === 'READY' ? 'bg-white' : 'bg-emerald-500'}`} />
-                Sẵn sàng: <strong>{kpiStats.readyTeams}</strong>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setAvailabilityFilter(availabilityFilter === 'BUSY' ? 'ALL' : 'BUSY')}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium transition-all cursor-pointer border ${
-                  availabilityFilter === 'BUSY'
-                    ? 'bg-amber-600 text-white border-amber-700 ring-2 ring-amber-300 shadow-xs'
-                    : 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100/80'
-                }`}
-              >
-                <span className={`w-1.5 h-1.5 rounded-full ${availabilityFilter === 'BUSY' ? 'bg-white' : 'bg-amber-500'}`} />
-                Đang làm việc: <strong>{kpiStats.busyTeams}</strong>
-              </button>
-
-              {kpiStats.overloadedTeams > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setAvailabilityFilter(availabilityFilter === 'OVERLOADED' ? 'ALL' : 'OVERLOADED')}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium transition-all cursor-pointer border ${
-                    availabilityFilter === 'OVERLOADED'
-                      ? 'bg-rose-600 text-white border-rose-700 ring-2 ring-rose-300 shadow-xs'
-                      : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100/80'
-                  }`}
-                >
-                  <span className={`w-1.5 h-1.5 rounded-full ${availabilityFilter === 'OVERLOADED' ? 'bg-white animate-none' : 'bg-rose-500 animate-pulse'}`} />
-                  Quá tải: <strong>{kpiStats.overloadedTeams}</strong>
-                </button>
-              )}
-
-              {kpiStats.inactiveTeams > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setAvailabilityFilter(availabilityFilter === 'INACTIVE' ? 'ALL' : 'INACTIVE')}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium transition-all cursor-pointer border ${
-                    availabilityFilter === 'INACTIVE'
-                      ? 'bg-slate-600 text-white border-slate-700 ring-2 ring-slate-300 shadow-xs'
-                      : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
-                  }`}
-                >
-                  <span className={`w-1.5 h-1.5 rounded-full ${availabilityFilter === 'INACTIVE' ? 'bg-white' : 'bg-slate-400'}`} />
-                  Tạm ngưng: <strong>{kpiStats.inactiveTeams}</strong>
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Dải mảnh thông báo nhân sự tự do */}
-          {unassignedStaff.length > 0 && (
-            <div className="py-2 px-3.5 bg-white border border-slate-200 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-2xs text-xs">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
-                <span className="font-semibold text-slate-800 shrink-0">
-                  {unassignedStaff.length} nhân sự tự do:
-                </span>
-                <span className="text-slate-600 truncate">
-                  {unassignedStaff.map((s) => parseStaffName(s.fullName).name).join(', ')}
-                </span>
+                {/* 4. Tìm kiếm tổ đội */}
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                    Tìm kiếm tổ đội
+                  </label>
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      placeholder="Tên đội, trụ sở, tổ trưởng..."
+                      value={teamSearch}
+                      onChange={(e) => setTeamSearch(e.target.value)}
+                      className="w-full pl-8 pr-7 py-1.5 bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-500 font-medium transition-colors"
+                    />
+                    {teamSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setTeamSearch('')}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
-              <span className="text-[11px] text-slate-400 shrink-0 hidden sm:inline ml-3">
-                Bấm "Thành viên" trong thẻ để gán vào tổ
-              </span>
+
+              {/* Action bên phải của thanh: Chế độ hiển thị dạng Icon Switcher */}
+              <div className="shrink-0 flex flex-col items-start lg:items-end">
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  Chế độ hiển thị
+                </label>
+                <div className="inline-flex items-center p-1 bg-slate-100 rounded-lg border border-slate-200 gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setTeamsDisplayMode('GROUPED')}
+                    title="Hiển thị theo Tỉnh / Thành phố"
+                    className={`p-1.5 rounded-md transition-all flex items-center justify-center cursor-pointer ${
+                      teamsDisplayMode === 'GROUPED'
+                        ? 'bg-white text-blue-600 shadow-xs'
+                        : 'text-slate-500 hover:text-slate-800 hover:bg-slate-200/60'
+                    }`}
+                  >
+                    <Layers className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTeamsDisplayMode('CARDS')}
+                    title="Hiển thị Dạng Thẻ Lưới"
+                    className={`p-1.5 rounded-md transition-all flex items-center justify-center cursor-pointer ${
+                      teamsDisplayMode === 'CARDS'
+                        ? 'bg-white text-blue-600 shadow-xs'
+                        : 'text-slate-500 hover:text-slate-800 hover:bg-slate-200/60'
+                    }`}
+                  >
+                    <LayoutGrid className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTeamsDisplayMode('TABLE')}
+                    title="Hiển thị Bảng Danh Mục"
+                    className={`p-1.5 rounded-md transition-all flex items-center justify-center cursor-pointer ${
+                      teamsDisplayMode === 'TABLE'
+                        ? 'bg-white text-blue-600 shadow-xs'
+                        : 'text-slate-500 hover:text-slate-800 hover:bg-slate-200/60'
+                    }`}
+                  >
+                    <List className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Dòng tóm tắt gọn gàng bên dưới */}
+            <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+              <div className="flex items-center gap-2">
+                <span>
+                  Hiển thị: <strong className="text-slate-900 font-bold">{filteredTeams.length}</strong> / {teams.length} tổ đội
+                </span>
+                <span>•</span>
+                {(() => {
+                  const provincesWithTeams = NATIONAL_34_PROVINCES.filter((p) =>
+                    teams.some((t) => checkTeamBelongsToProvince(t, p))
+                  ).length;
+                  return (
+                    <span>
+                      Độ phủ: <strong className="text-blue-700 font-bold">{provincesWithTeams}/34</strong> tỉnh thành
+                    </span>
+                  );
+                })()}
+
+                {(selectedProvinceId !== 'ALL' || provinceRegionFilter !== 'ALL' || teamTypeFilter !== 'ALL' || teamSearch) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedProvinceId('ALL');
+                      setProvinceRegionFilter('ALL');
+                      setTeamTypeFilter('ALL');
+                      setTeamSearch('');
+                    }}
+                    className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition-colors cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                    <span>Xóa lọc</span>
+                  </button>
+                )}
+              </div>
+
+              {selectedProvinceId !== 'ALL' && currentProvince && (
+                <div className="text-slate-600 font-medium">
+                  📍 {currentProvince.name} • [{currentProvince.center[0]}, {currentProvince.center[1]}]
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* ========================================================================= */}
+          {/* NỘI DUNG 1: CHẾ ĐỘ GOM NHÓM THEO TỈNH / THÀNH PHỐ (GROUPED HIERARCHY)     */}
+          {/* ========================================================================= */}
+          {teamsDisplayMode === 'GROUPED' && (
+            <div className="flex flex-col gap-4">
+              {(() => {
+                // Xác định danh sách tỉnh cần hiển thị
+                const targetProvinces = selectedProvinceId === 'ALL'
+                  ? filteredProvinces
+                  : filteredProvinces.filter((p) => p.id === selectedProvinceId);
+
+                // Tách nhóm: Tỉnh đã có tổ đội & Tỉnh chưa có tổ đội
+                const provincesWithTeamsList = targetProvinces.map((prov) => {
+                  const provTeams = filteredTeams.filter((t) => checkTeamBelongsToProvince(t, prov));
+                  return { prov, teams: provTeams };
+                });
+
+                const activeGroup = provincesWithTeamsList.filter((item) => item.teams.length > 0);
+                const emptyGroup = provincesWithTeamsList.filter((item) => item.teams.length === 0);
+
+                if (activeGroup.length === 0 && emptyGroup.length === 0) {
+                  return (
+                    <div className="bg-white rounded-xl border border-slate-200 p-12 text-center text-xs text-slate-500">
+                      Không tìm thấy dữ liệu phù hợp với bộ lọc hiện tại.
+                    </div>
+                  );
+                }
+
+                return (
+                  <>
+                    {/* Danh sách các Tỉnh / Thành phố đã có tổ đội trực thuộc */}
+                    {activeGroup.map(({ prov, teams: provTeams }) => {
+                      const isCollapsed = !!collapsedProvinces[prov.id];
+
+                      return (
+                        <div
+                          key={prov.id}
+                          className="bg-white rounded-xl border border-slate-200/90 shadow-xs overflow-hidden transition-all"
+                        >
+                          {/* Header của Tỉnh Thành */}
+                          <div className="px-4 py-3 bg-slate-50/80 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <button
+                                type="button"
+                                onClick={() => toggleProvinceCollapse(prov.id)}
+                                className="p-1 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer"
+                                title={isCollapsed ? 'Mở rộng tỉnh này' : 'Thu gọn tỉnh này'}
+                              >
+                                {isCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                              </button>
+
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="font-bold text-sm text-slate-900 truncate">
+                                    {prov.name}
+                                  </span>
+                                  {prov.isDirectCity && (
+                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                                      ⭐ TP. Trung Ương
+                                    </span>
+                                  )}
+                                  <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-100">
+                                    {prov.regionLabel}
+                                  </span>
+                                </div>
+                                {prov.mergedFrom && (
+                                  <div className="text-[11px] text-slate-500 mt-0.5 truncate">
+                                    Khu vực phụ trách: {prov.mergedFrom}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                                <span>{provTeams.length} tổ đội</span>
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Danh sách thẻ đội con bên trong tỉnh */}
+                          {!isCollapsed && (
+                            <div className="p-4 bg-slate-50/30">
+                              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                                {provTeams.map((team) => (
+                                  <div
+                                    key={team.id}
+                                    className="bg-white rounded-lg border border-slate-200 shadow-2xs p-3.5 flex flex-col justify-between gap-3 hover:border-blue-400 transition-all hover:shadow-xs"
+                                  >
+                                    <div>
+                                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                                        <span className="font-bold text-xs text-slate-900 truncate" title={team.name}>
+                                          {team.name}
+                                        </span>
+                                        {renderTeamTypeBadge(team.teamType)}
+                                      </div>
+
+                                      {/* Trụ sở & GPS */}
+                                      <div className="text-[11px] bg-slate-50 px-2.5 py-1.5 rounded border border-slate-100 flex items-start gap-1.5">
+                                        <MapPin className="w-3.5 h-3.5 text-blue-600 shrink-0 mt-0.5" />
+                                        <div className="min-w-0 flex-1">
+                                          <span className="text-slate-700 line-clamp-1 font-medium">
+                                            {team.baseAddress || team.zoneName || 'Chưa thiết lập trụ sở'}
+                                          </span>
+                                          {team.baseLatitude && team.baseLongitude && (
+                                            <span className="text-[10px] text-blue-600 font-mono block">
+                                              [{team.baseLatitude.toFixed(4)}, {team.baseLongitude.toFixed(4)}]
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    {/* Footer thẻ */}
+                                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
+                                      <div className="min-w-0">
+                                        <span className="text-slate-700 font-medium block truncate text-[11px]">
+                                          {team.leaderName ? `👑 ${parseStaffName(team.leaderName).name}` : 'Chưa có tổ trưởng'}
+                                        </span>
+                                        <div className="mt-0.5">
+                                          {team.activeTaskCount && team.activeTaskCount > 0 ? (
+                                            <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 px-1.5 py-0.2 rounded border border-amber-200">
+                                              Đang làm: {team.activeTaskCount} việc
+                                            </span>
+                                          ) : (
+                                            <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200">
+                                              ● Sẵn sàng
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+
+                                      <div className="flex items-center gap-1.5 shrink-0">
+                                        <button
+                                          type="button"
+                                          onClick={() => handleOpenEditTeam(team)}
+                                          className="px-2.5 py-1 text-xs text-slate-600 hover:text-blue-700 hover:bg-blue-50 border border-slate-200 rounded-md flex items-center gap-1 cursor-pointer transition-colors"
+                                          title="Chỉnh sửa tổ đội và quản lý thành viên"
+                                        >
+                                          <Edit2 className="w-3 h-3" />
+                                          <span>Sửa ({team.members?.length || 0})</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleDeleteTeam(team)}
+                                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
+                                          title="Giải thể tổ đội"
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                        </button>
+                                      </div>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+
+                    {/* Khối các Tỉnh Thành chưa có tổ đội: Gom gọn thành Accordion tinh tế */}
+                    {emptyGroup.length > 0 && selectedProvinceId === 'ALL' && (
+                      <div className="bg-white rounded-xl border border-dashed border-slate-300 p-4 shadow-xs">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <span className="w-2 h-2 rounded-full bg-slate-300" />
+                            <h4 className="font-semibold text-xs text-slate-700">
+                              Các Tỉnh / Thành phố chưa có tổ đội trực thuộc ({emptyGroup.length} tỉnh)
+                            </h4>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setShowEmptyProvinces(!showEmptyProvinces)}
+                            className="text-xs text-blue-600 hover:text-blue-800 font-medium cursor-pointer"
+                          >
+                            {showEmptyProvinces ? 'Thu gọn' : 'Xem danh sách & thiết lập'}
+                          </button>
+                        </div>
+
+                        {showEmptyProvinces && (
+                          <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2 pt-3 border-t border-slate-100">
+                            {emptyGroup.map(({ prov }) => (
+                              <div
+                                key={prov.id}
+                                className="p-2.5 bg-slate-50 rounded-lg border border-slate-200/80 flex items-center justify-between gap-2 text-xs"
+                              >
+                                <div className="min-w-0">
+                                  <div className="font-semibold text-slate-800 truncate">{prov.name}</div>
+                                  <div className="text-[10px] text-slate-500">{prov.regionLabel}</div>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenCreateTeamForProvince(prov)}
+                                  className="px-2 py-1 bg-white hover:bg-blue-50 text-blue-600 border border-blue-200 rounded text-[11px] font-semibold cursor-pointer shrink-0 transition-colors"
+                                >
+                                  + Lập đội
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
             </div>
           )}
 
-          {/* Danh Sách Tổ Đội Gom Theo Mục Đích Chuyên Trách */}
-          {filteredTeams.length === 0 ? (
-            <div className="bg-white rounded-lg border border-slate-200 p-12 text-center shadow-xs">
-              <FolderOpen className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-              <div className="text-sm font-semibold text-slate-700">Không tìm thấy tổ đội nào</div>
-              <p className="text-xs text-slate-500 mt-1">Vui lòng thay đổi từ khóa tìm kiếm hoặc bấm thêm tổ đội mới.</p>
-            </div>
-          ) : (
-            <div className="flex flex-col gap-6">
-              {[
-                {
-                  key: 'PATROL' as const,
-                  title: '1. NHÓM TỔ TUẦN TRA TUYẾN ĐƯỜNG (CAMERA AI HÀNH TRÌNH)',
-                  desc: 'Di chuyển theo tuyến bằng camera hành trình AI, tự động phát hiện sớm ổ gà, rạn nứt, ngập úng và lập Sổ tuần đường điện tử',
-                  icon: Video,
-                  teams: filteredTeams.filter((t) => t.teamType === 'PATROL'),
-                  theme: {
-                    border: 'border-l-4 border-l-cyan-600',
-                    headerBg: 'bg-cyan-50/70 border-cyan-200',
-                    titleColor: 'text-cyan-950',
-                    iconBg: 'bg-cyan-100 text-cyan-700 border-cyan-200',
-                    pill: 'bg-cyan-100 text-cyan-800 border-cyan-300',
-                  },
-                },
-                {
-                  key: 'INSPECTION' as const,
-                  title: '2. NHÓM TỔ KHẢO SÁT & ĐÁNH GIÁ KỸ THUẬT',
-                  desc: 'Tiếp cận thực địa trong 60 phút, đo đạc kích thước rạn nứt/ổ gà, bay Flycam trắc địa và thẩm định tính xác thực của AI',
-                  icon: Compass,
-                  teams: filteredTeams.filter((t) => t.teamType === 'INSPECTION'),
-                  theme: {
-                    border: 'border-l-4 border-l-blue-600',
-                    headerBg: 'bg-blue-50/70 border-blue-200',
-                    titleColor: 'text-blue-950',
-                    iconBg: 'bg-blue-100 text-blue-700 border-blue-200',
-                    pill: 'bg-blue-100 text-blue-800 border-blue-300',
-                  },
-                },
-                {
-                  key: 'CONSTRUCTION' as const,
-                  title: '3. NHÓM TỔ THI CÔNG & DUY TU SỬA CHỮA',
-                  desc: 'Trang bị cơ giới cào bóc thảm nhựa nóng polymer, lu lèn đầm nén vá hố sụt triệt để và hoàn thiện êm thuận mặt đường',
-                  icon: HardHat,
-                  teams: filteredTeams.filter((t) => t.teamType === 'CONSTRUCTION'),
-                  theme: {
-                    border: 'border-l-4 border-l-amber-600',
-                    headerBg: 'bg-amber-50/70 border-amber-200',
-                    titleColor: 'text-amber-950',
-                    iconBg: 'bg-amber-100 text-amber-700 border-amber-200',
-                    pill: 'bg-amber-100 text-amber-800 border-amber-300',
-                  },
-                },
-                {
-                  key: 'EMERGENCY' as const,
-                  title: '4. NHÓM TỔ CƠ ĐỘNG PHẢN ỨNG NHANH 24/7',
-                  desc: 'Trực chiến 24/7 giải tỏa cây đổ, chướng ngại vật lòng đường, sạt trượt và ngập úng mùa mưa bão',
-                  icon: AlertTriangle,
-                  teams: filteredTeams.filter((t) => t.teamType === 'EMERGENCY'),
-                  theme: {
-                    border: 'border-l-4 border-l-rose-600',
-                    headerBg: 'bg-rose-50/70 border-rose-200',
-                    titleColor: 'text-rose-950',
-                    iconBg: 'bg-rose-100 text-rose-700 border-rose-200',
-                    pill: 'bg-rose-100 text-rose-800 border-rose-300',
-                  },
-                },
-              ]
-                .filter((cat) => teamTypeFilter === 'ALL' || teamTypeFilter === cat.key)
-                .map((cat) => {
-                  if (cat.teams.length === 0 && teamTypeFilter === 'ALL') return null;
-                  const totalMembers = cat.teams.reduce((acc, t) => acc + (t.members?.length || 0), 0);
-                  const totalTasks = cat.teams.reduce((acc, t) => acc + (t.activeTaskCount || 0), 0);
-                  const IconComp = cat.icon;
-
-                  return (
-                    <div key={cat.key} className="flex flex-col gap-3">
-                      {/* Tiêu đề nhóm phẳng, tinh gọn, không nền màu chói */}
-                      <div className="p-3.5 rounded-lg border border-slate-200/90 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-2xs">
-                        <div className="flex items-center gap-2.5">
-                          <div className="w-7 h-7 rounded-md bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
-                            <IconComp className="w-4 h-4" />
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <h3 className="text-xs font-bold text-slate-900 tracking-wide uppercase">
-                              {cat.title}
-                            </h3>
-                            <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">
-                              {cat.teams.length} đội
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2.5 text-xs text-slate-500 font-medium self-end sm:self-auto">
-                          <span>👥 <strong>{totalMembers}</strong> nhân sự</span>
-                          <span>·</span>
-                          <span>💼 <strong>{totalTasks}</strong> việc đang chạy</span>
-                        </div>
-                      </div>
-
-                      {/* Lưới các tổ đội trong nhóm */}
-                      {cat.teams.length === 0 ? (
-                        <div className="p-5 bg-white rounded-lg border border-dashed border-slate-300 text-center text-xs text-slate-500">
-                          Chưa có tổ đội nào trong nhóm này khớp với từ khóa tìm kiếm.
-                        </div>
-                      ) : (
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                          {cat.teams.map((team) => {
-                            const leaderParsed = parseStaffName(team.leaderName);
-                            const regularMembers = (team.members || []).filter(
-                              (m) => !m.isTeamLeader && m.id !== team.leaderId
-                            );
-
-                            return (
-                              <div
-                                key={team.id}
-                                className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs hover:border-slate-300 transition-all flex flex-col justify-between gap-3"
-                              >
-                                <div>
-                                  {/* Header Card: Tên tổ đội & Trạng thái (trái) + Nút Thành viên & Thao tác (phải) */}
-                                  <div className="flex items-start justify-between gap-3">
-                                    <div className="min-w-0">
-                                      <div className="flex items-center gap-2 flex-wrap">
-                                        <h3 className="text-sm font-bold text-slate-900 leading-snug truncate" title={team.name}>
-                                          {team.name}
-                                        </h3>
-                                        {/* Trạng thái dùng chấm nhỏ thay vì cả pill cồng kềnh */}
-                                        {!team.isActive ? (
-                                          <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
-                                            <span className="w-1.5 h-1.5 rounded-full bg-slate-400" /> Tạm ngừng
-                                          </span>
-                                        ) : team.availabilityStatus === 'OVERLOADED' || (team.activeTaskCount && team.activeTaskCount >= 3) ? (
-                                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-rose-600">
-                                            <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" /> Quá tải ({team.activeTaskCount})
-                                          </span>
-                                        ) : team.availabilityStatus === 'BUSY' || (team.activeTaskCount && team.activeTaskCount > 0) ? (
-                                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-600">
-                                            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" /> Đang bận ({team.activeTaskCount})
-                                          </span>
-                                        ) : (
-                                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600">
-                                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> Sẵn sàng
-                                          </span>
-                                        )}
-                                      </div>
-
-                                      {/* Tuyến đường / Khu vực: 1 dòng thanh thoát */}
-                                      <div className="flex items-center gap-1.5 text-xs text-slate-500 mt-1 truncate">
-                                        <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                                        <span className="truncate">{team.corridor || team.zoneName || 'Toàn tuyến'}</span>
-                                      </div>
-                                    </div>
-
-                                    {/* Phía phải header: Nút thành viên + nút sửa/xóa gọn gàng */}
-                                    <div className="flex items-center gap-1 shrink-0">
-                                      <button
-                                        type="button"
-                                        onClick={() => handleOpenManageMembers(team)}
-                                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors cursor-pointer"
-                                        title="Quản lý thành viên tổ đội"
-                                      >
-                                        <Users className="w-3.5 h-3.5 text-slate-500" />
-                                        <span>{team.members?.length || 0}</span>
-                                      </button>
-
-                                      <button
-                                        type="button"
-                                        onClick={() => handleOpenEditTeam(team)}
-                                        title="Sửa thông tin tổ đội"
-                                        className="p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded transition-colors cursor-pointer"
-                                      >
-                                        <Edit2 className="w-3.5 h-3.5" />
-                                      </button>
-
-                                      <button
-                                        type="button"
-                                        onClick={() => handleDeleteTeam(team)}
-                                        title="Giải thể tổ đội"
-                                        className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors cursor-pointer"
-                                      >
-                                        <Trash2 className="w-3.5 h-3.5" />
-                                      </button>
-                                    </div>
-                                  </div>
-
-                                  {/* 2. Tổ trưởng & Thành viên: phẳng, KHÔNG lồng viền hộp */}
-                                  <div className="mt-3 pt-2.5 border-t border-slate-100 flex flex-col gap-1.5 text-xs">
-                                    {/* Hàng tổ trưởng */}
-                                    <div className="flex items-center justify-between">
-                                      <div className="flex items-center gap-2 min-w-0">
-                                        <div className="w-5 h-5 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center font-bold text-[10px] shrink-0">
-                                          <Crown className="w-3 h-3 text-amber-600" />
-                                        </div>
-                                        <span className="font-semibold text-slate-900 truncate">
-                                          {leaderParsed.name || 'Chưa chỉ định'}
-                                        </span>
-                                        {team.leaderPhone && (
-                                          <span className="text-slate-400 text-[11px] truncate">· {team.leaderPhone}</span>
-                                        )}
-                                      </div>
-                                      <span className="text-[10px] font-semibold text-amber-800 bg-amber-50 px-1.5 py-0.2 rounded border border-amber-200 shrink-0">
-                                        Tổ trưởng
-                                      </span>
-                                    </div>
-
-                                    {/* Dòng thành viên phối thuộc */}
-                                    {regularMembers.length === 0 ? (
-                                      <div className="text-[11px] text-slate-400 italic">
-                                        Chưa có thành viên nào khác ngoài tổ trưởng.
-                                      </div>
-                                    ) : (
-                                      <div className="text-[11px] text-slate-600 truncate flex items-center gap-1">
-                                        <span className="text-slate-400 shrink-0">Thành viên ({regularMembers.length}):</span>
-                                        <span className="truncate">
-                                          {regularMembers.map((m) => parseStaffName(m.fullName).name).join(', ')}
-                                        </span>
-                                      </div>
-                                    )}
-                                  </div>
-                                </div>
-
-                                {/* 3. Footer: Nhiệm vụ đang chạy + nút xem */}
-                                <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-                                  <div className="flex items-center gap-1.5">
-                                    <Briefcase className="w-3.5 h-3.5 text-slate-400" />
-                                    <span>{team.activeTaskCount || 0} việc đang chạy</span>
-                                  </div>
-
-                                  {(team.activeTaskCount || 0) > 0 ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => setViewingTasksTeam(team)}
-                                      className="text-[11px] text-blue-600 hover:text-blue-800 font-medium cursor-pointer"
-                                    >
-                                      Xem chi tiết →
-                                    </button>
-                                  ) : (
-                                    <span className="text-[11px] text-slate-400">Trực ban rảnh việc</span>
-                                  )}
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
+          {/* ========================================================================= */}
+          {/* NỘI DUNG 2: CHẾ ĐỘ THẺ LƯỚI (FLAT CARDS)                                   */}
+          {/* ========================================================================= */}
+          {teamsDisplayMode === 'CARDS' && (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              {filteredTeams.map((team) => (
+                <div
+                  key={team.id}
+                  className="bg-white rounded-xl border border-slate-200/90 shadow-xs p-4 flex flex-col justify-between gap-3 hover:border-blue-400 transition-all hover:shadow-sm"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <span className="font-bold text-sm text-slate-900 truncate">{team.name}</span>
+                      {renderTeamTypeBadge(team.teamType)}
                     </div>
-                  );
-                })}
+
+                    <div className="text-xs bg-slate-50 px-3 py-2 rounded-lg border border-slate-100 flex items-start gap-2">
+                      <Building2 className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+                      <div className="min-w-0 flex-1">
+                        <span className="font-semibold text-slate-700 block">Trụ sở đóng quân:</span>
+                        <span className="text-slate-600 line-clamp-2">
+                          {team.baseAddress || team.zoneName || 'Chưa thiết lập trụ sở'}
+                        </span>
+                        {team.baseLatitude && team.baseLongitude && (
+                          <span className="text-[10px] text-blue-600 font-mono block mt-0.5">
+                            Tọa độ GPS: [{team.baseLatitude.toFixed(4)}, {team.baseLongitude.toFixed(4)}]
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {team.description && (
+                      <p className="text-[11px] text-slate-500 mt-2 line-clamp-2 italic">
+                        "{team.description}"
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
+                    <div className="min-w-0">
+                      <span className="text-slate-700 font-medium block truncate">
+                        {team.leaderName ? `👑 ${parseStaffName(team.leaderName).name}` : 'Chưa có tổ trưởng'}
+                      </span>
+                      <div className="mt-0.5">
+                        {team.activeTaskCount && team.activeTaskCount > 0 ? (
+                          <span className="text-[10px] font-semibold text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
+                            Đang làm: {team.activeTaskCount} việc
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-semibold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                            ● Sẵn sàng
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditTeam(team)}
+                        className="px-2.5 py-1 text-xs text-slate-600 hover:text-blue-700 hover:bg-blue-50 border border-slate-200 rounded-md flex items-center gap-1 cursor-pointer transition-colors"
+                        title="Chỉnh sửa tổ đội và quản lý thành viên"
+                      >
+                        <Edit2 className="w-3 h-3" />
+                        <span>Sửa ({team.members?.length || 0})</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteTeam(team)}
+                        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
+                        title="Giải thể tổ đội"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* ========================================================================= */}
+          {/* NỘI DUNG 3: CHẾ ĐỘ BẢNG DANH MỤC (HIGH-DENSITY MANAGEMENT TABLE)           */}
+          {/* ========================================================================= */}
+          {teamsDisplayMode === 'TABLE' && (
+            <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs text-slate-700">
+                  <thead className="bg-slate-50 text-[11px] font-semibold uppercase text-slate-500 border-b border-slate-200 tracking-wider">
+                    <tr>
+                      <th className="py-3 px-4">Tên tổ đội</th>
+                      <th className="py-3 px-4">Địa bàn phụ trách</th>
+                      <th className="py-3 px-4">Loại chuyên trách</th>
+                      <th className="py-3 px-4">Tổ trưởng & Quân số</th>
+                      <th className="py-3 px-4">Trụ sở & Tọa độ GPS</th>
+                      <th className="py-3 px-4 text-center">Nhiệm vụ</th>
+                      <th className="py-3 px-4 text-center">Trạng thái</th>
+                      <th className="py-3 px-4 text-right">Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredTeams.map((team) => (
+                      <tr key={team.id} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="py-3 px-4">
+                          <div className="font-semibold text-slate-900">{team.name}</div>
+                          {team.corridor && (
+                            <div className="text-[10px] text-slate-400 font-mono">{team.corridor}</div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className="font-medium text-slate-800">
+                            {team.zoneName || 'Toàn mạng lưới'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4">
+                          {renderTeamTypeBadge(team.teamType)}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="font-medium text-slate-800">
+                            {team.leaderName ? `👑 ${parseStaffName(team.leaderName).name}` : '---'}
+                          </div>
+                          <div className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5">
+                            <Users className="w-3 h-3 text-slate-400" />
+                            <span>{team.members?.length || 0} thành viên</span>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 max-w-xs">
+                          <div className="truncate text-slate-700" title={team.baseAddress}>
+                            {team.baseAddress || '---'}
+                          </div>
+                          {team.baseLatitude && team.baseLongitude && (
+                            <div className="text-[10px] text-blue-600 font-mono">
+                              [{team.baseLatitude.toFixed(4)}, {team.baseLongitude.toFixed(4)}]
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-center">
+                          {team.activeTaskCount && team.activeTaskCount > 0 ? (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                              {team.activeTaskCount} việc
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-500">
+                              0 việc
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-center">
+                          {team.isActive ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                              Sẵn sàng
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-rose-50 text-rose-700 border border-rose-200">
+                              <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                              Tạm ngưng
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditTeam(team)}
+                              className="px-2.5 py-1 text-xs text-slate-600 hover:text-blue-700 hover:bg-blue-50 border border-slate-200 rounded-md flex items-center gap-1 cursor-pointer transition-colors"
+                              title="Chỉnh sửa tổ đội và quản lý thành viên"
+                            >
+                              <Edit2 className="w-3 h-3" />
+                              <span>Sửa ({team.members?.length || 0})</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteTeam(team)}
+                              className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
+                              title="Giải thể"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
         </div>
@@ -1093,57 +1532,117 @@ export const AdminTeamsPage: React.FC = () => {
 
       {/* 5. NỘI DUNG TAB 2: DANH BẠ NHÂN VIÊN */}
       {activeTab === 'STAFF' && (
-        <div className="flex flex-col gap-4">
-          {/* Thanh lọc & tìm kiếm */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-white p-3.5 rounded-lg border border-slate-200 shadow-xs">
-            {/* Search */}
-            <div className="relative">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Tìm tên, email, SĐT, chuyên môn..."
-                value={staffSearch}
-                onChange={(e) => setStaffSearch(e.target.value)}
-                className="w-full pl-9 pr-8 py-1.5 bg-white border border-slate-300 rounded-md text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-500 transition-colors"
-              />
-              {staffSearch && (
-                <button
-                  onClick={() => setStaffSearch('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
+        <div className="flex flex-col gap-3.5">
+          {/* ========================================================================= */}
+          {/* THANH ĐIỀU HÀNH NHÂN VIÊN DUY NHẤT: TẤT CẢ TRONG 1 THANH CÔNG CỤ COMPACT  */}
+          {/* ========================================================================= */}
+          <div className="bg-white p-3.5 rounded-xl border border-slate-200/90 shadow-xs flex flex-col gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 items-end text-xs">
+              {/* 1. Chọn Miền / Khu vực (Select Miền) */}
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  Khu vực
+                </label>
+                <SelectDropdown
+                  value={staffRegionFilter}
+                  onChange={(val) => {
+                    setStaffRegionFilter(val as any);
+                    setStaffProvinceFilter('ALL');
+                  }}
+                  options={[
+                    { value: 'ALL', label: '🌐 Toàn quốc' },
+                    { value: 'NORTH', label: 'Miền Bắc' },
+                    { value: 'CENTRAL', label: 'Miền Trung' },
+                    { value: 'SOUTH', label: 'Miền Nam' },
+                  ]}
+                />
+              </div>
+
+              {/* 2. Chọn Tỉnh / Thành phố (Custom Dropdown) */}
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  Tỉnh / Thành phố
+                </label>
+                <ProvinceSelectDropdown
+                  value={staffProvinceFilter}
+                  onChange={setStaffProvinceFilter}
+                  provinces={filteredStaffProvinces}
+                  regionFilter={staffRegionFilter}
+                />
+              </div>
+
+              {/* 3. Lọc Tổ đội phụ trách (Dropdown) */}
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  Tổ đội phụ trách
+                </label>
+                <SelectDropdown
+                  value={staffTeamFilter}
+                  onChange={setStaffTeamFilter}
+                  searchable
+                  searchPlaceholder="Tìm nhanh tổ đội..."
+                  options={[
+                    { value: 'ALL', label: 'Tất cả tổ đội' },
+                    { value: 'UNASSIGNED', label: '🆓 Chưa phân đội (Nhân sự tự do)' },
+                    ...teams.map((t) => ({ value: t.id.toString(), label: t.name })),
+                  ]}
+                />
+              </div>
+
+              {/* 4. Tìm kiếm nhân sự */}
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                  Tìm kiếm nhân sự
+                </label>
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    placeholder="Tìm họ tên, email, SĐT, tên đội..."
+                    value={staffSearch}
+                    onChange={(e) => setStaffSearch(e.target.value)}
+                    className="w-full pl-8 pr-7 py-1.5 bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-500 font-medium transition-colors"
+                  />
+                  {staffSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setStaffSearch('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
 
-            {/* Filter by Team */}
-            <div>
-              <select
-                value={staffTeamFilter}
-                onChange={(e) => setStaffTeamFilter(e.target.value)}
-                className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-md text-xs text-slate-700 focus:outline-none focus:border-blue-500 transition-colors"
-              >
-                <option value="ALL">Tất cả tổ đội</option>
-                <option value="UNASSIGNED">Chưa phân đội</option>
-                {teams.map((t) => (
-                  <option key={t.id} value={t.id.toString()}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {/* Dòng tóm tắt Staff */}
+            <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+              <div className="flex items-center gap-2">
+                <span>
+                  Hiển thị: <strong className="text-slate-900 font-bold">{filteredStaff.length}</strong> / {staffList.length} nhân sự
+                </span>
+                <span>•</span>
+                <span>
+                  Tự do: <strong className="text-amber-700 font-bold">{unassignedStaff.length}</strong> người
+                </span>
 
-            {/* Filter by Status */}
-            <div>
-              <select
-                value={staffStatusFilter}
-                onChange={(e) => setStaffStatusFilter(e.target.value)}
-                className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-md text-xs text-slate-700 focus:outline-none focus:border-blue-500 transition-colors"
-              >
-                <option value="ALL">Mọi trạng thái tài khoản</option>
-                <option value="ACTIVE">Đang hoạt động</option>
-                <option value="INACTIVE">Đang bị khóa</option>
-              </select>
+                {(staffProvinceFilter !== 'ALL' || staffRegionFilter !== 'ALL' || staffTeamFilter !== 'ALL' || staffSearch) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStaffProvinceFilter('ALL');
+                      setStaffRegionFilter('ALL');
+                      setStaffTeamFilter('ALL');
+                      setStaffSearch('');
+                    }}
+                    className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition-colors cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                    <span>Xóa lọc</span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
@@ -1187,7 +1686,7 @@ export const AdminTeamsPage: React.FC = () => {
                                 )}
                               </div>
                               <div className="text-[11px] text-slate-500 mt-0.5 line-clamp-1 max-w-xs">
-                                {staff.specialization || 'Kỹ thuật viên hiện trường'}
+                                {staff.teamName ? 'Kỹ thuật viên thuộc ' + staff.teamName : 'Kỹ thuật viên tự do'}
                               </div>
                             </div>
                           </div>
@@ -1207,28 +1706,34 @@ export const AdminTeamsPage: React.FC = () => {
                           )}
                         </td>
 
-                        {/* Tổ đội */}
+                        {/* Tổ đội & Địa bàn phụ trách */}
                         <td className="py-3 px-4">
-                          {staff.teamName ? (
-                            <div className="space-y-1">
-                              <div className="font-medium text-slate-800 line-clamp-1">
+                          <div className="space-y-1">
+                            {staff.teamName ? (
+                              <div className="font-semibold text-slate-800 line-clamp-1">
                                 {staff.teamName}
                               </div>
-                              <div className="flex items-center gap-1.5">
-                                {staff.teamType && renderTeamTypeBadge(staff.teamType)}
-                                {staff.isTeamLeader && (
-                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-                                    <Crown className="w-3 h-3 text-amber-600" />
-                                    Tổ trưởng
-                                  </span>
-                                )}
-                              </div>
+                            ) : (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+                                🆓 Nhân sự tự do
+                              </span>
+                            )}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {staff.zoneName && (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+                                  <MapPin className="w-2.5 h-2.5 text-blue-500" />
+                                  <span>{staff.zoneName}</span>
+                                </span>
+                              )}
+                              {staff.teamType && renderTeamTypeBadge(staff.teamType)}
+                              {staff.isTeamLeader && (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                                  <Crown className="w-3 h-3 text-amber-600" />
+                                  Tổ trưởng
+                                </span>
+                              )}
                             </div>
-                          ) : (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-500">
-                              Chưa phân đội
-                            </span>
-                          )}
+                          </div>
                         </td>
 
                         {/* Nhiệm vụ đang làm */}
@@ -1319,7 +1824,49 @@ export const AdminTeamsPage: React.FC = () => {
             {/* Form nội dung cuộn linh hoạt */}
             <form onSubmit={handleSubmitTeam} className="flex-1 flex flex-col min-h-0">
               <div className="flex-1 overflow-y-auto px-5 py-4 flex flex-col gap-3.5 text-xs">
-                {/* Tên tổ đội */}
+                                                {/* Chọn Tỉnh / Thành phố phụ trách */}
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1 text-xs">
+                    Tỉnh / Thành phố trực thuộc <span className="text-rose-600">*</span>
+                  </label>
+                  <select
+                    value={teamFormData.corridor || selectedProvinceId}
+                    onChange={(e) => {
+                      const provId = e.target.value;
+                      const prov = NATIONAL_34_PROVINCES.find((p) => p.id === provId);
+                      if (prov) {
+                        const defaultAddr = prov.defaultAddress || `Trụ sở Đội Bảo trì, ${prov.name}`;
+                        setTeamFormData((prev) => ({
+                          ...prev,
+                          corridor: prov.id,
+                          zoneName: prov.name,
+                          baseAddress: defaultAddr,
+                          baseLatitude: prov.center[0],
+                          baseLongitude: prov.center[1],
+                        }));
+                        setAddressSearchQuery(defaultAddr);
+                      }
+                    }}
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-md text-slate-800 focus:outline-none focus:border-blue-500 text-xs font-semibold cursor-pointer"
+                  >
+                    <optgroup label="6 Thành phố Trực thuộc Trung ương">
+                      {NATIONAL_34_PROVINCES.filter((p) => p.isDirectCity).map((p) => (
+                        <option key={p.id} value={p.id}>
+                          ⭐ {p.name} {p.mergedFrom ? `(${p.mergedFrom})` : ''}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="28 Tỉnh (Quy hoạch sáp nhập mới)">
+                      {NATIONAL_34_PROVINCES.filter((p) => !p.isDirectCity).map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  </select>
+                </div>
+
+{/* Tên tổ đội */}
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">
                     Tên tổ đội <span className="text-rose-600">*</span>
@@ -1345,7 +1892,6 @@ export const AdminTeamsPage: React.FC = () => {
                       onChange={(e) => setTeamFormData({ ...teamFormData, teamType: e.target.value as TeamType })}
                       className="w-full px-3 py-2 bg-white border border-slate-300 rounded-md text-slate-800 focus:outline-none focus:border-blue-500"
                     >
-                      <option value="PATROL">Tuần tra camera AI hành trình</option>
                       <option value="INSPECTION">Khảo sát & đánh giá kỹ thuật</option>
                       <option value="CONSTRUCTION">Thi công sửa chữa</option>
                       <option value="EMERGENCY">Cơ động khẩn cấp 24/7</option>
@@ -1381,32 +1927,91 @@ export const AdminTeamsPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Hàng 3: Tuyến đường phụ trách & Khu QLĐB phụ trách (Gọn 2 cột) */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-medium text-slate-700 mb-1">
-                      Tuyến đường phụ trách (Corridor)
+                {/* Hàng 3: Vị trí Trụ sở / Trạm đóng quân & Bản đồ chọn tọa độ */}
+                <div className="bg-slate-50 p-3.5 rounded-lg border border-slate-200 flex flex-col gap-2.5">
+                  <div className="flex items-center justify-between">
+                    <label className="block font-semibold text-slate-800 text-xs flex items-center gap-1.5">
+                      <MapPin className="w-4 h-4 text-blue-600" />
+                      Trụ sở trạm đóng quân & Tọa độ điều phối
                     </label>
-                    <input
-                      type="text"
-                      placeholder="VD: QL1A & Cao tốc Hà Nội - Hải Phòng"
-                      value={teamFormData.corridor}
-                      onChange={(e) => setTeamFormData({ ...teamFormData, corridor: e.target.value })}
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-md text-slate-800 focus:outline-none focus:border-blue-500"
+                    <span className="text-[10px] text-slate-500">
+                      Click bản đồ hoặc tìm địa chỉ để cắm mốc trạm
+                    </span>
+                  </div>
+
+                  {/* Thanh tìm kiếm địa chỉ trụ sở & Định vị */}
+                  <div className="flex items-center gap-1.5">
+                    <div className="relative flex-1">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        placeholder="Nhập địa chỉ hoặc click/kéo ghim trên bản đồ..."
+                        value={addressSearchQuery}
+                        onChange={(e) => setAddressSearchQuery(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleSearchBaseAddress();
+                          }
+                        }}
+                        className="w-full pl-8 pr-3 py-1.5 bg-white border border-slate-300 rounded-md text-xs text-slate-800 focus:outline-none focus:border-blue-500 font-medium"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isSearchingAddress || !addressSearchQuery.trim()}
+                      onClick={handleSearchBaseAddress}
+                      className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 text-white rounded-md text-xs font-medium transition-colors shrink-0 cursor-pointer flex items-center gap-1"
+                      title="Tìm kiếm và định vị theo địa chỉ"
+                    >
+                      <Search className="w-3 h-3" />
+                      <span>{isSearchingAddress ? 'Đang tìm...' : 'Định vị'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleGetMyLocation}
+                      className="p-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-md text-xs font-medium transition-colors shrink-0 cursor-pointer flex items-center"
+                      title="Lấy vị trí GPS hiện tại của tôi"
+                    >
+                      <Crosshair className="w-4 h-4 text-blue-600" />
+                    </button>
+                  </div>
+
+                  {/* Bản đồ chọn vị trí trụ sở */}
+                  <div className="h-44 w-full rounded-md border border-slate-200 overflow-hidden relative">
+                    <MapPicker
+                      latitude={teamFormData.baseLatitude || 16.0712}
+                      longitude={teamFormData.baseLongitude || 108.2205}
+                      onLocationChange={handleTeamBaseLocationChange}
+                      className="h-full w-full"
                     />
                   </div>
 
-                  <div>
-                    <label className="block font-medium text-slate-700 mb-1">
-                      Đơn vị hành chính / Khu QLĐB phụ trách
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="VD: Khu Quản lý Đường bộ I (Miền Bắc)"
-                      value={teamFormData.zoneName}
-                      onChange={(e) => setTeamFormData({ ...teamFormData, zoneName: e.target.value })}
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-md text-slate-800 focus:outline-none focus:border-blue-500"
-                    />
+                  {/* Địa chỉ trụ sở & Tọa độ */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="sm:col-span-2">
+                      <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
+                        Địa chỉ trụ sở
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Địa chỉ trụ sở trạm đóng quân"
+                        value={teamFormData.baseAddress || ''}
+                        onChange={(e) => setTeamFormData({ ...teamFormData, baseAddress: e.target.value })}
+                        className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs text-slate-800 focus:outline-none focus:border-blue-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-600 mb-0.5">
+                        Tọa độ GPS [Lat, Lng]
+                      </label>
+                      <div className="px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs text-slate-700 font-mono flex items-center justify-between">
+                        <span>
+                          {teamFormData.baseLatitude?.toFixed(4) || '---'}, {teamFormData.baseLongitude?.toFixed(4) || '---'}
+                        </span>
+                        <Compass className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      </div>
+                    </div>
                   </div>
                 </div>
 
@@ -1509,7 +2114,7 @@ export const AdminTeamsPage: React.FC = () => {
                           const parsed = parseStaffName(s.fullName);
                           return (
                             <option key={s.id} value={s.id}>
-                              {parsed.name + ' (' + s.email + ')' + (s.specialization ? (' · ' + s.specialization) : '')}
+                              {parsed.name + ' (' + s.email + ')' + (s.zoneName ? (' · ' + s.zoneName) : '')}
                             </option>
                           );
                         })}
@@ -1593,20 +2198,14 @@ export const AdminTeamsPage: React.FC = () => {
 
             {/* Khối 1: Bổ sung nhân sự vào tổ - Tinh gọn, thanh thoát */}
             <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 flex flex-col gap-2.5">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                  <UserPlus className="w-3.5 h-3.5 text-slate-500" />
-                  Thêm nhân sự vào tổ đội
+                  <UserPlus className="w-3.5 h-3.5 text-blue-600" />
+                  Bổ sung nhân sự tự do vào tổ đội
                 </span>
-                <label className="flex items-center gap-1.5 text-[11px] text-slate-500 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={allowTransferFromOtherTeams}
-                    onChange={(e) => setAllowTransferFromOtherTeams(e.target.checked)}
-                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                  />
-                  <span>Hiện cả nhân sự từ tổ khác</span>
-                </label>
+                <span className="text-[11px] text-slate-500">
+                  {unassignedStaffInManagingTeamProvince.length} nhân sự tự do tại địa bàn
+                </span>
               </div>
 
               {/* Dòng chọn nhân viên & nút thêm */}
@@ -1614,31 +2213,31 @@ export const AdminTeamsPage: React.FC = () => {
                 <select
                   value={selectedStaffToAdd}
                   onChange={(e) => setSelectedStaffToAdd(e.target.value)}
-                  className="flex-1 px-3 py-1.5 bg-white border border-slate-300 rounded-md text-xs text-slate-800 focus:outline-none focus:border-blue-500"
+                  className="flex-1 px-3 py-1.5 bg-white border border-slate-300 rounded-md text-xs text-slate-800 focus:outline-none focus:border-blue-500 font-medium"
                 >
-                  <option value="">-- Chọn nhân sự cần thêm --</option>
-                  <optgroup label={`Nhân sự tự do (${unassignedStaff.length})`}>
-                    {unassignedStaff.map((s) => {
-                      const parsed = parseStaffName(s.fullName);
-                      return (
-                        <option key={s.id} value={s.id}>
-                          {parsed.name} ({s.email}) {s.specialization ? `· ${s.specialization}` : ''}
-                        </option>
-                      );
-                    })}
-                  </optgroup>
-                  {allowTransferFromOtherTeams && (
-                    <optgroup label="Điều chuyển từ tổ đội khác">
-                      {staffList
-                        .filter((s) => s.teamId && s.teamId !== managingMembersTeam.id)
-                        .map((s) => {
-                          const parsed = parseStaffName(s.fullName);
-                          return (
-                            <option key={s.id} value={s.id}>
-                              {parsed.name} ({s.email}) · Đang ở: {s.teamName}
-                            </option>
-                          );
-                        })}
+                  <option value="">-- Chọn nhân sự tự do cần thêm --</option>
+                  {unassignedStaffInManagingTeamProvince.length > 0 && (
+                    <optgroup label={`Nhân sự tự do tại ${managingMembersTeam.zoneName || 'địa bàn'} (${unassignedStaffInManagingTeamProvince.length})`}>
+                      {unassignedStaffInManagingTeamProvince.map((s) => {
+                        const parsed = parseStaffName(s.fullName);
+                        return (
+                          <option key={s.id} value={s.id}>
+                            ⭐ {parsed.name} ({s.email}) {s.phone ? `· ${s.phone}` : ''}
+                          </option>
+                        );
+                      })}
+                    </optgroup>
+                  )}
+                  {otherUnassignedStaff.length > 0 && (
+                    <optgroup label={`Nhân sự tự do khu vực khác (${otherUnassignedStaff.length})`}>
+                      {otherUnassignedStaff.map((s) => {
+                        const parsed = parseStaffName(s.fullName);
+                        return (
+                          <option key={s.id} value={s.id}>
+                            {parsed.name} ({s.email}) {s.zoneName ? `· ${s.zoneName}` : ''}
+                          </option>
+                        );
+                      })}
                     </optgroup>
                   )}
                 </select>
@@ -1647,27 +2246,30 @@ export const AdminTeamsPage: React.FC = () => {
                   type="button"
                   disabled={submitting || !selectedStaffToAdd}
                   onClick={() => handleAddMemberToTeam()}
-                  className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-medium rounded-md shadow-2xs flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                  className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold rounded-md shadow-2xs flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
                 >
                   <UserPlus className="w-3.5 h-3.5" />
-                  <span>{submitting ? 'Thêm...' : 'Thêm'}</span>
+                  <span>{submitting ? 'Thêm...' : 'Thêm vào tổ'}</span>
                 </button>
               </div>
 
-              {/* Quick-add chips gọn nhẹ */}
+              {/* Quick-add chips: Ưu tiên nhân sự tự do cùng địa bàn, click 1 phát là vào tổ ngay */}
               {unassignedStaff.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 pt-0.5">
-                  <span className="text-slate-400">Gợi ý tự do:</span>
-                  {unassignedStaff.map((s) => (
+                  <span className="text-slate-400 font-medium">Thêm nhanh 1-chạm:</span>
+                  {(unassignedStaffInManagingTeamProvince.length > 0
+                    ? unassignedStaffInManagingTeamProvince
+                    : unassignedStaff.slice(0, 6)
+                  ).map((s) => (
                     <button
                       key={s.id}
                       type="button"
                       disabled={submitting}
                       onClick={() => handleAddMemberToTeam(s.id)}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 hover:border-blue-300 transition-all cursor-pointer font-medium shadow-2xs"
                       title={`Bổ sung ngay ${s.fullName} vào tổ`}
                     >
-                      <Plus className="w-3 h-3 text-slate-400" />
+                      <Plus className="w-3 h-3 text-blue-600" />
                       <span>{parseStaffName(s.fullName).name}</span>
                     </button>
                   ))}
@@ -1755,7 +2357,7 @@ export const AdminTeamsPage: React.FC = () => {
 
                             {/* Dòng 2 (phụ, xám nhỏ, không bullet thừa): SĐT · email · chuyên môn */}
                             <div className="text-[11px] text-slate-500 truncate mt-0.5">
-                              {[member.phone, member.email, member.specialization]
+                              {[member.phone, member.email]
                                 .filter(Boolean)
                                 .join(' · ')}
                             </div>
@@ -1891,44 +2493,65 @@ export const AdminTeamsPage: React.FC = () => {
                 />
               </div>
 
-              <div>
-                <label className="block font-medium text-slate-700 mb-1">
-                  Chuyên môn & Vị trí đảm nhiệm
-                </label>
-                <input
-                  type="text"
-                  placeholder="VD: Khảo sát hiện trường, Thảm bê tông nhựa nóng, Bay Flycam..."
-                  value={staffFormData.specialization}
-                  onChange={(e) => setStaffFormData({ ...staffFormData, specialization: e.target.value })}
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-md text-slate-800 focus:outline-none focus:border-blue-500"
-                />
-              </div>
-
+              {/* Địa bàn phụ trách & Tổ đội */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">
-                    Gán vào Tổ Đội
+                    Tỉnh / Thành phố phụ trách <span className="text-rose-600">*</span>
                   </label>
-                  <select
-                    value={staffFormData.teamId || ''}
-                    onChange={(e) =>
+                  <ProvinceSelectDropdown
+                    value={staffFormData.corridor || 'HANOI'}
+                    onChange={(provId) => {
+                      const prov = NATIONAL_34_PROVINCES.find((p) => p.id === provId);
                       setStaffFormData({
                         ...staffFormData,
-                        teamId: e.target.value ? Number(e.target.value) : undefined,
-                      })
-                    }
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-md text-slate-800 focus:outline-none focus:border-blue-500"
+                        corridor: provId,
+                        zoneName: prov ? prov.name : 'TP. Hà Nội',
+                        teamId: undefined, // Reset tổ đội khi đổi tỉnh để tránh gán sai địa bàn
+                        isTeamLeader: false,
+                      });
+                    }}
+                    showAllOption={false}
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block font-medium text-slate-700">
+                      Gán vào Tổ Đội
+                    </label>
+                    <span className="text-[10px] text-slate-500">
+                      {teamsInSelectedProvince.length} đội tại địa bàn
+                    </span>
+                  </div>
+                  <select
+                    value={staffFormData.teamId || ''}
+                    onChange={(e) => {
+                      const tId = e.target.value ? Number(e.target.value) : undefined;
+                      const selectedTeam = tId ? teams.find((t) => t.id === tId) : null;
+                      setStaffFormData({
+                        ...staffFormData,
+                        teamId: tId,
+                        isTeamLeader: tId ? staffFormData.isTeamLeader : false,
+                        corridor: selectedTeam ? selectedTeam.corridor : staffFormData.corridor,
+                        zoneName: selectedTeam ? selectedTeam.zoneName : staffFormData.zoneName,
+                      });
+                    }}
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-md text-slate-800 focus:outline-none focus:border-blue-500 font-medium"
                   >
-                    <option value="">-- Chưa phân đội --</option>
-                    {teams.map((t) => (
+                    <option value="">-- Chưa phân đội (Nhân sự tự do) --</option>
+                    {teamsInSelectedProvince.map((t) => (
                       <option key={t.id} value={t.id}>
                         {t.name}
                       </option>
                     ))}
                   </select>
                 </div>
+              </div>
 
-                <div className="flex items-center pt-5">
+              {/* Chỉ định làm Tổ Trưởng (Chỉ khả dụng khi đã chọn Tổ Đội) */}
+              {staffFormData.teamId && (
+                <div className="p-2.5 rounded-lg bg-amber-50/70 border border-amber-200 flex items-center">
                   <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-700">
                     <input
                       type="checkbox"
@@ -1938,11 +2561,11 @@ export const AdminTeamsPage: React.FC = () => {
                     />
                     <span className="flex items-center gap-1 font-semibold text-slate-900">
                       <Crown className="w-3.5 h-3.5 text-amber-500" />
-                      Chỉ định làm Tổ Trưởng
+                      Chỉ định làm Tổ Trưởng của tổ này
                     </span>
                   </label>
                 </div>
-              </div>
+              )}
 
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
                 <button

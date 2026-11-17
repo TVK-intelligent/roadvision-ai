@@ -29,4 +29,8 @@ public class StaffCreateRequest {
     private Boolean isTeamLeader = false;
 
     private String specialization;
+
+    private String corridor;
+
+    private String zoneName;
 }

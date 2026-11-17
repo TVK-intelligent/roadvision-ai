@@ -405,6 +405,8 @@ export interface Staff {
   phone?: string;
   avatarUrl?: string;
   specialization?: string;
+  corridor?: string;
+  zoneName?: string;
   teamId?: number;
   teamName?: string;
   teamType?: TeamType;
@@ -420,6 +422,8 @@ export interface StaffCreateRequest {
   fullName: string;
   phone?: string;
   specialization?: string;
+  corridor?: string;
+  zoneName?: string;
   teamId?: number;
   isTeamLeader?: boolean;
 }
@@ -428,6 +432,8 @@ export interface StaffUpdateRequest {
   fullName?: string;
   phone?: string;
   specialization?: string;
+  corridor?: string;
+  zoneName?: string;
   teamId?: number;
   isTeamLeader?: boolean;
   password?: string;

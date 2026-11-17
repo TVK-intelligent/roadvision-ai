@@ -1,36 +1,32 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { incidentApi } from '../services/incidentApi';
 import { AdminAnalyticsResponse } from '../types';
 import { useToast } from '../components/Toast';
-import { useNotifications } from '../context/NotificationContext';
+import { NATIONAL_34_PROVINCES } from '../data/national34Provinces';
+import { SelectDropdown } from '../components/SelectDropdown';
+import { ProvinceSelectDropdown } from '../components/ProvinceSelectDropdown';
 import {
   Activity,
   AlertTriangle,
   ArrowUpRight,
   BarChart3,
-  Calendar,
   CheckCircle2,
   Clock,
   Cpu,
   Download,
   Eye,
   FileSpreadsheet,
-  Filter,
-  Layers,
   MapPin,
-  Maximize2,
   Radio,
   RefreshCw,
   Shield,
-  ShieldAlert,
-  Sparkles,
   TrafficCone,
   TrendingUp,
   Truck,
   Users,
   Wrench,
-  Zap
+  X
 } from 'lucide-react';
 
 export const AdminAnalyticsPage: React.FC = () => {
@@ -38,16 +34,29 @@ export const AdminAnalyticsPage: React.FC = () => {
   const [data, setData] = useState<AdminAnalyticsResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [timeframe, setTimeframe] = useState<string>('30d');
-  const [district, setDistrict] = useState<string>('ALL');
-  const { emergencyBroadcast, triggerEmergencyBroadcast } = useNotifications();
-  const broadcastAlert = !!emergencyBroadcast?.active;
-  const [isBroadcasting, setIsBroadcasting] = useState<boolean>(false);
+  const [region, setRegion] = useState<'ALL' | 'NORTH' | 'CENTRAL' | 'SOUTH'>('ALL');
+  const [selectedProvinceId, setSelectedProvinceId] = useState<string>('ALL');
   const [isExporting, setIsExporting] = useState<boolean>(false);
+
+  // Danh sách 34 Tỉnh/Thành lọc theo Miền
+  const filteredProvinces = useMemo(() => {
+    if (region === 'ALL') return NATIONAL_34_PROVINCES;
+    return NATIONAL_34_PROVINCES.filter((p) => p.region === region);
+  }, [region]);
 
   const fetchAnalytics = () => {
     setLoading(true);
+
+    let districtParam = 'ALL';
+    if (selectedProvinceId !== 'ALL') {
+      const prov = NATIONAL_34_PROVINCES.find((p) => p.id === selectedProvinceId);
+      districtParam = prov ? prov.shortName : selectedProvinceId;
+    } else if (region !== 'ALL') {
+      districtParam = region === 'NORTH' ? 'KHU_1' : region === 'CENTRAL' ? 'KHU_3' : 'KHU_4';
+    }
+
     incidentApi
-      .getAdminAnalytics({ timeframe, district })
+      .getAdminAnalytics({ timeframe, district: districtParam })
       .then((res) => {
         setData(res.data);
       })
@@ -60,13 +69,13 @@ export const AdminAnalyticsPage: React.FC = () => {
 
   useEffect(() => {
     fetchAnalytics();
-  }, [timeframe, district]);
+  }, [timeframe, region, selectedProvinceId]);
 
   const handleExportGeoJson = async () => {
     try {
       setIsExporting(true);
       const res = await incidentApi.exportGeoJson();
-      const blob = new Blob([res.data], { type: 'application/json' });
+      const blob = new Blob([JSON.stringify(res.data, null, 2)], { type: 'application/json' });
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -83,25 +92,21 @@ export const AdminAnalyticsPage: React.FC = () => {
     }
   };
 
-  const handleToggleBroadcast = async () => {
-    const next = !broadcastAlert;
-    setIsBroadcasting(true);
-    try {
-      await triggerEmergencyBroadcast(next);
-    } catch {
-      toast.error('Không thể phát lệnh khẩn cấp. Vui lòng thử lại!');
-    } finally {
-      setIsBroadcasting(false);
-    }
-  };
-
   const handlePrint = () => {
     window.print();
   };
 
   const total = data?.totalIncidents || 0;
+  const growthPercent = data?.totalGrowthPercent ?? 0;
+  const triageCount = data?.triagePendingCount || 0;
+  const inProgressCount = data?.inProgressCount || 0;
+  const activeCrews = data?.activeCrewsCount ?? 0;
+  const resolvedCount = data?.resolvedCount || 0;
+  const clearanceRate = data?.clearanceRatePercent ?? 0;
+  const meanResolution = data?.meanResolutionHours ?? 0;
+
   const categorySpectrum = [
-    { key: 'POTHOLE', label: 'Ổ gà / Hố sụt', color: 'bg-primary', textColor: 'text-primary', count: data?.categoryCounts?.POTHOLE || 0, pct: data?.categoryPercentages?.POTHOLE || 0 },
+    { key: 'POTHOLE', label: 'Ổ gà / Hố sụt', color: 'bg-blue-600', textColor: 'text-blue-600', count: data?.categoryCounts?.POTHOLE || 0, pct: data?.categoryPercentages?.POTHOLE || 0 },
     { key: 'ROAD_CRACK', label: 'Vết nứt mặt đường', color: 'bg-sky-500', textColor: 'text-sky-500', count: data?.categoryCounts?.ROAD_CRACK || 0, pct: data?.categoryPercentages?.ROAD_CRACK || 0 },
     { key: 'ROAD_OBSTACLE', label: 'Chướng ngại vật', color: 'bg-amber-500', textColor: 'text-amber-500', count: data?.categoryCounts?.ROAD_OBSTACLE || 0, pct: data?.categoryPercentages?.ROAD_OBSTACLE || 0 },
     { key: 'ROAD_FLOODING', label: 'Ngập úng', color: 'bg-rose-500', textColor: 'text-rose-500', count: data?.categoryCounts?.ROAD_FLOODING || 0, pct: data?.categoryPercentages?.ROAD_FLOODING || 0 },
@@ -144,334 +149,315 @@ export const AdminAnalyticsPage: React.FC = () => {
   const citAreaD = `${citLineD} L 700,160 L 0,160 Z`;
 
   return (
-    <div className="flex flex-col gap-6 py-2">
-      {/* 1. OPERATIONAL COMMAND HEADER BAR (Theo đúng chuẩn Stitch UI) */}
-      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 p-5 rounded-3xl bg-surface-container-lowest border border-outline-variant/30 shadow-xs">
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Live Dispatch Grid Status */}
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-secondary/10 text-secondary border border-secondary/20">
-            <span className="relative flex h-2.5 w-2.5">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-secondary opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-secondary"></span>
-            </span>
-            <span className="font-mono text-xs uppercase font-bold tracking-wider">Live Dispatch Grid</span>
+    <div className="flex flex-col gap-6 py-4">
+      {/* 1. HEADER BANNER CHUẨN ĐỒNG NHẤT VỚI DISPATCH & TEAMS */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-lg border border-slate-200 shadow-xs">
+        <div>
+          <div className="flex items-center gap-2 text-slate-500 text-xs font-semibold uppercase tracking-wide">
+            <BarChart3 className="w-4 h-4 text-blue-600" />
+            <span>Trung tâm Phân tích & Chỉ số Vận hành</span>
           </div>
-
-          <div className="h-4 w-px bg-outline-variant/30 hidden sm:block"></div>
-
-          {/* Khu Vực Quản Lý Đường Bộ Toàn Quốc (Cục Đường Bộ VN - 63 Tỉnh Thành) */}
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-on-surface-variant font-medium">Khu Vực Quản Lý:</span>
-            <select
-              value={district}
-              onChange={(e) => setDistrict(e.target.value)}
-              className="bg-surface-container text-on-surface font-semibold text-xs px-3 py-1.5 rounded-xl border border-outline-variant/20 focus:outline-none focus:border-primary cursor-pointer shadow-none"
-            >
-              <option value="ALL">Toàn Quốc (Tổng Hợp 63 Tỉnh Thành)</option>
-              <option value="KHU_1">Khu QLĐB I (Miền Bắc - 25 Tỉnh Thành)</option>
-              <option value="KHU_2">Khu QLĐB II (Bắc Trung Bộ - 6 Tỉnh Thành)</option>
-              <option value="KHU_3">Khu QLĐB III (Miền Trung & Tây Nguyên - 13 Tỉnh Thành)</option>
-              <option value="KHU_4">Khu QLĐB IV (Miền Nam - 19 Tỉnh Thành)</option>
-            </select>
-          </div>
-
-          {/* Timeframe Buttons */}
-          <div className="flex items-center gap-1 bg-surface-container p-1 rounded-xl border border-outline-variant/20">
-            <button
-              type="button"
-              onClick={() => setTimeframe('today')}
-              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${
-                timeframe === 'today'
-                  ? 'bg-surface-container-lowest text-primary shadow-xs'
-                  : 'text-on-surface-variant hover:text-on-surface'
-              }`}
-            >
-              Hôm Nay
-            </button>
-            <button
-              type="button"
-              onClick={() => setTimeframe('7d')}
-              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${
-                timeframe === '7d'
-                  ? 'bg-surface-container-lowest text-primary shadow-xs'
-                  : 'text-on-surface-variant hover:text-on-surface'
-              }`}
-            >
-              7 Ngày
-            </button>
-            <button
-              type="button"
-              onClick={() => setTimeframe('30d')}
-              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${
-                timeframe === '30d'
-                  ? 'bg-surface-container-lowest text-primary shadow-xs'
-                  : 'text-on-surface-variant hover:text-on-surface'
-              }`}
-            >
-              30 Ngày
-            </button>
-          </div>
+          <h1 className="text-xl md:text-2xl font-bold text-slate-900 mt-1">
+            Báo cáo KPI & Phân tích chất lượng mạng lưới
+          </h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Theo dõi hiệu suất tiếp nhận sự cố, tiến độ khắc phục và chỉ số SLA điều hành toàn diện 34 tỉnh/thành.
+          </p>
         </div>
 
-        {/* Action Controls */}
-        <div className="flex items-center flex-wrap gap-2.5">
-          {/* Emergency Broadcast Toggle */}
+        {/* Nút hành động chuẩn */}
+        <div className="flex items-center gap-2.5">
           <button
             type="button"
-            onClick={handleToggleBroadcast}
-            disabled={isBroadcasting}
-            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
-              broadcastAlert
-                ? 'bg-rose-600 text-white border-rose-700 shadow-sm animate-pulse'
-                : 'bg-surface-container text-on-surface border-outline-variant/30 hover:bg-rose-500/10 hover:text-rose-600'
-            }`}
+            onClick={fetchAnalytics}
+            title="Làm mới dữ liệu"
+            className="p-2 bg-white hover:bg-slate-50 text-slate-600 rounded-lg border border-slate-300 transition-colors cursor-pointer"
           >
-            <Radio className="w-3.5 h-3.5" />
-            <span>{isBroadcasting ? 'Đang gửi...' : broadcastAlert ? 'Báo Động Bật' : 'Phát Lệnh Khẩn'}</span>
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-blue-600' : ''}`} />
           </button>
 
-          {/* Export GIS GeoJSON */}
           <button
             type="button"
             onClick={handleExportGeoJson}
             disabled={isExporting}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface text-xs font-bold border border-outline-variant/30 transition-colors"
+            className="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg border border-slate-300 transition-colors flex items-center gap-1.5 cursor-pointer"
           >
-            <Download className="w-3.5 h-3.5 text-primary" />
-            <span>{isExporting ? 'Đang Xuất...' : 'Xuất GeoJSON'}</span>
+            <Download className="w-4 h-4 text-blue-600" />
+            <span>{isExporting ? 'Đang xuất...' : 'Xuất GeoJSON'}</span>
           </button>
 
-          {/* Print / PDF Report */}
           <button
             type="button"
             onClick={handlePrint}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-primary text-on-primary text-xs font-bold shadow-xs hover:bg-primary-container transition-colors"
+            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
           >
-            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <FileSpreadsheet className="w-4 h-4" />
             <span>In Báo Cáo KPI</span>
           </button>
-
-          <button
-            type="button"
-            onClick={fetchAnalytics}
-            title="Làm mới số liệu"
-            className="p-1.5 rounded-xl bg-surface-container border border-outline-variant/30 text-on-surface-variant hover:text-on-surface transition-colors"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-primary' : ''}`} />
-          </button>
         </div>
       </div>
 
-      {/* BANNER THÔNG BÁO BÁO ĐỘNG KHẨN NẾU ĐƯỢC BẬT */}
-      {broadcastAlert && (
-        <div className="p-4 rounded-2xl bg-rose-600 text-white flex items-center justify-between shadow-md">
-          <div className="flex items-center gap-3">
-            <Radio className="w-6 h-6 animate-ping" />
-            <div>
-              <div className="font-black text-sm uppercase tracking-wider">CẢNH BÁO KHẨN CẤP TOÀN ĐÔ THỊ ĐANG PHÁT</div>
-              <div className="text-xs opacity-90 mt-0.5">Mọi đội thi công hiện trường ưu tiên giải tỏa ngay các hố sụt lún nguy hiểm trước giờ cao điểm.</div>
+      {/* 2. DẢI 5 THẺ CHỈ SỐ KPI VẬN HÀNH CHUẨN */}
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+        {/* Card 1: Tổng số sự cố */}
+        <div className="p-4 rounded-lg bg-white border border-slate-200 shadow-xs flex items-center justify-between">
+          <div>
+            <div className="text-[11px] font-medium text-slate-500">Tổng sự cố ghi nhận</div>
+            <div className="text-xl font-bold text-slate-900 mt-0.5">{total.toLocaleString()} vụ</div>
+            <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1">
+              <TrendingUp className="w-3 h-3 text-emerald-600" />
+              <span className="font-semibold text-emerald-600">+{growthPercent}%</span>
+              <span>so kỳ trước</span>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={handleToggleBroadcast}
-            className="px-3 py-1.5 bg-white text-rose-700 text-xs font-bold rounded-xl shadow-xs"
-          >
-            Hủy Báo Động
-          </button>
-        </div>
-      )}
-
-      {/* 2. DẢI 5 THẺ CHỈ SỐ KPI TỐC ĐỘ CAO (TOP KPI INSTRUMENTS ROW) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-        {/* KPI 1: Tổng số sự cố */}
-        <div className="p-5 rounded-2xl bg-surface-container-lowest border border-outline-variant/30 shadow-xs flex flex-col justify-between hover:shadow-md transition-all group">
-          <div className="flex items-center justify-between">
-            <span className="font-mono text-[11px] uppercase tracking-wider text-on-surface-variant font-semibold">
-              Tổng Sự Cố
-            </span>
-            <div className="p-2 rounded-xl bg-primary/10 text-primary">
-              <TrafficCone className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="my-2">
-            <div className="font-display text-2xl md:text-3xl font-black text-on-surface tracking-tight">
-              {data ? data.totalIncidents.toLocaleString() : '---'}
-            </div>
-            <div className="flex items-center gap-1.5 mt-1 text-xs">
-              <TrendingUp className="w-3.5 h-3.5 text-secondary font-bold" />
-              <span className="font-mono text-secondary font-bold">+{data?.totalGrowthPercent !== undefined ? data.totalGrowthPercent : 0}%</span>
-              <span className="text-on-surface-variant text-[11px]">so kỳ trước</span>
-            </div>
-          </div>
-          <div className="w-full bg-surface-container h-1.5 rounded-full overflow-hidden">
-            <div className="bg-primary h-full rounded-full w-[78%]"></div>
+          <div className="w-9 h-9 rounded-md bg-slate-50 text-slate-600 border border-slate-200 flex items-center justify-center">
+            <TrafficCone className="w-5 h-5" />
           </div>
         </div>
 
-        {/* KPI 2: Chờ thẩm định / Kiểm duyệt */}
-        <div className="p-5 rounded-2xl bg-surface-container-lowest border border-rose-500/20 shadow-xs flex flex-col justify-between hover:shadow-md transition-all group">
-          <div className="flex items-center justify-between">
-            <span className="font-mono text-[11px] uppercase tracking-wider text-rose-600 font-bold">
-              Chờ Thẩm Định
-            </span>
-            <div className="p-2 rounded-xl bg-rose-500/10 text-rose-600">
-              <Clock className="w-4 h-4" />
+        {/* Card 2: Chờ thẩm định */}
+        <div className="p-4 rounded-lg bg-white border border-slate-200 shadow-xs flex items-center justify-between">
+          <div>
+            <div className="text-[11px] font-medium text-slate-500">Chờ thẩm định</div>
+            <div className="text-xl font-bold text-rose-600 mt-0.5">{triageCount} vụ</div>
+            <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
+              <span>Cần duyệt giao việc</span>
             </div>
           </div>
-          <div className="my-2">
-            <div className="font-display text-2xl md:text-3xl font-black text-rose-600 tracking-tight">
-              {data ? data.triagePendingCount : '---'}
-            </div>
-            <div className="flex items-center gap-1.5 mt-1 text-xs">
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-600 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-600"></span>
-              </span>
-              <span className="text-on-surface-variant text-[11px]">Cần người duyệt</span>
-            </div>
-          </div>
-          <div className="w-full bg-rose-500/10 h-1.5 rounded-full overflow-hidden">
-            <div className="bg-rose-600 h-full rounded-full w-[45%]"></div>
+          <div className="w-9 h-9 rounded-md bg-rose-50 text-rose-600 border border-rose-100 flex items-center justify-center">
+            <Clock className="w-5 h-5" />
           </div>
         </div>
 
-        {/* KPI 3: Đang thi công */}
-        <div className="p-5 rounded-2xl bg-surface-container-lowest border border-outline-variant/30 shadow-xs flex flex-col justify-between hover:shadow-md transition-all group">
-          <div className="flex items-center justify-between">
-            <span className="font-mono text-[11px] uppercase tracking-wider text-on-surface-variant font-semibold">
-              Đang Thi Công
-            </span>
-            <div className="p-2 rounded-xl bg-secondary/10 text-secondary">
-              <Wrench className="w-4 h-4" />
+        {/* Card 3: Đang thi công */}
+        <div className="p-4 rounded-lg bg-white border border-slate-200 shadow-xs flex items-center justify-between">
+          <div>
+            <div className="text-[11px] font-medium text-slate-500">Đang thi công</div>
+            <div className="text-xl font-bold text-amber-600 mt-0.5">{inProgressCount} vụ</div>
+            <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1">
+              <Truck className="w-3 h-3 text-slate-400" />
+              <span>{activeCrews} tổ đội hiện trường</span>
             </div>
           </div>
-          <div className="my-2">
-            <div className="font-display text-2xl md:text-3xl font-black text-on-surface tracking-tight">
-              {data ? data.inProgressCount : '---'}
-            </div>
-            <div className="flex items-center gap-1.5 mt-1 text-xs">
-              <Truck className="w-3.5 h-3.5 text-secondary" />
-              <span className="font-mono text-secondary font-bold">{data?.activeCrewsCount ?? 0} Tổ Cơ Động</span>
-              <span className="text-on-surface-variant text-[11px]">thuộc Hạt QLĐB</span>
-            </div>
-          </div>
-          <div className="w-full bg-surface-container h-1.5 rounded-full overflow-hidden">
-            <div className="bg-secondary h-full rounded-full w-[62%]"></div>
+          <div className="w-9 h-9 rounded-md bg-amber-50 text-amber-600 border border-amber-100 flex items-center justify-center">
+            <Wrench className="w-5 h-5" />
           </div>
         </div>
 
-        {/* KPI 4: Đã nghiệm thu / Giải tỏa */}
-        <div className="p-5 rounded-2xl bg-surface-container-lowest border border-outline-variant/30 shadow-xs flex flex-col justify-between hover:shadow-md transition-all group">
-          <div className="flex items-center justify-between">
-            <span className="font-mono text-[11px] uppercase tracking-wider text-on-surface-variant font-semibold">
-              Đã Hoàn Tất
-            </span>
-            <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-600">
-              <CheckCircle2 className="w-4 h-4" />
+        {/* Card 4: Đã hoàn tất */}
+        <div className="p-4 rounded-lg bg-white border border-slate-200 shadow-xs flex items-center justify-between">
+          <div>
+            <div className="text-[11px] font-medium text-slate-500">Đã giải tỏa xong</div>
+            <div className="text-xl font-bold text-emerald-600 mt-0.5">{resolvedCount.toLocaleString()} vụ</div>
+            <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1">
+              <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+              <span className="font-semibold text-emerald-600">{clearanceRate}%</span>
+              <span>tỷ lệ hoàn thành</span>
             </div>
           </div>
-          <div className="my-2">
-            <div className="font-display text-2xl md:text-3xl font-black text-on-surface tracking-tight">
-              {data ? data.resolvedCount.toLocaleString() : '---'}
-            </div>
-            <div className="flex items-center gap-1.5 mt-1 text-xs">
-              <span className="font-mono text-emerald-600 font-bold">{data?.clearanceRatePercent !== undefined ? data.clearanceRatePercent : 0}%</span>
-              <span className="text-on-surface-variant text-[11px]">tỷ lệ giải tỏa</span>
-            </div>
-          </div>
-          <div className="w-full bg-surface-container h-1.5 rounded-full overflow-hidden">
-            <div className="bg-emerald-600 h-full rounded-full w-[91%]"></div>
+          <div className="w-9 h-9 rounded-md bg-emerald-50 text-emerald-600 border border-emerald-100 flex items-center justify-center">
+            <CheckCircle2 className="w-5 h-5" />
           </div>
         </div>
 
-        {/* KPI 5: Độ chính xác YOLOv8 Edge */}
-        <div className="p-5 rounded-2xl bg-surface-container-lowest border border-outline-variant/30 shadow-xs flex flex-col justify-between hover:shadow-md transition-all group">
-          <div className="flex items-center justify-between">
-            <span className="font-mono text-[11px] uppercase tracking-wider text-on-surface-variant font-semibold">
-              YOLOv8 Edge Acc
-            </span>
-            <div className="p-2 rounded-xl bg-primary/10 text-primary">
-              <Cpu className="w-4 h-4" />
+        {/* Card 5: Thời gian khắc phục trung bình (SLA) */}
+        <div className="p-4 rounded-lg bg-white border border-slate-200 shadow-xs flex items-center justify-between">
+          <div>
+            <div className="text-[11px] font-medium text-slate-500">Thời gian sửa TB (SLA)</div>
+            <div className="text-xl font-bold text-blue-600 mt-0.5">{meanResolution} giờ</div>
+            <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1">
+              <Shield className="w-3 h-3 text-blue-500" />
+              <span className="font-semibold text-blue-700">Đạt chỉ tiêu SLA</span>
             </div>
           </div>
-          <div className="my-2">
-            <div className="font-display text-2xl md:text-3xl font-black text-on-surface tracking-tight">
-              {data?.aiAccuracyPercent !== undefined ? data.aiAccuracyPercent : 0}%
-            </div>
-            <div className="flex items-center gap-1.5 mt-1 text-xs">
-              <Zap className="w-3.5 h-3.5 text-amber-500" />
-              <span className="font-mono text-primary font-bold">~{data?.avgInferenceLatencyMs ?? 0}ms</span>
-              <span className="text-on-surface-variant text-[11px]">độ trễ ONNX</span>
-            </div>
-          </div>
-          <div className="w-full bg-surface-container h-1.5 rounded-full overflow-hidden">
-            <div className="bg-primary h-full rounded-full w-[96%]"></div>
+          <div className="w-9 h-9 rounded-md bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center">
+            <Activity className="w-5 h-5" />
           </div>
         </div>
       </div>
 
-      {/* 3. PRIMARY OPERATIONS SPLIT LAYOUT (Biểu đồ sóng + Bảng điều phối) */}
+      {/* 3. THANH BỘ LỌC ĐIỀU HÀNH COMPACT DUY NHẤT (Chuẩn 34 Tỉnh/Thành) */}
+      <div className="bg-white p-3.5 rounded-xl border border-slate-200/90 shadow-xs flex flex-col gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-end text-xs">
+          {/* 1. Chọn Miền / Khu vực */}
+          <div className="lg:col-span-3">
+            <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+              Khu vực
+            </label>
+            <SelectDropdown
+              value={region}
+              onChange={(val) => {
+                setRegion(val as any);
+                setSelectedProvinceId('ALL');
+              }}
+              options={[
+                { value: 'ALL', label: '🌐 Toàn quốc' },
+                { value: 'NORTH', label: 'Miền Bắc' },
+                { value: 'CENTRAL', label: 'Miền Trung' },
+                { value: 'SOUTH', label: 'Miền Nam' },
+              ]}
+            />
+          </div>
+
+          {/* 2. Chọn Tỉnh / Thành phố */}
+          <div className="lg:col-span-4">
+            <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+              Tỉnh / Thành phố
+            </label>
+            <ProvinceSelectDropdown
+              value={selectedProvinceId}
+              onChange={setSelectedProvinceId}
+              regionFilter={region}
+              provinces={filteredProvinces}
+            />
+          </div>
+
+          {/* 3. Khoảng thời gian (Segmented Control) */}
+          <div className="lg:col-span-5 flex flex-col justify-end">
+            <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+              Khoảng thời gian báo cáo
+            </label>
+            <div className="inline-flex items-center p-0.5 bg-slate-100 rounded-lg border border-slate-200">
+              <button
+                type="button"
+                onClick={() => setTimeframe('today')}
+                className={`flex-1 py-1 px-3 text-xs font-semibold rounded-md transition-all cursor-pointer ${
+                  timeframe === 'today'
+                    ? 'bg-white text-blue-600 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Hôm Nay
+              </button>
+              <button
+                type="button"
+                onClick={() => setTimeframe('7d')}
+                className={`flex-1 py-1 px-3 text-xs font-semibold rounded-md transition-all cursor-pointer ${
+                  timeframe === '7d'
+                    ? 'bg-white text-blue-600 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                7 Ngày Qua
+              </button>
+              <button
+                type="button"
+                onClick={() => setTimeframe('30d')}
+                className={`flex-1 py-1 px-3 text-xs font-semibold rounded-md transition-all cursor-pointer ${
+                  timeframe === '30d'
+                    ? 'bg-white text-blue-600 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                30 Ngày Qua
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Dòng tóm tắt nhanh */}
+        <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+          <div className="flex items-center gap-2">
+            <span>
+              Phạm vi: <strong className="text-slate-900 font-bold">
+                {selectedProvinceId !== 'ALL'
+                  ? NATIONAL_34_PROVINCES.find((p) => p.id === selectedProvinceId)?.name || selectedProvinceId
+                  : region === 'ALL'
+                  ? 'Toàn quốc (34 Tỉnh/Thành)'
+                  : region === 'NORTH'
+                  ? 'Miền Bắc'
+                  : region === 'CENTRAL'
+                  ? 'Miền Trung'
+                  : 'Miền Nam'}
+              </strong>
+            </span>
+            <span>•</span>
+            <span>
+              Kỳ báo cáo: <strong className="text-blue-700 font-bold">
+                {timeframe === 'today' ? 'Hôm nay' : timeframe === '7d' ? '7 ngày gần nhất' : '30 ngày qua'}
+              </strong>
+            </span>
+            <span>•</span>
+            <span>
+              Số liệu: <strong className="text-slate-900 font-bold">{total}</strong> sự cố ghi nhận
+            </span>
+
+            {(region !== 'ALL' || selectedProvinceId !== 'ALL' || timeframe !== '30d') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setRegion('ALL');
+                  setSelectedProvinceId('ALL');
+                  setTimeframe('30d');
+                }}
+                className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition-colors cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+                <span>Đặt lại mặc định</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* 4. BỐ CỤC NỘI DUNG CHÍNH (8 CỘT - 4 CỘT) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-        {/* CỘT TRÁI (8 CỘT): Biểu đồ luồng viễn trắc + Phổ danh mục + Bảng duyệt nhanh */}
+        {/* CỘT TRÁI (8 CỘT): Biểu đồ luồng viễn trắc + Phổ danh mục + Danh sách vé khẩn cấp */}
         <div className="xl:col-span-8 flex flex-col gap-6">
           {/* SECTION 1: Telemetric Verification Stream (Dual Area SVG Chart) */}
-          <div className="p-6 rounded-3xl bg-surface-container-lowest border border-outline-variant/30 shadow-xs flex flex-col gap-4">
+          <div className="p-6 rounded-xl bg-white border border-slate-200 shadow-xs flex flex-col gap-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
-                <span className="font-mono text-[11px] uppercase tracking-wider text-on-surface-variant font-bold">
-                  Telemetric Verification Stream
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  Biểu đồ sóng thu nhận dữ liệu
                 </span>
-                <h2 className="font-display text-lg font-black text-on-surface">
-                  Luồng Thu Nhận Sự Cố: Camera AI Tuần Tra vs Công Dân Phản Ánh
+                <h2 className="text-base font-bold text-slate-900 mt-0.5">
+                  Luồng Sự Cố: Camera AI Tuần Tra vs Công Dân Phản Ánh
                 </h2>
               </div>
               <div className="flex items-center gap-4 text-xs font-semibold">
                 <div className="flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-md bg-primary"></span>
-                  <span className="text-on-surface">YOLOv8 AI Sensor</span>
+                  <span className="w-3 h-3 rounded-sm bg-blue-600"></span>
+                  <span className="text-slate-800">Camera AI Tuần Tra</span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-md bg-sky-400"></span>
-                  <span className="text-on-surface-variant">Citizen App</span>
+                  <span className="w-3 h-3 rounded-sm bg-sky-500"></span>
+                  <span className="text-slate-600">Công Dân Báo</span>
                 </div>
               </div>
             </div>
 
-            {/* High-Fidelity SVG Dual Area Chart */}
-            <div className="relative w-full h-56 bg-surface-container-low/50 rounded-2xl p-4 flex flex-col justify-end overflow-hidden border border-outline-variant/20">
+            {/* SVG Dual Area Chart */}
+            <div className="relative w-full h-56 bg-slate-50/70 rounded-lg p-4 flex flex-col justify-end overflow-hidden border border-slate-200">
               <svg className="w-full h-44 overflow-visible" fill="none" preserveAspectRatio="none" viewBox="0 0 700 160">
                 {/* Lưới tọa độ ngang */}
-                <line stroke="#c3c6d7" strokeDasharray="4 4" strokeOpacity="0.3" x1="0" x2="700" y1="10" y2="10" />
-                <line stroke="#c3c6d7" strokeDasharray="4 4" strokeOpacity="0.3" x1="0" x2="700" y1="50" y2="50" />
-                <line stroke="#c3c6d7" strokeDasharray="4 4" strokeOpacity="0.3" x1="0" x2="700" y1="90" y2="90" />
-                <line stroke="#c3c6d7" strokeDasharray="4 4" strokeOpacity="0.3" x1="0" x2="700" y1="130" y2="130" />
+                <line stroke="#cbd5e1" strokeDasharray="4 4" strokeOpacity="0.4" x1="0" x2="700" y1="10" y2="10" />
+                <line stroke="#cbd5e1" strokeDasharray="4 4" strokeOpacity="0.4" x1="0" x2="700" y1="50" y2="50" />
+                <line stroke="#cbd5e1" strokeDasharray="4 4" strokeOpacity="0.4" x1="0" x2="700" y1="90" y2="90" />
+                <line stroke="#cbd5e1" strokeDasharray="4 4" strokeOpacity="0.4" x1="0" x2="700" y1="130" y2="130" />
 
-                {/* AI Stream Area Fill (Primary) */}
+                {/* AI Stream Area Fill */}
                 <path
-                  className="text-primary/15"
                   d={aiAreaD}
-                  fill="currentColor"
+                  fill="rgba(37, 99, 235, 0.12)"
                 />
                 {/* AI Stream Curve Stroke */}
                 <path
-                  className="text-primary"
                   d={aiLineD}
-                  stroke="currentColor"
+                  stroke="#2563eb"
                   strokeWidth="2.5"
                 />
 
-                {/* Citizen Stream Fill (Sky Blue) */}
+                {/* Citizen Stream Fill */}
                 <path
-                  className="text-sky-500/15"
                   d={citAreaD}
-                  fill="currentColor"
+                  fill="rgba(14, 165, 233, 0.12)"
                 />
                 {/* Citizen Stream Curve Stroke */}
                 <path
-                  className="text-sky-500"
                   d={citLineD}
-                  stroke="currentColor"
+                  stroke="#0ea5e9"
                   strokeDasharray="4 2"
                   strokeWidth="2"
                 />
@@ -480,31 +466,31 @@ export const AdminAnalyticsPage: React.FC = () => {
                 {aiCoords.map((c, i) => (
                   <circle
                     key={`ai-${i}`}
-                    className="fill-surface-container-lowest stroke-primary cursor-pointer hover:r-5 transition-all"
+                    className="fill-white stroke-blue-600 cursor-pointer hover:r-5 transition-all"
                     cx={c.x}
                     cy={c.y}
                     r="4"
                     strokeWidth="2.5"
                   >
-                    <title>{`${stream[i]?.timeLabel}: ${c.count} sự cố (YOLOv8 AI Sensor)`}</title>
+                    <title>{`${stream[i]?.timeLabel}: ${c.count} sự cố (Camera AI Tuần Tra)`}</title>
                   </circle>
                 ))}
                 {citCoords.map((c, i) => (
                   <circle
                     key={`cit-${i}`}
-                    className="fill-surface-container-lowest stroke-sky-500 cursor-pointer hover:r-4 transition-all"
+                    className="fill-white stroke-sky-500 cursor-pointer hover:r-4 transition-all"
                     cx={c.x}
                     cy={c.y}
                     r="3"
                     strokeWidth="2"
                   >
-                    <title>{`${stream[i]?.timeLabel}: ${c.count} sự cố (Citizen App)`}</title>
+                    <title>{`${stream[i]?.timeLabel}: ${c.count} sự cố (Công Dân Báo)`}</title>
                   </circle>
                 ))}
               </svg>
 
               {/* Trục mốc thời gian */}
-              <div className="flex justify-between items-center pt-2 font-mono text-[11px] text-on-surface-variant font-medium">
+              <div className="flex justify-between items-center pt-2 font-mono text-[11px] text-slate-500 font-medium">
                 {stream.length > 0 ? (
                   stream.map((s, idx) => (
                     <span
@@ -513,9 +499,9 @@ export const AdminAnalyticsPage: React.FC = () => {
                         idx === stream.length - 1
                           ? 'text-rose-600 font-bold'
                           : idx === 2
-                          ? 'text-primary font-bold'
+                          ? 'text-blue-600 font-bold'
                           : idx === 4
-                          ? 'text-secondary font-bold'
+                          ? 'text-slate-800 font-bold'
                           : ''
                       }
                     >
@@ -526,63 +512,31 @@ export const AdminAnalyticsPage: React.FC = () => {
                   <>
                     <span>00:00</span>
                     <span>04:00</span>
-                    <span className="text-primary font-bold">08:00 (Cao Điểm)</span>
+                    <span className="text-blue-600 font-bold">08:00 (Cao Điểm)</span>
                     <span>12:00</span>
-                    <span className="text-secondary font-bold">16:00 (Tan Tầm)</span>
+                    <span className="text-slate-800 font-bold">16:00 (Tan Tầm)</span>
                     <span>20:00</span>
                     <span className="text-rose-600 font-bold">Hiện Tại</span>
                   </>
                 )}
               </div>
             </div>
-
-            {/* Phổ phân bổ danh mục sự cố (Category Spectrum Bar) */}
-            <div className="flex flex-col gap-2 pt-2 border-t border-outline-variant/20">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-on-surface">Phổ Phân Bổ Hư Hại Mặt Đường (Spectrum Breakdown)</span>
-                <span className="font-mono text-on-surface-variant font-bold">{total} Phiếu Tổng Hợp</span>
-              </div>
-
-              {/* Thanh màu tỷ lệ */}
-              <div className="w-full h-3 rounded-full flex overflow-hidden bg-surface-container">
-                {categorySpectrum.map((cat) => (
-                  <div
-                    key={cat.key}
-                    className={`${cat.color} h-full transition-all`}
-                    style={{ width: `${cat.pct}%` }}
-                    title={`${cat.label}: ${cat.pct}%`}
-                  />
-                ))}
-              </div>
-
-              {/* Chú giải 4 góc */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-xs">
-                {categorySpectrum.map((cat) => (
-                  <div key={cat.key} className="flex items-center gap-2">
-                    <span className={`w-2.5 h-2.5 rounded-full ${cat.color}`}></span>
-                    <span className="text-on-surface-variant">
-                      {cat.label}: <strong className={`font-mono ${cat.textColor}`}>{cat.pct}% ({cat.count})</strong>
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
           </div>
 
-          {/* SECTION 2: Danh sách vé khẩn cấp cần thẩm định (Triage Feed Table) */}
-          <div className="p-6 rounded-3xl bg-surface-container-lowest border border-outline-variant/30 shadow-xs flex flex-col gap-4">
+          {/* SECTION 2: Danh sách vé khẩn cấp cần thẩm định */}
+          <div className="p-6 rounded-xl bg-white border border-slate-200 shadow-xs flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <div>
-                <span className="font-mono text-[11px] uppercase tracking-wider text-rose-600 font-bold">
-                  Mission Dispatch Priority Feed
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-rose-600">
+                  Hàng đợi ưu tiên
                 </span>
-                <h3 className="font-display text-base font-black text-on-surface">
+                <h3 className="text-base font-bold text-slate-900 mt-0.5">
                   Danh Sách Vé Cần Thẩm Định & Xử Lý Khẩn Cấp
                 </h3>
               </div>
               <Link
                 to="/dispatch"
-                className="text-xs text-primary font-bold hover:underline flex items-center gap-1"
+                className="text-xs text-blue-600 font-semibold hover:underline flex items-center gap-1"
               >
                 <span>Xem Toàn Bộ Hàng Đợi</span>
                 <ArrowUpRight className="w-3.5 h-3.5" />
@@ -591,34 +545,34 @@ export const AdminAnalyticsPage: React.FC = () => {
 
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="bg-surface-container-low text-on-surface-variant font-mono uppercase text-[10px] tracking-wider border-b border-outline-variant/20">
+                <thead className="bg-slate-50 text-slate-500 font-medium uppercase text-[10px] tracking-wider border-b border-slate-200">
                   <tr>
-                    <th className="py-3 px-3">Mã Vé</th>
-                    <th className="py-3 px-3">Địa Chỉ / Tọa Độ</th>
-                    <th className="py-3 px-3">Hư Hại</th>
-                    <th className="py-3 px-3">Nguồn Phát Hiện</th>
-                    <th className="py-3 px-3">Cờ Cảnh Báo</th>
-                    <th className="py-3 px-3 text-right">Chi Tiết</th>
+                    <th className="py-2.5 px-3">Mã Vé</th>
+                    <th className="py-2.5 px-3">Địa Chỉ / Vị Trí</th>
+                    <th className="py-2.5 px-3">Loại Hư Hại</th>
+                    <th className="py-2.5 px-3">Nguồn Phát Hiện</th>
+                    <th className="py-2.5 px-3">Trạng Thái</th>
+                    <th className="py-2.5 px-3 text-right">Chi Tiết</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-outline-variant/10">
+                <tbody className="divide-y divide-slate-100">
                   {data?.urgentIncidents && data.urgentIncidents.length > 0 ? (
                     data.urgentIncidents.map((inc) => (
-                      <tr key={inc.id} className="hover:bg-surface-container-low/50 transition-colors">
-                        <td className="py-3 px-3 font-mono font-bold text-primary">
+                      <tr key={inc.id} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="py-2.5 px-3 font-semibold text-blue-700">
                           {inc.ticketCode?.startsWith('#') ? inc.ticketCode : `#${inc.ticketCode}`}
                         </td>
-                        <td className="py-3 px-3 font-medium text-on-surface max-w-[200px] truncate" title={inc.address}>
-                          {inc.address || 'Hà Nam'}
+                        <td className="py-2.5 px-3 font-medium text-slate-800 max-w-[200px] truncate" title={inc.address}>
+                          {inc.address || 'Chưa cập nhật'}
                         </td>
-                        <td className="py-3 px-3 font-semibold">
-                          <span className="px-2 py-0.5 rounded-md bg-surface-container font-mono text-[11px]">
+                        <td className="py-2.5 px-3 font-semibold">
+                          <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px]">
                             {inc.category}
                           </span>
                         </td>
-                        <td className="py-3 px-3 text-on-surface-variant">
+                        <td className="py-2.5 px-3 text-slate-600">
                           {inc.aiDetection ? (
-                            <span className="inline-flex items-center gap-1 text-primary font-mono font-bold text-[11px]">
+                            <span className="inline-flex items-center gap-1 text-blue-600 font-semibold text-[11px]">
                               <Cpu className="w-3 h-3" />
                               YOLOv8 ({Math.round(inc.aiDetection.confidence * 100)}%)
                             </span>
@@ -626,25 +580,26 @@ export const AdminAnalyticsPage: React.FC = () => {
                             <span className="text-[11px]">Công Dân Báo</span>
                           )}
                         </td>
-                        <td className="py-3 px-3">
+                        <td className="py-2.5 px-3">
                           {inc.flag === 'DISPUTED' ? (
-                            <span className="px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-600 font-bold text-[10px] uppercase">
+                            <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 font-semibold border border-rose-200 text-[10px] uppercase">
                               Khiếu nại
                             </span>
                           ) : inc.flag === 'NEEDS_MANUAL_REVIEW' ? (
-                            <span className="px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 font-bold text-[10px] uppercase">
+                            <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 font-semibold border border-amber-200 text-[10px] uppercase">
                               Cần duyệt
                             </span>
                           ) : (
-                            <span className="px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-[10px]">
+                            <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px]">
                               {inc.status}
                             </span>
                           )}
                         </td>
-                        <td className="py-3 px-3 text-right">
+                        <td className="py-2.5 px-3 text-right">
                           <Link
                             to={`/incidents/${inc.id}`}
-                            className="p-1.5 rounded-lg bg-surface-container hover:bg-primary hover:text-white text-on-surface transition-colors inline-flex items-center"
+                            className="p-1 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded border border-slate-200 transition-colors inline-flex items-center"
+                            title="Xem hồ sơ sự cố"
                           >
                             <Eye className="w-3.5 h-3.5" />
                           </Link>
@@ -653,7 +608,7 @@ export const AdminAnalyticsPage: React.FC = () => {
                     ))
                   ) : (
                     <tr>
-                      <td colSpan={6} className="py-8 text-center text-on-surface-variant font-medium">
+                      <td colSpan={6} className="py-8 text-center text-slate-400 font-medium">
                         Không có sự cố nào cần xử lý khẩn cấp tại thời điểm này.
                       </td>
                     </tr>
@@ -664,98 +619,91 @@ export const AdminAnalyticsPage: React.FC = () => {
           </div>
         </div>
 
-        {/* CỘT PHẢI (4 CỘT): Viễn trắc AI Model + SLA Monitor + Nhân sự */}
+        {/* CỘT PHẢI (4 CỘT): Phổ phân bổ hư hại + Phím tắt điều hành */}
         <div className="xl:col-span-4 flex flex-col gap-6">
-          {/* Card 1: AI Model Telemetry Engine */}
-          <div className="p-6 rounded-3xl bg-surface-container-lowest border border-outline-variant/30 shadow-xs flex flex-col gap-4">
+          {/* Card 1: Phổ phân bổ danh mục sự cố */}
+          <div className="p-5 rounded-xl bg-white border border-slate-200 shadow-xs flex flex-col gap-3.5">
             <div className="flex items-center justify-between">
-              <span className="font-mono text-[11px] uppercase tracking-wider text-primary font-bold flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5" />
-                Vision Pipeline Telemetry
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                Phân Loại Sự Cố
               </span>
-              <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 font-mono text-[10px] font-bold">
-                OPERATIONAL
+              <span className="text-xs font-bold text-slate-700">
+                {total} Phiếu Tổng Hợp
               </span>
             </div>
 
-            <div className="flex items-center gap-3 p-3.5 rounded-2xl bg-surface-container border border-outline-variant/30">
-              <div className="p-3 rounded-xl bg-primary text-white shadow-xs">
-                <Cpu className="w-6 h-6" />
-              </div>
-              <div className="flex flex-col">
-                <span className="font-mono text-xs font-black text-on-surface">
-                  {data?.aiModelVersion || 'YOLOv8-RoadCare v2.4 Active'}
-                </span>
-                <span className="text-[11px] text-on-surface-variant mt-0.5">
-                  Microsoft ONNX Runtime 1.18.0 (NCHW 640x640)
-                </span>
-              </div>
+            <h3 className="text-sm font-bold text-slate-900">
+              Phổ Phân Bổ Hư Hại Mặt Đường
+            </h3>
+
+            {/* Thanh màu tỷ lệ tổng hợp */}
+            <div className="w-full h-3 rounded-full flex overflow-hidden bg-slate-100 my-0.5">
+              {categorySpectrum.map((cat) => (
+                <div
+                  key={cat.key}
+                  className={`${cat.color} h-full transition-all`}
+                  style={{ width: `${cat.pct}%` }}
+                  title={`${cat.label}: ${cat.pct}% (${cat.count} vụ)`}
+                />
+              ))}
             </div>
 
-            <div className="flex flex-col gap-3 text-xs">
-              <div className="flex justify-between items-center py-1.5 border-b border-outline-variant/20">
-                <span className="text-on-surface-variant">Phần Cứng Tăng Tốc:</span>
-                <span className="font-mono font-bold text-on-surface">CPU / TensorRT Direct</span>
-              </div>
-              <div className="flex justify-between items-center py-1.5 border-b border-outline-variant/20">
-                <span className="text-on-surface-variant">Thời Gian Trễ (Latency):</span>
-                <span className="font-mono font-bold text-emerald-600">~{data?.avgInferenceLatencyMs ?? 0} ms</span>
-              </div>
-              <div className="flex justify-between items-center py-1.5 border-b border-outline-variant/20">
-                <span className="text-on-surface-variant">Thời Gian Sửa Xong Trung Bình:</span>
-                <span className="font-mono font-bold text-primary">{data?.meanResolutionHours !== undefined ? data.meanResolutionHours : 0} Giờ (SLA Đạt)</span>
-              </div>
-              <div className="flex justify-between items-center py-1.5 border-b border-outline-variant/20">
-                <span className="text-on-surface-variant">Tổ Duy Tu Cơ Động (Crews):</span>
-                <span className="font-mono font-bold text-secondary">{data?.activeCrewsCount ?? 0} Tổ (Thuộc các Hạt QLĐB)</span>
-              </div>
-            </div>
-
-            <div className="p-3.5 rounded-2xl bg-sky-500/10 border border-sky-500/20 text-xs text-sky-800 dark:text-sky-300 flex items-start gap-2">
-              <Activity className="w-4 h-4 shrink-0 text-sky-600 mt-0.5" />
-              <div>
-                <strong>Quy chế duy tu thường xuyên (Bộ GTVT):</strong> Phân luồng sự cố theo hành lang tuyến phụ trách của từng Hạt QLĐB. Điều phối xe bán tải chở máy đầm cóc và nhựa nguội Carboncor xử lý dứt điểm ổ gà trong ca làm việc, giảm 60% chi phí điều xe cơ giới lớn.
-              </div>
+            {/* Danh sách chi tiết từng loại sự cố */}
+            <div className="flex flex-col divide-y divide-slate-100 text-xs">
+              {categorySpectrum.map((cat) => (
+                <div key={cat.key} className="py-2 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className={`w-2.5 h-2.5 rounded-full ${cat.color} shrink-0`}></span>
+                    <span className="text-slate-700 font-medium">{cat.label}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-slate-500">{cat.count} vụ</span>
+                    <span className={`font-bold px-1.5 py-0.5 rounded text-[11px] ${cat.textColor} bg-slate-50 border border-slate-200`}>
+                      {cat.pct}%
+                    </span>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
 
           {/* Card 2: Quick Links to Operational Modules */}
-          <div className="p-6 rounded-3xl bg-surface-container-lowest border border-outline-variant/30 shadow-xs flex flex-col gap-3">
-            <h4 className="font-display text-sm font-black text-on-surface uppercase tracking-wider">
+          <div className="p-5 rounded-xl bg-white border border-slate-200 shadow-xs flex flex-col gap-3">
+            <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
               Phím Tắt Điều Hành Trung Tâm
             </h4>
             <div className="flex flex-col gap-2">
               <Link
                 to="/dispatch"
-                className="p-3 rounded-2xl bg-surface-container hover:bg-surface-container-high transition-colors flex items-center justify-between text-xs font-bold text-on-surface border border-outline-variant/20"
+                className="p-3 rounded-lg bg-slate-50 hover:bg-slate-100 transition-colors flex items-center justify-between text-xs font-semibold text-slate-800 border border-slate-200"
               >
                 <div className="flex items-center gap-2.5">
-                  <ShieldAlert className="w-4 h-4 text-rose-600" />
-                  <span>Hàng Đợi Phân Công Thợ (Dispatch Queue)</span>
+                  <TrafficCone className="w-4 h-4 text-rose-600" />
+                  <span>Hàng Đợi Điều Phối Thợ (Dispatch Queue)</span>
                 </div>
-                <ArrowUpRight className="w-4 h-4 text-on-surface-variant" />
+                <ArrowUpRight className="w-4 h-4 text-slate-400" />
+              </Link>
+
+              <Link
+                to="/admin/teams"
+                className="p-3 rounded-lg bg-slate-50 hover:bg-slate-100 transition-colors flex items-center justify-between text-xs font-semibold text-slate-800 border border-slate-200"
+              >
+                <div className="flex items-center gap-2.5">
+                  <Users className="w-4 h-4 text-blue-600" />
+                  <span>Quản Lý Tổ Đội & Nhân Sự (34 Tỉnh Thành)</span>
+                </div>
+                <ArrowUpRight className="w-4 h-4 text-slate-400" />
               </Link>
 
               <Link
                 to="/map"
-                className="p-3 rounded-2xl bg-surface-container hover:bg-surface-container-high transition-colors flex items-center justify-between text-xs font-bold text-on-surface border border-outline-variant/20"
+                className="p-3 rounded-lg bg-slate-50 hover:bg-slate-100 transition-colors flex items-center justify-between text-xs font-semibold text-slate-800 border border-slate-200"
               >
                 <div className="flex items-center gap-2.5">
-                  <MapPin className="w-4 h-4 text-primary" />
+                  <MapPin className="w-4 h-4 text-emerald-600" />
                   <span>Bản Đồ Số GIS Toàn Cảnh (Spatial Map)</span>
                 </div>
-                <ArrowUpRight className="w-4 h-4 text-on-surface-variant" />
-              </Link>
-
-              <Link
-                to="/patrol"
-                className="p-3 rounded-2xl bg-surface-container hover:bg-surface-container-high transition-colors flex items-center justify-between text-xs font-bold text-on-surface border border-outline-variant/20"
-              >
-                <div className="flex items-center gap-2.5">
-                  <Radio className="w-4 h-4 text-secondary" />
-                  <span>Tuần Tra Camera Thời Gian Thực (Patrol Mode)</span>
-                </div>
-                <ArrowUpRight className="w-4 h-4 text-on-surface-variant" />
+                <ArrowUpRight className="w-4 h-4 text-slate-400" />
               </Link>
             </div>
           </div>

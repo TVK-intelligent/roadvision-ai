@@ -348,7 +348,7 @@ public class DataInitializer implements CommandLineRunner {
                 false
         );
 
-        // 4. Khởi tạo / Cập nhật 13 Tổ đội chuyên trách Hà Nội (4 Tuần tra, 4 Khảo sát, 4 Thi công, 1 Khẩn cấp)
+        // 4. Khởi tạo / Cập nhật 13 Tổ đội chuyên trách Hà Nội
         initTeamsAndMembers(
                 patrolLeader1, patrolLeader2, patrolLeader3, patrolLeader4,
                 patrolMember1, patrolMember2, patrolMember3, patrolMember4,
@@ -358,7 +358,120 @@ public class DataInitializer implements CommandLineRunner {
                 staffMember10, staffMember11, staffMember12, staffMember13, staffMember14, staffMember15
         );
 
-        log.info("Khởi tạo tài khoản hệ thống & 13 tổ đội chuyên trách Hà Nội hoàn tất! Mật khẩu mẫu: 12345678");
+        // 5. Khởi tạo dữ liệu đầy đủ cho 33 tỉnh thành còn lại (đạt độ phủ toàn quốc 34/34 tỉnh/thành)
+        initNational34Provinces();
+
+        log.info("Khởi tạo tài khoản hệ thống & hoàn tất phủ sóng đầy đủ 34 tỉnh thành toàn quốc! Mật khẩu mẫu: 12345678");
+    }
+
+    private record ProvinceSeed(String id, String name, String shortName, double lat, double lng, String address) {}
+
+    private static final List<ProvinceSeed> PROVINCES_33 = List.of(
+            new ProvinceSeed("TPHCM", "TP. Hồ Chí Minh", "TP. Hồ Chí Minh", 10.7769, 106.7009, "Số 86 Lê Thánh Tôn, Quận 1, TP. Hồ Chí Minh"),
+            new ProvinceSeed("HAIPHONG", "TP. Hải Phòng", "Hải Phòng", 20.8449, 106.6881, "Số 18 Hoàng Diệu, Quận Hồng Bàng, TP. Hải Phòng"),
+            new ProvinceSeed("DANANG", "TP. Đà Nẵng", "Đà Nẵng", 16.0712, 108.2205, "Số 24 Trần Phú, Quận Hải Châu, TP. Đà Nẵng"),
+            new ProvinceSeed("CANTHO", "TP. Cần Thơ", "Cần Thơ", 10.0452, 105.7469, "Số 1 Đại lộ Hòa Bình, Quận Ninh Kiều, TP. Cần Thơ"),
+            new ProvinceSeed("HUE", "TP. Huế", "Huế", 16.4637, 107.5909, "Số 14 Lê Lợi, Phường Vĩnh Ninh, TP. Huế"),
+            new ProvinceSeed("LAICHAU", "Tỉnh Lai Châu", "Lai Châu", 22.3964, 103.4684, "Đường Trần Phú, Phường Tân Phong, TP. Lai Châu"),
+            new ProvinceSeed("DIENBIEN", "Tỉnh Điện Biên", "Điện Biên", 21.3857, 103.0188, "Đường Võ Nguyên Giáp, Phường Mường Thanh, TP. Điện Biên Phủ"),
+            new ProvinceSeed("SONLA", "Tỉnh Sơn La", "Sơn La", 21.3283, 103.9148, "Đường Hoàng Quốc Việt, Phường Chiềng Cơi, TP. Sơn La"),
+            new ProvinceSeed("CAOBANG", "Tỉnh Cao Bằng", "Cao Bằng", 22.6657, 106.2573, "Đường Bế Văn Đàn, Phường Hợp Giang, TP. Cao Bằng"),
+            new ProvinceSeed("LANGSON", "Tỉnh Lạng Sơn", "Lạng Sơn", 21.8537, 106.7615, "Đường Hùng Vương, Phường Chi Lăng, TP. Lạng Sơn"),
+            new ProvinceSeed("QUANGNINH", "Tỉnh Quảng Ninh", "Quảng Ninh", 20.9505, 107.0734, "Đường Nguyễn Văn Cừ, Phường Hồng Hà, TP. Hạ Long"),
+            new ProvinceSeed("THANHHOA", "Tỉnh Thanh Hóa", "Thanh Hóa", 19.8067, 105.7852, "Đại lộ Lê Lợi, Phường Điện Biên, TP. Thanh Hóa"),
+            new ProvinceSeed("NGHEAN", "Tỉnh Nghệ An", "Nghệ An", 18.6734, 105.6813, "Đường Trường Thi, Phường Trường Thi, TP. Vinh"),
+            new ProvinceSeed("HATINH", "Tỉnh Hà Tĩnh", "Hà Tĩnh", 18.3432, 105.9059, "Đường Phan Đình Phùng, Phường Nam Hà, TP. Hà Tĩnh"),
+            new ProvinceSeed("TUYENQUANG", "Tỉnh Tuyên Quang (Hà Giang - Tuyên Quang)", "Tuyên Quang", 21.8236, 105.2144, "Đường Bình Thuận, Phường Tân Quang, TP. Tuyên Quang"),
+            new ProvinceSeed("LAOCAI", "Tỉnh Lào Cai (Lào Cai - Yên Bái)", "Lào Cai", 22.4856, 103.9707, "Đường Hoàng Liên, Phường Cốc Lếu, TP. Lào Cai"),
+            new ProvinceSeed("THAINGUYEN", "Tỉnh Thái Nguyên (Bắc Kạn - Thái Nguyên)", "Thái Nguyên", 21.5942, 105.8482, "Đường Đội Cấn, Phường Trưng Vương, TP. Thái Nguyên"),
+            new ProvinceSeed("PHUTHO", "Tỉnh Phú Thọ (Vĩnh Phúc - Hòa Bình - Phú Thọ)", "Phú Thọ", 21.3227, 105.3289, "Đường Hùng Vương, Phường Gia Cẩm, TP. Việt Trì, Phú Thọ"),
+            new ProvinceSeed("BACNINH", "Tỉnh Bắc Ninh (Bắc Giang - Bắc Ninh)", "Bắc Ninh", 21.1861, 106.0763, "Đường Lý Thái Tổ, Phường Suối Hoa, TP. Bắc Ninh"),
+            new ProvinceSeed("HUNGYEN", "Tỉnh Hưng Yên (Thái Bình - Hưng Yên)", "Hưng Yên", 20.6462, 106.0511, "Đường Quảng Trường, Phường Hiến Nam, TP. Hưng Yên"),
+            new ProvinceSeed("NINHBINH", "Tỉnh Ninh Bình (Hà Nam - Nam Định - Ninh Bình)", "Ninh Bình", 20.2506, 105.9744, "Đường Lê Hồng Phong, Phường Vân Giang, TP. Ninh Bình"),
+            new ProvinceSeed("QUANGTRI", "Tỉnh Quảng Trị (Quảng Bình - Quảng Trị)", "Quảng Trị", 16.8164, 107.1004, "Đường Hùng Vương, Phường 1, TP. Đông Hà, Quảng Trị"),
+            new ProvinceSeed("QUANGNGAI", "Tỉnh Quảng Ngãi (Kon Tum - Quảng Ngãi)", "Quảng Ngãi", 15.1205, 108.7923, "Đường Quang Trung, Phường Lê Hồng Phong, TP. Quảng Ngãi"),
+            new ProvinceSeed("GIALAI", "Tỉnh Gia Lai (Bình Định - Gia Lai)", "Gia Lai", 13.9833, 108.0000, "Đường Trần Hưng Đạo, Phường Tây Sơn, TP. Pleiku, Gia Lai"),
+            new ProvinceSeed("KHANHHOA", "Tỉnh Khánh Hòa (Ninh Thuận - Khánh Hòa)", "Khánh Hòa", 12.2388, 109.1967, "Đường Trần Phú, Phường Lộc Thọ, TP. Nha Trang, Khánh Hòa"),
+            new ProvinceSeed("LAMDONG", "Tỉnh Lâm Đồng (Đắk Nông - Bình Thuận - Lâm Đồng)", "Lâm Đồng", 11.9404, 108.4583, "Đường Trần Phú, Phường 3, TP. Đà Lạt, Lâm Đồng"),
+            new ProvinceSeed("DAKLAK", "Tỉnh Đắk Lắk (Phú Yên - Đắk Lắk)", "Đắk Lắk", 12.6667, 108.0500, "Đường Lê Duẩn, Phường Tân An, TP. Buôn Ma Thuột, Đắk Lắk"),
+            new ProvinceSeed("DONGNAI", "Tỉnh Đồng Nai (Đồng Nai - Bình Phước)", "Đồng Nai", 10.9574, 106.8427, "Đường Nguyễn Ái Quốc, Phường Trung Dũng, TP. Biên Hòa, Đồng Nai"),
+            new ProvinceSeed("TAYNINH", "Tỉnh Tây Ninh (Tây Ninh - Long An)", "Tây Ninh", 11.3100, 106.0989, "Đường 30 Tháng 4, Phường 3, TP. Tây Ninh"),
+            new ProvinceSeed("VINHLONG", "Tỉnh Vĩnh Long (Bến Tre - Vĩnh Long - Trà Vinh)", "Vĩnh Long", 10.2537, 105.9722, "Đường Phạm Hùng, Phường 9, TP. Vĩnh Long"),
+            new ProvinceSeed("DONGTHAP", "Tỉnh Đồng Tháp (Tiền Giang - Đồng Tháp)", "Đồng Tháp", 10.4578, 105.6334, "Đường Lý Thường Kiệt, Phường 1, TP. Cao Lãnh, Đồng Tháp"),
+            new ProvinceSeed("ANGIANG", "Tỉnh An Giang (Kiên Giang - An Giang)", "An Giang", 10.3759, 105.4185, "Đường Tôn Đức Thắng, Phường Mỹ Bình, TP. Long Xuyên, An Giang"),
+            new ProvinceSeed("CAMAU", "Tỉnh Cà Mau (Bạc Liêu - Cà Mau)", "Cà Mau", 9.1768, 105.1500, "Đường Trần Hưng Đạo, Phường 5, TP. Cà Mau")
+    );
+
+    private void initNational34Provinces() {
+        log.info("Đang kiểm tra và khởi tạo dữ liệu tổ đội & nhân sự cho toàn bộ 34 tỉnh thành...");
+        int userIdx = 100;
+        for (ProvinceSeed p : PROVINCES_33) {
+            String team1Name = "Đội Khảo Sát & Duy Tu - " + p.shortName();
+            String team2Name = "Đội Thi Công Sửa Chữa - " + p.shortName();
+
+            User lead1 = createOrUpdateUser(
+                    "leader." + p.id().toLowerCase() + "@roadcare.gov.vn",
+                    "KS. Nguyễn Văn " + p.shortName() + " (Đội Trưởng Khảo Sát)",
+                    "0909" + String.format("%06d", userIdx++),
+                    Role.ROLE_STAFF,
+                    "Khảo sát hiện trường & Đo đạc rạn nứt, ổ gà",
+                    null,
+                    true
+            );
+            User mem1 = createOrUpdateUser(
+                    "staff." + p.id().toLowerCase() + "1@roadcare.gov.vn",
+                    "Trần Văn " + p.shortName() + " (Kỹ thuật viên Khảo Sát)",
+                    "0909" + String.format("%06d", userIdx++),
+                    Role.ROLE_STAFF,
+                    "Flycam khảo sát & Đo vẽ bình đồ sự cố",
+                    null,
+                    false
+            );
+
+            Team t1 = createOrUpdateTeam(
+                    team1Name,
+                    TeamType.INSPECTION,
+                    p.id(),
+                    p.name(),
+                    "Phụ trách tuần tra, khảo sát kỹ thuật, đo đạc nứt sụt và kiểm tra an toàn kết cấu đường bộ tại " + p.name() + ".",
+                    p.lat(), p.lng(),
+                    p.address(),
+                    lead1
+            );
+            assignUserToTeam(mem1, t1, false);
+
+            User lead2 = createOrUpdateUser(
+                    "tc." + p.id().toLowerCase() + "@roadcare.gov.vn",
+                    "KS. Lê Hoàng " + p.shortName() + " (Đội Trưởng Thi Công)",
+                    "0908" + String.format("%06d", userIdx++),
+                    Role.ROLE_STAFF,
+                    "Thi công cào bóc thảm nhựa nóng & hoàn thiện mặt đường",
+                    null,
+                    true
+            );
+            User mem2 = createOrUpdateUser(
+                    "staff." + p.id().toLowerCase() + "2@roadcare.gov.vn",
+                    "Phạm Quốc " + p.shortName() + " (Kỹ thuật viên Thi Công)",
+                    "0908" + String.format("%06d", userIdx++),
+                    Role.ROLE_STAFF,
+                    "Vận hành máy rải thảm bê tông nhựa & đầm nén",
+                    null,
+                    false
+            );
+
+            Team t2 = createOrUpdateTeam(
+                    team2Name,
+                    TeamType.CONSTRUCTION,
+                    p.id(),
+                    p.name(),
+                    "Thi công cào bóc thảm nhựa nóng polymer, cơ giới hóa lu lèn và bảo trì hoàn thiện mặt đường tại " + p.name() + ".",
+                    p.lat() + 0.005, p.lng() + 0.005,
+                    p.address(),
+                    lead2
+            );
+            assignUserToTeam(mem2, t2, false);
+        }
+        log.info("Đã đồng bộ hóa thành công dữ liệu tổ đội & nhân sự cho 34/34 tỉnh thành toàn quốc!");
     }
 
     private void initTeamsAndMembers(
@@ -368,19 +481,7 @@ public class DataInitializer implements CommandLineRunner {
             User m1, User m2, User m3, User m4, User m5, User m6, User m7, User m8, User m9,
             User m10, User m11, User m12, User m13, User m14, User m15
     ) {
-        log.info("Dọn dẹp các tổ đội di sản và khởi tạo danh sách 13 tổ đội chuyên trách Hà Nội...");
-
-        // 0. Vô hiệu hóa triệt để các tổ đội di sản vùng miền cũ (Miền Bắc, Miền Trung, Đà Nẵng, Tây Nguyên, Phía Nam)
-        List<Team> allTeams = teamRepository.findAll();
-        for (Team legacy : allTeams) {
-            String n = legacy.getName();
-            if (n.contains("Miền Bắc") || n.contains("Miền Trung") || n.contains("Tây Nguyên")
-                    || n.contains("Đà Nẵng") || n.contains("Phía Nam") || n.contains("Khu QLĐB") || n.contains("Khu Quản Lý")) {
-                legacy.setIsActive(false);
-                teamRepository.save(legacy);
-                log.info("Đã vô hiệu hóa hoàn toàn tổ đội di sản cũ: {}", n);
-            }
-        }
+        log.info("Khởi tạo danh sách 13 tổ đội chuyên trách trọng điểm Hà Nội...");
 
         // ==========================================
         // NHÓM 1: 4 TỔ TUẦN TRA TUYẾN ĐƯỜNG (PATROL - CAMERA AI)

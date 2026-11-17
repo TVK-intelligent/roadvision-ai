@@ -99,11 +99,6 @@ export const Navbar: React.FC = () => {
               <span>Bản đồ GIS</span>
             </Link>
 
-            <Link to="/patrol" className={navLinkClass('/patrol')}>
-              <Video className="w-3.5 h-3.5 text-slate-500" />
-              <span>Tuần tra</span>
-            </Link>
-
             {/* Phân quyền người dân / admin */}
             {(user?.role === 'ROLE_CITIZEN' || user?.role === 'ROLE_ADMIN') && (
               <Link to="/my-reports" className={navLinkClass('/my-reports')}>
@@ -278,20 +273,6 @@ export const Navbar: React.FC = () => {
                   <div className="flex items-center gap-2">
                     <Map className="w-4 h-4 text-slate-500" />
                     <span>Bản đồ GIS</span>
-                  </div>
-                  <ChevronRight className="w-4 h-4 text-slate-400" />
-                </Link>
-
-                <Link
-                  to="/patrol"
-                  onClick={closeMobile}
-                  className={`flex items-center justify-between p-2.5 rounded-md text-xs font-medium ${
-                    isActive('/patrol') ? 'bg-slate-100 text-slate-900 font-semibold' : 'text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    <Video className="w-4 h-4 text-slate-500" />
-                    <span>Tuần tra video</span>
                   </div>
                   <ChevronRight className="w-4 h-4 text-slate-400" />
                 </Link>

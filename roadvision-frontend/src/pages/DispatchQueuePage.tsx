@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { incidentApi } from '../services/incidentApi';
-import { Incident, IncidentStatus, Category, Team, Priority } from '../types';
+import { Incident, IncidentStatus, Category, Team, Priority, Staff } from '../types';
 import { StatusBadge } from '../components/StatusBadge';
 import { Pagination } from '../components/Pagination';
 import { useToast } from '../components/Toast';
+import { SelectDropdown } from '../components/SelectDropdown';
 import {
   Search,
   Filter,
@@ -55,7 +56,7 @@ export const DispatchQueuePage: React.FC = () => {
 
   // Teams & Staff
   const [teams, setTeams] = useState<Team[]>([]);
-  const [staffList, setStaffList] = useState<any[]>([]);
+  const [staffList, setStaffList] = useState<Staff[]>([]);
 
   // Modal Giao Khảo Sát (Giai đoạn 3)
   const [selectedIncident, setSelectedIncident] = useState<Incident | null>(null);
@@ -173,38 +174,41 @@ export const DispatchQueuePage: React.FC = () => {
     return Math.max(5, Math.round((distanceKm / 22) * 60) + 3);
   };
 
-  // Helper kiểm tra địa bàn phụ trách (Quận / Hành lang tuyến)
+  // Helper kiểm tra địa bàn phụ trách & cự ly cơ động từ Trụ sở
   const checkZoneMatch = (
     incidentAddress?: string,
     teamZone?: string,
-    teamCorridor?: string
+    teamCorridor?: string,
+    teamBaseAddress?: string,
+    distKm?: number
   ): { isMatch: boolean; districtLabel: string } => {
     if (!incidentAddress) {
       return { isMatch: false, districtLabel: 'Chưa rõ địa bàn' };
     }
     const addr = incidentAddress.toLowerCase();
+    const base = (teamBaseAddress || '').toLowerCase();
+    const zone = (teamZone || '').toLowerCase();
 
-    // Đội cơ động khẩn cấp 24/7 trực thuộc toàn thành phố
-    if (teamZone && (teamZone.toLowerCase().includes('khẩn cấp') || teamZone.toLowerCase().includes('toàn thành phố') || teamZone.toLowerCase().includes('24/7'))) {
-      return { isMatch: true, districtLabel: 'Toàn TP Hà Nội (Khẩn cấp 24/7)' };
+    // 1. Nếu cự ly trong vòng 10km từ trụ sở trạm đóng quân -> Phản ứng nhanh
+    if (distKm !== undefined && distKm <= 10.0) {
+      return { isMatch: true, districtLabel: `Bán kính phản ứng nhanh (${distKm.toFixed(1)} km)` };
     }
 
-    const districts = [
-      { key: 'cầu giấy', name: 'Quận Cầu Giấy' },
-      { key: 'đống đa', name: 'Quận Đống Đa' },
-      { key: 'thanh xuân', name: 'Quận Thanh Xuân' },
-      { key: 'ba đình', name: 'Quận Ba Đình' },
-      { key: 'hoàn kiếm', name: 'Quận Hoàn Kiếm' },
-      { key: 'hai bà trưng', name: 'Quận Hai Bà Trưng' },
-      { key: 'tây hồ', name: 'Quận Tây Hồ' },
-      { key: 'hà đông', name: 'Quận Hà Đông' },
-      { key: 'nam từ liêm', name: 'Quận Nam Từ Liêm' },
-      { key: 'bắc từ liêm', name: 'Quận Bắc Từ Liêm' },
-      { key: 'hoàng mai', name: 'Quận Hoàng Mai' },
-      { key: 'long biên', name: 'Quận Long Biên' },
+    // 2. So khớp theo tỉnh / thành phố hoặc quận huyện
+    const locations = [
+      'đà nẵng', 'hải châu', 'thanh khê', 'sơn trà', 'ngũ hành sơn', 'liên chiểu', 'cẩm lệ', 'hòa vang',
+      'hà nội', 'cầu giấy', 'đống đa', 'thanh xuân', 'ba đình', 'hoàn kiếm', 'hai bà trưng', 'tây hồ', 'hà đông', 'nam từ liêm', 'bắc từ liêm', 'hoàng mai', 'long biên', 'hoài đức',
+      'hồ chí minh', 'sài gòn', 'thủ đức', 'bình chánh', 'quận 1', 'quận 3', 'quận 7', 'bình thạnh', 'gò vấp', 'tân bình',
+      'hải phòng', 'nghệ an', 'vinh', 'thừa thiên huế', 'huế', 'đắk lắk', 'buôn ma thuột', 'cần thơ', 'đồng nai', 'biên hòa'
     ];
 
-    // 1. So khớp theo hành lang tuyến đường
+    for (const loc of locations) {
+      if ((base.includes(loc) || zone.includes(loc)) && addr.includes(loc)) {
+        return { isMatch: true, districtLabel: `Cùng khu vực (${loc.toUpperCase()})` };
+      }
+    }
+
+    // 3. So khớp theo hành lang tuyến đường
     if (teamCorridor) {
       const corridors = teamCorridor.toLowerCase().split(/[&,+/()]/).map((s) => s.trim()).filter((s) => s.length > 3);
       for (const c of corridors) {
@@ -214,27 +218,11 @@ export const DispatchQueuePage: React.FC = () => {
       }
     }
 
-    // 2. So khớp theo quận huyện địa bàn
-    if (teamZone) {
-      const zone = teamZone.toLowerCase();
-      for (const d of districts) {
-        if (zone.includes(d.key) && addr.includes(d.key)) {
-          return { isMatch: true, districtLabel: d.name };
-        }
-      }
+    if (distKm !== undefined && distKm <= 25.0) {
+      return { isMatch: true, districtLabel: `Cùng phạm vi hoạt động (${distKm.toFixed(1)} km)` };
     }
 
-    let teamDistrict = 'Quận khác';
-    if (teamZone) {
-      for (const d of districts) {
-        if (teamZone.toLowerCase().includes(d.key)) {
-          teamDistrict = d.name;
-          break;
-        }
-      }
-    }
-
-    return { isMatch: false, districtLabel: teamDistrict };
+    return { isMatch: false, districtLabel: 'Địa bàn lân cận' };
   };
 
   // Helper xác định tọa độ sự cố
@@ -300,7 +288,7 @@ export const DispatchQueuePage: React.FC = () => {
 
     const isDrivingRoute = cachedRoute?.isDrivingRoute ?? false;
     const polyline = cachedRoute?.polylineCoordinates;
-    const zoneResult = checkZoneMatch(incident?.address, team.zoneName, team.corridor);
+    const zoneResult = checkZoneMatch(incident?.address, team.zoneName, team.corridor, team.baseAddress, distKm);
 
     // Thuật toán chấm điểm phù hợp chuẩn hóa (Thang 100 điểm, giới hạn nghiêm ngặt [10, 100]):
     // - Điểm cơ sở: 80 điểm (bảo đảm điểm luôn dương và không bị vượt trần 100)
@@ -597,11 +585,13 @@ export const DispatchQueuePage: React.FC = () => {
         {/* Card 3: Active Crew Dispatches */}
         <div className="p-4 rounded-lg bg-white border border-slate-200 shadow-xs flex items-center justify-between">
           <div>
-            <div className="text-[11px] font-medium text-slate-500">Tổ duy tu trực chiến</div>
+            <div className="text-[11px] font-medium text-slate-500">Lực lượng bảo trì thường trực</div>
             <div className="text-xl font-bold text-slate-900 mt-0.5">
-              {staffList.length > 0 ? staffList.length : 4} tổ đội
+              {teams.length} tổ đội
             </div>
-            <div className="text-[11px] text-slate-500 mt-0.5">4 Khu QLĐB phụ trách</div>
+            <div className="text-[11px] text-slate-500 mt-0.5">
+              {teams.filter((t) => t.isActive).length} đội sẵn sàng điều phối
+            </div>
           </div>
           <div className="p-2 rounded-md bg-slate-100 text-slate-600">
             <Truck className="w-4 h-4" />
@@ -672,49 +662,51 @@ export const DispatchQueuePage: React.FC = () => {
 
           {/* Lọc Thể Loại */}
           <div className="md:col-span-3">
-            <select
+            <SelectDropdown
               value={categoryFilter}
-              onChange={(e) => {
-                setCategoryFilter(e.target.value);
+              onChange={(val) => {
+                setCategoryFilter(val);
                 setPage(0);
               }}
-              aria-label="Lọc theo danh mục sự cố"
-              className="w-full px-3 py-2 rounded-md bg-white text-xs border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent font-medium text-slate-700 cursor-pointer"
-            >
-              <option value="ALL">Tất cả danh mục sự cố</option>
-              <option value="POTHOLE">Ổ gà / Hố sụt</option>
-              <option value="ROAD_CRACK">Vết nứt mặt đường</option>
-              <option value="ROAD_FLOODING">Điểm ngập úng</option>
-              <option value="ROAD_OBSTACLE">Chướng ngại vật</option>
-            </select>
+              options={[
+                { value: 'ALL', label: 'Tất cả danh mục sự cố' },
+                { value: 'POTHOLE', label: 'Ổ gà / Hố sụt' },
+                { value: 'ROAD_CRACK', label: 'Vết nứt mặt đường' },
+                { value: 'ROAD_FLOODING', label: 'Điểm ngập úng' },
+                { value: 'ROAD_OBSTACLE', label: 'Chướng ngại vật' },
+              ]}
+              buttonClassName="py-2"
+            />
           </div>
 
           {/* Lọc Trạng Thái */}
           <div className="md:col-span-3">
-            <select
+            <SelectDropdown
               value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value);
+              onChange={(val) => {
+                setStatusFilter(val);
                 setPage(0);
               }}
-              aria-label="Lọc theo trạng thái xử lý"
-              className="w-full px-3 py-2 rounded-md bg-white text-xs border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent font-medium text-slate-700 cursor-pointer"
-            >
-              <option value="ALL">Tất cả trạng thái xử lý</option>
-              <option value="SUBMITTED">1. Mới tiếp nhận (SUBMITTED)</option>
-              <option value="AI_ANALYZED">2. Đã phân tích AI (AI_ANALYZED)</option>
-              <option value="VERIFIED">2. Đã xác nhận hợp lệ (VERIFIED)</option>
-              <option value="INSPECTION_ASSIGNED">3. Đã giao khảo sát (INSPECTION_ASSIGNED)</option>
-              <option value="INSPECTING">4. Đang khảo sát (INSPECTING)</option>
-              <option value="INSPECTED">4. Đã khảo sát xong (INSPECTED)</option>
-              <option value="ASSIGNED">5. Đã giao thi công (ASSIGNED)</option>
-              <option value="IN_PROGRESS">6. Đang thi công (IN_PROGRESS)</option>
-              <option value="PENDING_ACCEPTANCE">6. Chờ nghiệm thu (PENDING_ACCEPTANCE)</option>
-              <option value="RESOLVED">7. Đã nghiệm thu (RESOLVED)</option>
-              <option value="REWORK_REQUIRED">Yêu cầu sửa lại (REWORK_REQUIRED)</option>
-              <option value="CLOSED">Đã hoàn tất & Đóng (CLOSED)</option>
-              <option value="REJECTED">Đã từ chối (REJECTED)</option>
-            </select>
+              searchable
+              searchPlaceholder="Tìm trạng thái..."
+              options={[
+                { value: 'ALL', label: 'Tất cả trạng thái xử lý' },
+                { value: 'SUBMITTED', label: '1. Mới tiếp nhận (SUBMITTED)' },
+                { value: 'AI_ANALYZED', label: '2. Đã phân tích AI (AI_ANALYZED)' },
+                { value: 'VERIFIED', label: '2. Đã xác nhận hợp lệ (VERIFIED)' },
+                { value: 'INSPECTION_ASSIGNED', label: '3. Đã giao khảo sát (INSPECTION_ASSIGNED)' },
+                { value: 'INSPECTING', label: '4. Đang khảo sát (INSPECTING)' },
+                { value: 'INSPECTED', label: '4. Đã khảo sát xong (INSPECTED)' },
+                { value: 'ASSIGNED', label: '5. Đã giao thi công (ASSIGNED)' },
+                { value: 'IN_PROGRESS', label: '6. Đang thi công (IN_PROGRESS)' },
+                { value: 'PENDING_ACCEPTANCE', label: '6. Chờ nghiệm thu (PENDING_ACCEPTANCE)' },
+                { value: 'RESOLVED', label: '7. Đã nghiệm thu (RESOLVED)' },
+                { value: 'REWORK_REQUIRED', label: 'Yêu cầu sửa lại (REWORK_REQUIRED)' },
+                { value: 'CLOSED', label: 'Đã hoàn tất & Đóng (CLOSED)' },
+                { value: 'REJECTED', label: 'Đã từ chối (REJECTED)' },
+              ]}
+              buttonClassName="py-2"
+            />
           </div>
 
           {/* Nút Tìm kiếm & Đặt lại */}
@@ -1107,7 +1099,7 @@ export const DispatchQueuePage: React.FC = () => {
                 selectedIncident
               );
               const currentTeam = teams.find((t) => t.id === inspectionTeamId) || candidateTeams[0];
-              const isZoneMatch = currentTeam ? checkZoneMatch(selectedIncident.address, currentTeam.zoneName, currentTeam.corridor).isMatch : false;
+              const isZoneMatch = currentTeam ? checkZoneMatch(selectedIncident.address, currentTeam.zoneName, currentTeam.corridor, currentTeam.baseAddress).isMatch : false;
               const isBusy = (currentTeam?.activeTaskCount || 0) > 0;
 
               return (
@@ -1338,7 +1330,7 @@ export const DispatchQueuePage: React.FC = () => {
                 selectedIncident
               );
               const currentTeam = teams.find((t) => t.id === constructionTeamId) || candidateTeams[0];
-              const isZoneMatch = currentTeam ? checkZoneMatch(selectedIncident.address, currentTeam.zoneName, currentTeam.corridor).isMatch : false;
+              const isZoneMatch = currentTeam ? checkZoneMatch(selectedIncident.address, currentTeam.zoneName, currentTeam.corridor, currentTeam.baseAddress).isMatch : false;
               const isBusy = (currentTeam?.activeTaskCount || 0) > 0;
 
               return (

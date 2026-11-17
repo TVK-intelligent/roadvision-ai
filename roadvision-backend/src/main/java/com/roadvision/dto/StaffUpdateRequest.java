@@ -22,5 +22,9 @@ public class StaffUpdateRequest {
 
     private String specialization;
 
+    private String corridor;
+
+    private String zoneName;
+
     private Boolean isActive;
 }

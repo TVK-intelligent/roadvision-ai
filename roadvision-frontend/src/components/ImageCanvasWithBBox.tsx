@@ -85,6 +85,31 @@ export const ImageCanvasWithBBox: React.FC<ImageCanvasProps> = ({
                 ? 'bg-rose-500 text-white'
                 : 'bg-blue-600 text-white';
 
+              // Thuật toán chống va chạm nhãn (Smart Badge Anti-Collision):
+              // Tự động phân tầng (-top-6, -top-11, top-1, bottom-1) để các nhãn không bao giờ che khuất nhau
+              let badgePositionClass = '-top-6 left-0';
+              if (bTop < 7) {
+                badgePositionClass = 'top-1 left-1';
+              } else {
+                // Kiểm tra va chạm với các box phía trước có vị trí gần kề (Delta X < 22% và Delta Y < 8%)
+                const isNearPrevious = (aiDetection.boxes || []).slice(0, idx).some((prev) => {
+                  const prevLeft = (prev.x / naturalSize.width) * 100;
+                  const prevTop = (prev.y / naturalSize.height) * 100;
+                  return Math.abs(prevLeft - bLeft) < 22 && Math.abs(prevTop - bTop) < 8;
+                });
+
+                if (isNearPrevious) {
+                  // Phân tầng so le: đưa lên tầng trên (-top-11) hoặc nằm bên trong box nếu box đủ cao
+                  if (bH > 15) {
+                    badgePositionClass = 'top-1 left-1';
+                  } else if (bTop > 14) {
+                    badgePositionClass = '-top-11 left-0';
+                  } else {
+                    badgePositionClass = '-bottom-6 left-0';
+                  }
+                }
+              }
+
               return (
                 <div
                   key={idx}
@@ -96,11 +121,9 @@ export const ImageCanvasWithBBox: React.FC<ImageCanvasProps> = ({
                     height: `${Math.min(100 - bTop, bH)}%`,
                   }}
                 >
-                  {/* Nhãn loại hư hại và độ tin cậy - tự động tránh tràn cạnh trên */}
+                  {/* Nhãn loại hư hại và độ tin cậy - tự động chống va chạm và phóng to khi rê chuột */}
                   <div
-                    className={`absolute font-mono text-xs font-bold px-2 py-0.5 rounded shadow-md flex items-center gap-1 whitespace-nowrap z-10 ${
-                      bTop < 8 ? 'top-1 left-1' : '-top-6 left-0'
-                    } ${badgeColor}`}
+                    className={`absolute font-mono text-xs font-bold px-2 py-0.5 rounded shadow-md flex items-center gap-1 whitespace-nowrap pointer-events-auto cursor-default hover:z-30 transition-transform hover:scale-105 z-10 ${badgePositionClass} ${badgeColor}`}
                   >
                     <span>⚠️ #{idx + 1}</span>
                     <span>

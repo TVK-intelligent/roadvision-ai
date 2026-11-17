@@ -13,6 +13,7 @@ import {
   LogIn,
   LogOut,
   ChevronDown,
+  ChevronRight,
   Sparkles,
   Loader2,
   X,
@@ -88,7 +89,6 @@ export const Topbar: React.FC<TopbarProps> = ({
     if (pathname === '/') return 'Tổng quan hệ thống';
     if (pathname.startsWith('/map')) return 'Bản đồ không gian GIS';
     if (pathname.startsWith('/report')) return 'Báo cáo sự cố mặt đường';
-    if (pathname.startsWith('/patrol')) return 'Tuần tra video trực tuyến';
     if (pathname.startsWith('/inspection-tasks')) return 'Quản lý nhiệm vụ khảo sát';
     if (pathname.startsWith('/construction-tasks')) return 'Thi công & Nghiệm thu';
     if (pathname.startsWith('/dispatch')) return 'Hàng đợi điều phối nhiệm vụ';
@@ -97,6 +97,8 @@ export const Topbar: React.FC<TopbarProps> = ({
     if (pathname.startsWith('/admin/users')) return 'Quản lý Người Dùng & Phân Quyền';
     if (pathname.startsWith('/admin/settings')) return 'Cài đặt & Cấu hình hệ thống';
     if (pathname.startsWith('/my-reports')) return 'Lịch sử phản ánh của tôi';
+    if (pathname.startsWith('/notifications')) return 'Trung tâm thông báo';
+    if (pathname.startsWith('/feedback')) return 'Phản hồi & Đánh giá dịch vụ';
     if (pathname.startsWith('/leaderboard')) return 'Bảng vinh danh cộng đồng';
     if (pathname.startsWith('/photo-guide')) return 'Cẩm nang chụp ảnh hiện trường chuẩn AI';
     if (pathname.startsWith('/incidents/')) return 'Hồ sơ sự cố chi tiết';
@@ -481,6 +483,18 @@ export const Topbar: React.FC<TopbarProps> = ({
                       ))
                     )}
                   </div>
+
+                  {/* Chân Dropdown: Xem toàn bộ thông báo */}
+                  <div className="p-2.5 border-t border-slate-100 bg-slate-50/80 text-center">
+                    <Link
+                      to="/notifications"
+                      onClick={() => setIsNotiOpen(false)}
+                      className="text-xs font-semibold text-blue-600 hover:text-blue-800 transition-colors inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <span>Xem toàn bộ trung tâm thông báo</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </Link>
+                  </div>
                 </div>
               </>
             )}
@@ -595,21 +609,6 @@ export const Topbar: React.FC<TopbarProps> = ({
                           }`}
                         >
                           <span>👑 Admin</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsUserMenuOpen(false);
-                            switchRoleWithCredentials('patrol.khu1@roadcare.gov.vn');
-                          }}
-                          className={`px-2 py-1.5 rounded-md text-left font-medium transition-colors cursor-pointer flex items-center gap-1 ${
-                            user.email === 'patrol.khu1@roadcare.gov.vn' || user.teamType === 'PATROL'
-                              ? 'bg-cyan-100 text-cyan-800 font-bold border border-cyan-200'
-                              : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200/60'
-                          }`}
-                        >
-                          <span>📹 Tuần tra</span>
                         </button>
 
                         <button

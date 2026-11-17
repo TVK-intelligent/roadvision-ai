@@ -41,7 +41,6 @@ public class IncidentController {
     private final UserService userService;
     private final JwtTokenProvider jwtTokenProvider;
     private final com.roadvision.service.AiInferenceService aiInferenceService;
-    private final com.roadvision.service.PatrolVideoAiService patrolVideoAiService;
 
     /**
      * PHA 1 & 2: Tiếp nhận phản ánh từ người dân & AI tự động phân tích
@@ -191,84 +190,6 @@ public class IncidentController {
         res.put("imageHeight", imgHeight);
         res.put("inferenceMs", System.currentTimeMillis() - start);
         return ResponseEntity.ok(res);
-    }
-
-    /**
-     * PHA 1.5 - KÊNH VIDEO TUẦN TRA: Quét frame video hành trình xe tuần tra (Tách biệt hoàn toàn với upload ảnh tĩnh)
-     */
-    @PostMapping(value = "/analyze-video-frame", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @Operation(summary = "Quét frame video hành trình tuần tra qua PatrolVideoAiService chuyên biệt")
-    public ResponseEntity<Map<String, Object>> analyzeVideoFrame(
-            @RequestParam("image") MultipartFile image,
-            @RequestParam(value = "threshold", required = false, defaultValue = "0.20") float threshold) {
-        long start = System.currentTimeMillis();
-        List<com.roadvision.util.ImageTensorUtil.BoundingBox> boxes = new ArrayList<>();
-        int imgWidth = 0;
-        int imgHeight = 0;
-        java.awt.image.BufferedImage bimg = null;
-        try {
-            byte[] bytes = image.getBytes();
-            bimg = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(bytes));
-            if (bimg != null) {
-                imgWidth = bimg.getWidth();
-                imgHeight = bimg.getHeight();
-            }
-            boxes = patrolVideoAiService.runVideoFrameInference(new java.io.ByteArrayInputStream(bytes), threshold);
-        } catch (Exception e) {
-            // empty boxes
-        }
-
-        com.roadvision.util.ImageTensorUtil.BoundingBox best = boxes.isEmpty()
-                ? patrolVideoAiService.emptyDetection()
-                : boxes.get(0);
-
-        String estimatedSeverity = patrolVideoAiService.calculateSeverity(boxes, imgWidth, imgHeight);
-
-        long totalArea = 0;
-        java.util.Map<String, Integer> classCounts = new java.util.LinkedHashMap<>();
-        for (com.roadvision.util.ImageTensorUtil.BoundingBox b : boxes) {
-            totalArea += (long) b.getWidth() * b.getHeight();
-            classCounts.put(b.getClassName(), classCounts.getOrDefault(b.getClassName(), 0) + 1);
-        }
-        double footprintPercent = (imgWidth > 0 && imgHeight > 0)
-                ? ((double) totalArea / (imgWidth * imgHeight)) * 100.0
-                : 0.0;
-
-        String obstacleDetail = null;
-        String incidentDetail = null;
-        if (bimg != null && best != null) {
-            incidentDetail = aiInferenceService.classifyIncidentDetail(bimg, best);
-            if ("ROAD_OBSTACLE".equals(best.getClassName())) {
-                obstacleDetail = incidentDetail;
-            }
-        }
-
-        Map<String, Object> res = new HashMap<>();
-        res.put("className", best.getClassName());
-        res.put("confidence", best.getConfidence());
-        res.put("obstacleDetail", obstacleDetail);
-        res.put("incidentDetail", incidentDetail);
-        res.put("bboxX", best.getX());
-        res.put("bboxY", best.getY());
-        res.put("bboxWidth", best.getWidth());
-        res.put("bboxHeight", best.getHeight());
-        res.put("count", boxes.size());
-        res.put("boxes", boxes);
-        res.put("classCounts", classCounts);
-        res.put("estimatedSeverity", estimatedSeverity);
-        res.put("footprintPercent", Math.round(footprintPercent * 10.0) / 10.0);
-        res.put("activeThreshold", threshold);
-        res.put("imageWidth", imgWidth);
-        res.put("imageHeight", imgHeight);
-        res.put("inferenceMs", System.currentTimeMillis() - start);
-        return ResponseEntity.ok(res);
-    }
-
-    @PostMapping("/reset-patrol-tracker")
-    @Operation(summary = "Đặt lại trạng thái bộ bám vết đối tượng ByteTracker khi bắt đầu video tuần tra mới")
-    public ResponseEntity<Map<String, Object>> resetPatrolTracker() {
-        patrolVideoAiService.resetTracker();
-        return ResponseEntity.ok(Map.of("success", true, "message", "Đã đặt lại bộ bám vết ByteTracker thành công"));
     }
 
     /**
