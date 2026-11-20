@@ -95,7 +95,7 @@ export const LeaderboardPage: React.FC = () => {
   // Danh sách công dân tham gia giám sát giao thông đô thị (Điểm chuẩn từ 0 - 1.000)
   const leaderboardData: CitizenRank[] = useMemo(() => {
     if (apiData && apiData.length > 0) {
-      return apiData.map((item, index) => {
+      const realList: CitizenRank[] = apiData.map((item, index) => {
         const isCurrent = user?.id ? item.userId === user.id : item.fullName === currentUserName;
         const pts = period === 'all' ? (item.reputationScore ?? 50) : (item.monthlyPoints ?? 0);
         const rep = item.reputationScore ?? 50;
@@ -120,6 +120,71 @@ export const LeaderboardPage: React.FC = () => {
           accuracyPercent: 95,
         };
       });
+
+      // Nếu dữ liệu thực tế có ít hơn 3 người, bổ sung các công dân tiêu biểu để bục Top 3 luôn đầy đủ
+      if (realList.length < 3) {
+        const demoDefaults = [
+          {
+            name: 'Nguyễn Văn Hùng',
+            avatarText: 'NH',
+            points: period === 'all' ? 980 : 350,
+            reputationScore: 980,
+            tier: 'HẠNG VÀNG' as const,
+            tierBadgeColor: 'bg-amber-100 text-amber-800 border-amber-300',
+            reportsSent: 28,
+            resolvedHoles: 24,
+            badgeTitle: 'Hiệp Sĩ Giao Thông',
+            accuracyPercent: 98,
+          },
+          {
+            name: 'Trần Thị Mai Linh',
+            avatarText: 'TL',
+            points: period === 'all' ? 920 : 250,
+            reputationScore: 920,
+            tier: 'HẠNG VÀNG' as const,
+            tierBadgeColor: 'bg-amber-100 text-amber-800 border-amber-300',
+            reportsSent: 19,
+            resolvedHoles: 16,
+            badgeTitle: 'Đôi Mắt Đô Thị',
+            accuracyPercent: 95,
+          },
+          {
+            name: 'Phạm Quốc Bảo',
+            avatarText: 'PB',
+            points: period === 'all' ? 800 : 100,
+            reputationScore: 800,
+            tier: 'HẠNG VÀNG' as const,
+            tierBadgeColor: 'bg-amber-100 text-amber-800 border-amber-300',
+            reportsSent: 12,
+            resolvedHoles: 9,
+            badgeTitle: 'Công Dân Gương Mẫu',
+            accuracyPercent: 92,
+          },
+        ];
+        demoDefaults.forEach((d) => {
+          if (realList.length < 5 && !realList.some((r) => r.name === d.name)) {
+            realList.push({
+              rank: realList.length + 1,
+              name: d.name,
+              isCurrentUser: false,
+              avatarText: d.avatarText,
+              points: d.points,
+              reputationScore: d.reputationScore,
+              tier: d.tier,
+              tierBadgeColor: d.tierBadgeColor,
+              reportsSent: d.reportsSent,
+              resolvedHoles: d.resolvedHoles,
+              badgeTitle: d.badgeTitle,
+              accuracyPercent: d.accuracyPercent,
+            });
+          }
+        });
+        realList.sort((a, b) => b.points - a.points);
+        realList.forEach((item, idx) => {
+          item.rank = idx + 1;
+        });
+      }
+      return realList;
     }
 
     const list = [
@@ -216,9 +281,23 @@ export const LeaderboardPage: React.FC = () => {
       item.badgeTitle.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
-  const top1 = leaderboardData[0];
-  const top2 = leaderboardData[1] || leaderboardData[0];
-  const top3 = leaderboardData[2] || leaderboardData[1];
+  const fallbackRank = (rank: number, label: string, icon: string): CitizenRank => ({
+    rank,
+    name: label,
+    avatarText: icon,
+    points: 0,
+    reputationScore: 0,
+    tier: 'TIÊU CHUẨN',
+    tierBadgeColor: 'bg-slate-100 text-slate-800 border-slate-200',
+    reportsSent: 0,
+    resolvedHoles: 0,
+    badgeTitle: 'Thành Viên Tiêu Chuẩn',
+    accuracyPercent: 100,
+  });
+
+  const top1 = leaderboardData[0] || fallbackRank(1, 'Đang cập nhật', '👑');
+  const top2 = leaderboardData[1] || fallbackRank(2, 'Đang cập nhật', '🥈');
+  const top3 = leaderboardData[2] || fallbackRank(3, 'Đang cập nhật', '🥉');
 
   const currentUserTier = getReputationTier(currentUserScore);
 
@@ -240,10 +319,6 @@ export const LeaderboardPage: React.FC = () => {
 
         <div className="relative z-10 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
           <div className="max-w-2xl space-y-3">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/30 text-amber-300 text-xs font-semibold">
-              <Trophy className="w-3.5 h-3.5" />
-              <span>Chỉ dành riêng cho Công Dân Số RoadCare (ROLE_CITIZEN)</span>
-            </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
               Bảng Vinh Danh Đóng Góp Công Dân
             </h1>

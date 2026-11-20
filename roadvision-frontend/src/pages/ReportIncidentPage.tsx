@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { incidentApi } from '../services/incidentApi';
+import { getApiErrorMessage } from '../services/axiosClient';
 import { MapPicker } from '../components/MapPicker';
 import { ImageCanvasWithBBox } from '../components/ImageCanvasWithBBox';
 import { Category, NearbyIncidentCheckResponse } from '../types';
@@ -10,7 +11,7 @@ import { AuthModal } from '../components/AuthModal';
 import { preprocessImage } from '../utils/imagePreprocess';
 import { extractGpsFromExif } from '../utils/exifGps';
 import { reverseGeocodeAddress, forwardGeocodeAddress, getIpLocationFallback } from '../utils/geoAddress';
-import { Upload, MapPin, CheckCircle2, AlertCircle, Loader2, Crosshair, Search, Sliders, ShieldAlert, Zap, Layers, Image as ImageIcon, ThumbsUp, LogIn, ChevronDown, Truck, CircleAlert, GitBranch, Waves, Construction, AlertTriangle, Copy, Navigation } from 'lucide-react';
+import { Upload, MapPin, CheckCircle2, AlertCircle, Loader2, Crosshair, Search, ShieldAlert, Zap, Layers, Image as ImageIcon, ThumbsUp, LogIn, ChevronDown, CircleAlert, GitBranch, Waves, Construction, AlertTriangle, Copy, Navigation } from 'lucide-react';
 
 interface AiPreviewResult {
   className: string;
@@ -51,7 +52,6 @@ export const ReportIncidentPage: React.FC = () => {
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [enableEnhance, setEnableEnhance] = useState<boolean>(true);
   const [optimizationStats, setOptimizationStats] = useState<{ origKB: number; optKB: number } | null>(null);
-  const [showAdvancedAi, setShowAdvancedAi] = useState<boolean>(false);
 
   // Ngưỡng phát hiện AI tùy chỉnh (Confidence Threshold Slider: 0.15 -> 0.85, mặc định 0.20 để bắt trọn các vật cản/hư hại ngoài thực tế)
   const [confidenceThreshold, setConfidenceThreshold] = useState<number>(0.20);
@@ -76,135 +76,6 @@ export const ReportIncidentPage: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Xác định Khu Quản Lý Đường Bộ Toàn Quốc (Cục Đường Bộ VN - 63 Tỉnh Thành)
-  const getCorridorInfo = (lat: number, lng: number, addr: string) => {
-    const norm = (addr || '').toLowerCase();
-
-    // 1. Phân vùng Miền Nam (Khu QLĐB IV: TP.HCM & 18 tỉnh ĐBSCL/Đông Nam Bộ)
-    const southKeywords = [
-      'hồ chí minh', 'hcm', 'sài gòn', 'thủ đức', 'bình chánh', 'cần giờ', 'củ chi', 'hóc môn',
-      'cần thơ', 'ninh kiều', 'bình dương', 'thủ dầu một', 'dĩ an', 'thuận an',
-      'đồng nai', 'biên hòa', 'vũng tàu', 'bà rịa', 'tây ninh', 'bình phước',
-      'long an', 'tiền giang', 'mỹ tho', 'bến tre', 'vĩnh long', 'trà vinh',
-      'hậu giang', 'sóc trăng', 'đồng tháp', 'cao lãnh', 'an giang', 'kiên giang',
-      'phú quốc', 'bạc liêu', 'cà mau'
-    ];
-    for (const kw of southKeywords) {
-      if (norm.includes(kw)) {
-        return {
-          corridor: 'KHU_4',
-          zoneName: 'Khu Quản lý Đường bộ IV (Miền Nam - TP.HCM & ĐBSCL)',
-          team: 'Đội Cơ Động Phản Ứng Nhanh Miền Nam',
-          badgeColor: 'border-purple-500/40 bg-purple-500/10 text-purple-700 dark:text-purple-300',
-          slaMinutes: 30,
-          contact: 'Hotline Cục QLĐB: 1900 54 55 77 (Nhánh 4 - Miền Nam)'
-        };
-      }
-    }
-
-    // 2. Phân vùng Miền Trung & Tây Nguyên (Khu QLĐB III: Đà Nẵng & 12 tỉnh Duyên hải / Tây Nguyên)
-    const centralKeywords = [
-      'đà nẵng', 'hải châu', 'sơn trà', 'ngũ hành sơn', 'liên chiểu', 'hòa vang',
-      'quảng nam', 'hội an', 'tam kỳ', 'quảng ngãi', 'bình định', 'quy nhơn',
-      'phú yên', 'tuy hòa', 'khánh hòa', 'nha trang', 'cam ranh',
-      'ninh thuận', 'phan rang', 'bình thuận', 'phan thiết',
-      'kon tum', 'gia lai', 'pleiku', 'đắk lắk', 'dak lak', 'buôn ma thuột',
-      'đắk nông', 'lâm đồng', 'đà lạt'
-    ];
-    for (const kw of centralKeywords) {
-      if (norm.includes(kw)) {
-        return {
-          corridor: 'KHU_3',
-          zoneName: 'Khu Quản lý Đường bộ III (Miền Trung & Tây Nguyên - Trụ sở Đà Nẵng)',
-          team: 'Đội Cơ Động Tuần Kiểm Miền Trung & Tây Nguyên',
-          badgeColor: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-          slaMinutes: 35,
-          contact: 'Hotline Cục QLĐB: 1900 54 55 77 (Nhánh 3 - Miền Trung)'
-        };
-      }
-    }
-
-    // 3. Phân vùng Bắc Trung Bộ (Khu QLĐB II: 6 tỉnh từ Thanh Hóa đến Thừa Thiên Huế)
-    const northCentralKeywords = [
-      'thanh hóa', 'sầm sơn', 'bỉm sơn', 'nghệ an', 'vinh', 'cửa lò',
-      'hà tĩnh', 'kỳ anh', 'quảng bình', 'đồng hới', 'quảng trị', 'đông hà',
-      'thừa thiên huế', 'huế'
-    ];
-    for (const kw of northCentralKeywords) {
-      if (norm.includes(kw)) {
-        return {
-          corridor: 'KHU_2',
-          zoneName: 'Khu Quản lý Đường bộ II (Bắc Trung Bộ - Trụ sở Nghệ An)',
-          team: 'Đội Cơ Động Khắc Phục Khẩn Cấp Bắc Trung Bộ',
-          badgeColor: 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300',
-          slaMinutes: 40,
-          contact: 'Hotline Cục QLĐB: 1900 54 55 77 (Nhánh 2 - Bắc Trung Bộ)'
-        };
-      }
-    }
-
-    // 4. Phân vùng Miền Bắc (Khu QLĐB I: Hà Nội, Hải Phòng & 23 tỉnh phía Bắc)
-    const northKeywords = [
-      'hà nội', 'hoàn kiếm', 'cầu giấy', 'ba đình', 'đống đa', 'hai bà trưng', 'hoàng mai', 'thanh xuân', 'hà đông',
-      'hải phòng', 'quảng ninh', 'hạ long', 'bắc ninh', 'hà nam', 'phủ lý', 'thanh liêm', 'kim bảng',
-      'hải dương', 'hưng yên', 'nam định', 'ninh bình', 'thái bình', 'vĩnh phúc', 'phú thọ',
-      'bắc giang', 'bắc kạn', 'cao bằng', 'hà giang', 'lạng sơn', 'thái nguyên', 'tuyên quang',
-      'yên bái', 'lào cai', 'hòa bình', 'sơn la', 'điện biên', 'lai châu'
-    ];
-    for (const kw of northKeywords) {
-      if (norm.includes(kw)) {
-        return {
-          corridor: 'KHU_1',
-          zoneName: 'Khu Quản lý Đường bộ I (Miền Bắc - Trụ sở Hà Nội)',
-          team: 'Đội Cơ Động Phản Ứng Nhanh Miền Bắc',
-          badgeColor: 'border-primary/40 bg-primary/10 text-primary',
-          slaMinutes: 25,
-          contact: 'Hotline Cục QLĐB: 1900 54 55 77 (Nhánh 1 - Miền Bắc)'
-        };
-      }
-    }
-
-    // 5. Phân giải bảo hiểm bằng vĩ độ GPS (Spatial Latitudinal Bounding)
-    if (lat < 11.5) {
-      return {
-        corridor: 'KHU_4',
-        zoneName: 'Khu Quản lý Đường bộ IV (Miền Nam - TP.HCM & ĐBSCL)',
-        team: 'Đội Cơ Động Phản Ứng Nhanh Miền Nam',
-        badgeColor: 'border-purple-500/40 bg-purple-500/10 text-purple-700 dark:text-purple-300',
-        slaMinutes: 30,
-        contact: 'Hotline Cục QLĐB: 1900 54 55 77 (Nhánh 4 - Miền Nam)'
-      };
-    }
-    if (lat < 16.5) {
-      return {
-        corridor: 'KHU_3',
-        zoneName: 'Khu Quản lý Đường bộ III (Miền Trung & Tây Nguyên - Trụ sở Đà Nẵng)',
-        team: 'Đội Cơ Động Tuần Kiểm Miền Trung & Tây Nguyên',
-        badgeColor: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-        slaMinutes: 35,
-        contact: 'Hotline Cục QLĐB: 1900 54 55 77 (Nhánh 3 - Miền Trung)'
-      };
-    }
-    if (lat < 20.0) {
-      return {
-        corridor: 'KHU_2',
-        zoneName: 'Khu Quản lý Đường bộ II (Bắc Trung Bộ - Trụ sở Nghệ An)',
-        team: 'Đội Cơ Động Khắc Phục Khẩn Cấp Bắc Trung Bộ',
-        badgeColor: 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300',
-        slaMinutes: 40,
-        contact: 'Hotline Cục QLĐB: 1900 54 55 77 (Nhánh 2 - Bắc Trung Bộ)'
-      };
-    }
-
-    return {
-      corridor: 'KHU_1',
-      zoneName: 'Khu Quản lý Đường bộ I (Miền Bắc - Trụ sở Hà Nội)',
-      team: 'Đội Cơ Động Phản Ứng Nhanh Miền Bắc',
-      badgeColor: 'border-primary/40 bg-primary/10 text-primary',
-      slaMinutes: 25,
-      contact: 'Hotline Cục QLĐB: 1900 54 55 77 (Nhánh 1 - Miền Bắc)'
-    };
-  };
-
   // Trạng thái kiểm tra trùng lặp không gian (Spatial Deduplication)
   const [nearbyDuplicate, setNearbyDuplicate] = useState<NearbyIncidentCheckResponse | null>(null);
   const [isCheckingNearby, setIsCheckingNearby] = useState<boolean>(false);
@@ -262,7 +133,7 @@ export const ReportIncidentPage: React.FC = () => {
         if (result.displayName) {
           setAddress(result.displayName);
         }
-        toast.success(`Đã định vị thành công: ${result.displayName.split(',')[0]}`, 'Bản Đồ Không Gian');
+        toast.success(`Đã định vị thành công: ${result.displayName.split(',')[0]}`);
       } else {
         toast.warning(
           'Không tìm thấy tọa độ cho địa chỉ này. Bạn có thể nhấp trực tiếp vào bản đồ bên dưới hoặc nhập tọa độ dạng: 20.437, 105.903'
@@ -386,9 +257,9 @@ export const ReportIncidentPage: React.FC = () => {
           if (counts['ROAD_OBSTACLE']) labelParts.push(`${counts['ROAD_OBSTACLE']} ${data.obstacleDetail ? data.obstacleDetail.toLowerCase() : 'vật cản'}`);
           const labelStr = labelParts.join(', ');
 
-          setTitle(`Phát hiện ${labelStr} mặt đường tại ${loc}`);
+          setTitle(`Mặt đường bị hư hỏng kết hợp (${labelStr}) tại ${loc}`);
           setDescription(
-            `AI phát hiện ${totalCount} vị trí sự cố gồm: ${labelStr} (độ tin cậy ${(data.confidence * 100).toFixed(1)}%, chiếm ${(data.footprintPercent || 0).toFixed(1)}% diện tích ảnh). Đề nghị đội thi công ưu tiên khảo sát và xử lý đồng bộ.`
+            `Đoạn đường xuất hiện đồng thời ${totalCount} vị trí hư hại gồm: ${labelStr}. Mặt đường xuống cấp gây mất an toàn giao thông, đề nghị đội duy tu kiểm tra và xử lý.`
           );
           toast.info(
             `AI phát hiện ĐA SỰ CỐ: ${labelStr} (${(data.confidence * 100).toFixed(1)}%)`,
@@ -408,24 +279,24 @@ export const ReportIncidentPage: React.FC = () => {
             const isManhole = subDetail.toLowerCase().includes('cống') || subDetail.toLowerCase().includes('hố ga');
 
             if (isSinkhole) {
-              setTitle(`Phát hiện hố tử thần sụt lún hàm ếch tại ${loc}`);
+              setTitle(`Hố sụt lún sâu nguy hiểm tại ${loc}`);
               setDescription(
-                `Hệ thống AI xác định 1 sự cố hố sụt nguy hiểm là hố tử thần sụt lún hàm ếch khoét sâu dưới lòng đường (độ tin cậy ${(data.confidence * 100).toFixed(1)}%, chiếm ${(data.footprintPercent || 0).toFixed(1)}% diện tích ảnh). Cần căng dây rào chắn khẩn cấp và tiến hành đào hoàn trả kết cấu móng đường.`
+                `Mặt đường bị sụt lún tạo hố sâu khoét hàm ếch dưới lòng đường rất nguy hiểm cho xe cộ qua lại. Cần căng dây rào chắn cảnh báo ngay và cử người kiểm tra xử lý gấp.`
               );
             } else if (isRutting) {
-              setTitle(`Phát hiện ổ gà là rãnh lún sâu vệt bánh xe tại ${loc}`);
+              setTitle(`Mặt đường bị hằn lún vệt bánh xe tại ${loc}`);
               setDescription(
-                `Hệ thống AI xác định ổ gà là rãnh lún sâu vệt bánh xe (Rutting) lượn sóng dọc tim đường (độ tin cậy ${(data.confidence * 100).toFixed(1)}%, chiếm ${(data.footprintPercent || 0).toFixed(1)}% diện tích ảnh). Đề nghị đơn vị quản lý đường bộ cào bóc thảm lại nhựa mặt đường.`
+                `Làn đường xuất hiện các vệt trũng lún kéo dài theo bánh xe tải, mặt đường lượn sóng làm lệch tay lái người đi đường. Đề nghị kiểm tra cào phẳng vá lại mặt đường.`
               );
             } else if (isManhole) {
-              setTitle(`Phát hiện ổ gà nguy hiểm là nắp hố ga sụt lún tại ${loc}`);
+              setTitle(`Miệng cống / nắp hố ga sụt lún tại ${loc}`);
               setDescription(
-                `Hệ thống AI xác định 1 sự cố ổ gà / hố sụt nguy hiểm là miệng cống / nắp hố ga bị vỡ tụt lún (độ tin cậy ${(data.confidence * 100).toFixed(1)}%, chiếm ${(data.footprintPercent || 0).toFixed(1)}% diện tích ảnh). Cần căng dây cảnh báo và thay nắp mới khẩn cấp tránh tai nạn giao thông.`
+                `Nắp cống/hố ga bị nứt vỡ hoặc sụt lún thấp hơn mặt đường tạo gờ thụt sâu nguy hiểm. Cần cắm cọc tiêu cảnh báo ngay và thay nắp, nâng lại cao độ bằng phẳng.`
               );
             } else {
-              setTitle(`Phát hiện ${count} ổ gà mặt đường tại ${loc}`);
+              setTitle(`Mặt đường bị ổ gà tại ${loc}`);
               setDescription(
-                `Hệ thống AI xác định ${count} ổ gà mặt đường (độ tin cậy ${(data.confidence * 100).toFixed(1)}%, chiếm ${(data.footprintPercent || 0).toFixed(1)}% diện tích ảnh). Đề nghị tổ duy tu xử lý vá đường tránh tai nạn cho người tham gia giao thông.`
+                `Mặt đường xuất hiện ${count} vị trí ổ gà sâu, mép nứt nham nhở gây nguy hiểm cho người đi xe máy. Đề nghị đội duy tu sớm kiểm tra vá lại.`
               );
             }
           } else if (singleCat === 'ROAD_CRACK') {
@@ -434,24 +305,24 @@ export const ReportIncidentPage: React.FC = () => {
             const isLongitudinal = subDetail.toLowerCase().includes('dọc');
 
             if (isTreeRoot) {
-              setTitle(`Phát hiện vết nứt trồi lún do rễ cây cổ thụ tại ${loc}`);
+              setTitle(`Mặt đường bị nứt trồi gồ ghề tại ${loc}`);
               setDescription(
-                `Hệ thống AI xác định vết nứt trồi lún gồ ghề do rễ cây ăn ngầm đội nứt toác mặt đường nhựa (độ tin cậy ${(data.confidence * 100).toFixed(1)}%, chiếm ${(data.footprintPercent || 0).toFixed(1)}% diện tích ảnh). Cần phối hợp công ty cây xanh cắt tỉa rễ ăn ngang và thảm phẳng lại mặt đường.`
+                `Mặt đường bị nứt toác và trồi lên gồ ghề, xe cộ qua lại dễ bị lạng tay lái. Đề nghị kiểm tra san phẳng lại.`
               );
             } else if (isTalus) {
-              setTitle(`Phát hiện vết nứt sạt lở taluy đèo dốc tại ${loc}`);
+              setTitle(`Vết nứt mép đường dốc tại ${loc}`);
               setDescription(
-                `Hệ thống AI xác định 1 vết nứt lớn dọc mái taluy sạt lở đèo dốc (độ tin cậy ${(data.confidence * 100).toFixed(1)}%, chiếm ${(data.footprintPercent || 0).toFixed(1)}% diện tích ảnh). Đề nghị khẩn trương gia cố taluy chống sạt trượt đất đá xuống lòng đường.`
+                `Mép đường xuất hiện vết nứt kéo dài, có nguy cơ sạt lở khi mưa. Cần kiểm tra hiện trường và căng dây cảnh báo.`
               );
             } else if (isLongitudinal) {
-              setTitle(`Phát hiện vết nứt dọc tim đường tại ${loc}`);
+              setTitle(`Vết nứt dài dọc mặt đường tại ${loc}`);
               setDescription(
-                `Hệ thống AI xác định vết nứt xẻ dọc tim đường / rãnh phân làn (độ tin cậy ${(data.confidence * 100).toFixed(1)}%, chiếm ${(data.footprintPercent || 0).toFixed(1)}% diện tích ảnh). Cần xử lý trám bitum chống thấm nước ngấm làm mục nền đường.`
+                `Mặt đường xuất hiện vết nứt xẻ dài dọc theo làn xe chạy, khe nứt hở gây khó khăn cho xe máy. Cần sớm kiểm tra trám khe nứt.`
               );
             } else {
-              setTitle(`Phát hiện ${count} vết nứt rạn mặt đường tại ${loc}`);
+              setTitle(`Mặt đường bị nứt toác tại ${loc}`);
               setDescription(
-                `Hệ thống AI xác định ${count} vết nứt rạn lưới mai rùa mặt đường bê tông nhựa (độ tin cậy ${(data.confidence * 100).toFixed(1)}%, chiếm ${(data.footprintPercent || 0).toFixed(1)}% diện tích ảnh). Cần xử lý chống thấm sụt lún.`
+                `Mặt đường xuất hiện vết nứt kéo dài gây gập ghềnh cho xe cộ qua lại. Đề nghị đội duy tu sớm kiểm tra và trám khe nứt tránh lan rộng.`
               );
             }
           } else if (singleCat === 'ROAD_FLOODING') {
@@ -459,19 +330,19 @@ export const ReportIncidentPage: React.FC = () => {
             const isUnderpass = subDetail.toLowerCase().includes('hầm chui');
 
             if (isCauseway) {
-              setTitle(`Phát hiện ngập đập tràn / ngầm tràn nước chảy xiết tại ${loc}`);
+              setTitle(`Ngầm tràn ngập nước chảy xiết tại ${loc}`);
               setDescription(
-                `Hệ thống AI xác định 1 điểm ngập đập ngầm / ngầm tràn miền núi nước lũ cuồn cuộn chảy xiết qua mặt đường bê tông (độ tin cậy ${(data.confidence * 100).toFixed(1)}%, chiếm ${(data.footprintPercent || 0).toFixed(1)}% diện tích ảnh). Cần cắt cử chốt chặn cảnh báo cấm người và phương tiện cố vượt qua.`
+                `Nước lũ tràn qua mặt đường ngầm dâng cao và chảy xiết nguy hiểm. Cần lập tức bố trí rào chắn barie hai đầu và cấm các phương tiện cố vượt qua.`
               );
             } else if (isUnderpass) {
-              setTitle(`Phát hiện điểm ngập sâu tại hầm chui dân sinh tại ${loc}`);
+              setTitle(`Hầm chui bị ngập nước sâu tại ${loc}`);
               setDescription(
-                `Hệ thống AI xác định 1 điểm ngập sâu tại hầm chui dân sinh sau mưa (độ tin cậy ${(data.confidence * 100).toFixed(1)}%, chiếm ${(data.footprintPercent || 0).toFixed(1)}% diện tích ảnh). Cần vận hành máy bơm và cảnh báo các phương tiện không đi vào.`
+                `Hầm chui dân sinh bị ngập úng nước sâu sau mưa lớn, xe cộ không thể lưu thông qua được. Cần rào chắn hướng dẫn đi lối khác và bơm hút nước.`
               );
             } else {
-              setTitle(`Phát hiện ${count} điểm ngập úng mặt đường tại ${loc}`);
+              setTitle(`Điểm ngập úng nước đọng tại ${loc}`);
               setDescription(
-                `Hệ thống AI xác định ${count} điểm ứ đọng ngập nước trên mặt đường (độ tin cậy ${(data.confidence * 100).toFixed(1)}%, chiếm ${(data.footprintPercent || 0).toFixed(1)}% diện tích ảnh). Cần nạo vét khơi thông dòng chảy thoát nước.`
+                `Đoạn đường bị ngập úng nước đọng thành vũng lớn che khuất mặt đường, gây khó khăn cho phương tiện qua lại. Đề nghị kiểm tra khơi thông miệng cống rãnh thoát nước.`
               );
             }
           } else {
@@ -483,34 +354,34 @@ export const ReportIncidentPage: React.FC = () => {
             const isBarrier = specificObst.toLowerCase().includes('rào chắn') || specificObst.toLowerCase().includes('chóp nón');
 
             if (isRockfall) {
-              setTitle(`Phát hiện vật cản là đá tảng sạt lở đèo dốc tại ${loc}`);
+              setTitle(`Đá sạt lở rơi xuống lòng đường tại ${loc}`);
               setDescription(
-                `Hệ thống AI xác định 1 vật cản nguy hiểm là đá tảng sạt lở từ vách núi lăn xuống chắn ngang làn xe chạy (độ tin cậy ${(data.confidence * 100).toFixed(1)}%, chiếm ${(data.footprintPercent || 0).toFixed(1)}% diện tích ảnh). Cần huy động xe ủi và máy xúc giải tỏa chướng ngại vật ngay lập tức.`
+                `Đất đá từ vách núi/taluy rơi xuống nằm giữa làn đường xe chạy, gây nguy hiểm cho xe cộ lưu thông. Cần cử người hoặc máy xúc đến dọn dẹp sớm.`
               );
             } else if (isFallenTree) {
-              setTitle(`Phát hiện vật cản là cây đổ chắn ngang đường tại ${loc}`);
+              setTitle(`Cây xanh gãy đổ chắn ngang đường tại ${loc}`);
               setDescription(
-                `Hệ thống AI xác định 1 vật cản là cây xanh / cành cây gãy đổ chắn ngang lòng đường (độ tin cậy ${(data.confidence * 100).toFixed(1)}%, chiếm ${(data.footprintPercent || 0).toFixed(1)}% diện tích ảnh). Đề nghị cử đội cây xanh đô thị và cứu hộ môi trường khẩn trương cưa cắt, thu dọn giải tỏa hiện trường để thông tuyến giao thông.`
+                `Cây xanh bị gãy đổ ngả ra lòng đường, choán hết lối đi gây cản trở và ùn tắc giao thông. Đề nghị cử người đến cưa dọn giải tỏa hiện trường ngay.`
               );
             } else if (isTire) {
-              setTitle(`Phát hiện vật cản là vỏ lốp xe rơi vãi tại ${loc}`);
+              setTitle(`Vỏ lốp xe rơi vãi trên đường tại ${loc}`);
               setDescription(
-                `Hệ thống AI xác định 1 vật cản là xác vỏ lốp xe tải nổ / lốp xe cũ rơi vãi trên làn đường chạy (độ tin cậy ${(data.confidence * 100).toFixed(1)}%, chiếm ${(data.footprintPercent || 0).toFixed(1)}% diện tích ảnh). Cần thu dọn ngay tránh nguy cơ gây tai nạn cho xe cộ tốc độ cao.`
+                `Có vỏ lốp xe tải cũ rơi vãi nằm trên làn đường xe chạy. Cần thu dọn ngay vào lề tránh nguy cơ va quẹt tai nạn cho phương tiện qua lại.`
               );
             } else if (isFoamOrCrate) {
-              setTitle(`Phát hiện vật cản là thùng xốp / bàn ghế lấn chiếm tại ${loc}`);
+              setTitle(`Vật dụng chiếm dụng lòng đường tại ${loc}`);
               setDescription(
-                `Hệ thống AI xác định 1 vật cản là thùng xốp / bàn ghế buôn bán chiếm dụng lòng lề đường (độ tin cậy ${(data.confidence * 100).toFixed(1)}%, chiếm ${(data.footprintPercent || 0).toFixed(1)}% diện tích ảnh). Đề nghị trật tự đô thị nhắc nhở và giải tỏa hoàn trả hành lang an toàn giao thông.`
+                `Có thùng hộp, vật dụng chiếm dụng lòng lề đường cản trở các phương tiện lưu thông. Đề nghị kiểm tra thu dọn để thông thoáng đường xá.`
               );
             } else if (isBarrier) {
-              setTitle(`Phát hiện vật cản là ${specificObst.toLowerCase()} tại ${loc}`);
+              setTitle(`Rào chắn / cọc tiêu cản trở giao thông tại ${loc}`);
               setDescription(
-                `Hệ thống AI xác định 1 vật cản là ${specificObst.toLowerCase()} cản trở an toàn giao thông trên mặt đường (độ tin cậy ${(data.confidence * 100).toFixed(1)}%, chiếm ${(data.footprintPercent || 0).toFixed(1)}% diện tích ảnh). Đề nghị kiểm tra giấy phép thi công và thu dọn hiện trường gọn gàng.`
+                `Rào chắn/cọc tiêu đặt sai vị trí hoặc bị xô đổ gây cản trở dòng xe chạy. Đề nghị kiểm tra và sắp xếp lại gọn gàng đảm bảo an toàn.`
               );
             } else {
-              setTitle(`Phát hiện vật cản là ${specificObst.toLowerCase()} trên mặt đường tại ${loc}`);
+              setTitle(`Chướng ngại vật trên mặt đường tại ${loc}`);
               setDescription(
-                `Hệ thống AI xác định ${count} vật cản là ${specificObst.toLowerCase()} gây mất an toàn giao thông trên mặt đường (độ tin cậy ${(data.confidence * 100).toFixed(1)}%, chiếm ${(data.footprintPercent || 0).toFixed(1)}% diện tích ảnh). Đề nghị cử kỹ thuật viên xử lý và thu dọn hiện trường.`
+                `Xuất hiện ${count} vị trí chướng ngại vật (${specificObst.toLowerCase()}) trên lòng đường. Đề nghị tổ duy tu kiểm tra và thu dọn giải phóng hiện trường.`
               );
             }
           }
@@ -531,13 +402,13 @@ export const ReportIncidentPage: React.FC = () => {
         if (!description) {
           setDescription(`Mặt đường có dấu hiệu xuống cấp hoặc chướng ngại vật cần cơ quan chức năng kiểm tra.`);
         }
-        toast.info('AI quét hoàn tất: Chưa phát hiện hư hại rõ ràng ở ngưỡng này', 'Thị Giác YOLOv8');
+        toast.info('Nhận diện hoàn tất: Không phát hiện hư hại rõ ràng ở ngưỡng này', 'Kết quả phân tích');
       }
     } catch (err: any) {
       console.warn('Lỗi khi gọi API phân tích AI:', err);
-      const msg = err?.response?.data?.message || err?.message || 'Không thể kết nối máy chủ AI Vision';
-      setErrorMsg(`Lỗi phân tích AI: ${msg}`);
-      toast.error(msg, 'Lỗi Quét AI');
+      const msg = getApiErrorMessage(err, 'Không thể phân tích ảnh tự động');
+      setErrorMsg(`Chưa thể phân tích ảnh: ${msg}`);
+      toast.error(msg, 'Phân tích ảnh');
     } finally {
       setIsScanning(false);
     }
@@ -722,12 +593,12 @@ export const ReportIncidentPage: React.FC = () => {
 
     try {
       const res = await incidentApi.createIncident(formData);
-      toast.success('Báo cáo sự cố đã được gửi thành công!', 'Tiếp Nhận Thành Công');
+      toast.success('Báo cáo sự cố đã được gửi thành công!', 'Tiếp nhận thành công');
       navigate(`/incidents/${res.data.id}`);
     } catch (err: any) {
-      const msg = err.response?.data?.message || 'Không thể tạo phản ánh, vui lòng thử lại.';
+      const msg = getApiErrorMessage(err, 'Không thể gửi phản ánh lúc này, vui lòng thử lại sau.');
       setErrorMsg(msg);
-      toast.error(msg, 'Lỗi Tiếp Nhận');
+      toast.error(msg, 'Gửi phản ánh chưa thành công');
     } finally {
       setIsSubmitting(false);
     }
@@ -832,11 +703,6 @@ export const ReportIncidentPage: React.FC = () => {
                   >
                     Chọn ảnh khác
                   </button>
-                  {aiResult && (
-                    <span className="text-[11px] font-mono text-on-surface-variant">
-                      Thời gian suy luận: <strong className="text-primary">{aiResult.inferenceMs}ms</strong>
-                    </span>
-                  )}
                 </div>
               </div>
             ) : (
@@ -886,103 +752,7 @@ export const ReportIncidentPage: React.FC = () => {
               className="hidden"
             />
 
-            {/* BẢNG ĐIỀU KHIỂN & ĐO LƯỜNG NÂNG CAO */}
-            {previewUrl && (
-              <div className="flex flex-col rounded-lg border border-slate-200 bg-slate-50 overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => setShowAdvancedAi(!showAdvancedAi)}
-                  className="flex items-center justify-between px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 transition-colors w-full text-left"
-                >
-                  <span className="flex items-center gap-2">
-                    <Sliders className="w-3.5 h-3.5 text-slate-500" />
-                    <span>Tùy chỉnh phân tích hình ảnh nâng cao</span>
-                    <span className="text-[10px] font-mono font-medium text-blue-700 px-1.5 py-0.2 rounded bg-blue-50 border border-blue-200">
-                      {(confidenceThreshold * 100).toFixed(0)}%
-                    </span>
-                  </span>
-                  <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${showAdvancedAi ? 'rotate-180' : ''}`} />
-                </button>
 
-                {showAdvancedAi && (
-                  <div className="p-3.5 border-t border-slate-200 flex flex-col gap-3 bg-white">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-medium text-slate-700">Ngưỡng lọc tin cậy:</span>
-                      <span className="font-mono text-xs font-semibold text-blue-700 px-2 py-0.5 rounded bg-blue-50 border border-blue-200">
-                        {(confidenceThreshold * 100).toFixed(0)}%
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                      <span className="text-[10px] font-mono text-slate-400">5%</span>
-                      <input
-                        type="range"
-                        min="0.05"
-                        max="0.85"
-                        step="0.01"
-                        value={confidenceThreshold}
-                        onChange={(e) => handleThresholdChange(parseFloat(e.target.value))}
-                        className="w-full accent-blue-600 h-1.5 bg-slate-200 rounded cursor-pointer"
-                      />
-                      <span className="text-[10px] font-mono text-slate-400">85%</span>
-                    </div>
-
-                    {/* Tùy chọn Tăng cường tương phản */}
-                    <div className="flex flex-col gap-2 pt-2 border-t border-slate-100">
-                      <label className="flex items-center justify-between p-2 rounded-md bg-slate-50 border border-slate-200 cursor-pointer hover:bg-slate-100 transition-colors">
-                        <span className="text-xs font-medium text-slate-700">
-                          Tăng cường tương phản (Làm rõ vết nứt & ổ gà)
-                        </span>
-                        <input
-                          type="checkbox"
-                          checked={enableEnhance}
-                          onChange={(e) => handleToggleEnhance(e.target.checked)}
-                          className="w-4 h-4 accent-blue-600 rounded cursor-pointer"
-                        />
-                      </label>
-
-                      {optimizationStats && (
-                        <div className="flex items-center justify-between text-[11px] font-mono text-slate-500 px-1">
-                          <span>Đã tối ưu dung lượng: <strong className="text-slate-700">{optimizationStats.optKB} KB</strong></span>
-                          <span className="text-slate-400 line-through">Gốc: {optimizationStats.origKB} KB</span>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Telemetry HUD metrics */}
-                    {aiResult && (
-                      <div className="grid grid-cols-3 gap-2 pt-2 border-t border-outline-variant/30 text-center">
-                        <div className="p-1.5 rounded-lg bg-surface-container-lowest flex flex-col">
-                          <span className="text-[10px] text-on-surface-variant">Số lượng phát hiện</span>
-                          <span className="text-xs font-extrabold text-primary font-mono">
-                            {aiResult.count || 0} vị trí
-                          </span>
-                        </div>
-
-                        <div className="p-1.5 rounded-lg bg-surface-container-lowest flex flex-col">
-                          <span className="text-[10px] text-on-surface-variant">Chiếm mặt đường</span>
-                          <span className="text-xs font-extrabold text-on-surface font-mono">
-                            {aiResult.footprintPercent || 0}%
-                          </span>
-                        </div>
-
-                        <div className="p-1.5 rounded-lg bg-surface-container-lowest flex flex-col">
-                          <span className="text-[10px] text-on-surface-variant">Cấp độ đề xuất</span>
-                          <span className={`text-[11px] font-extrabold font-mono uppercase px-1 rounded ${
-                            aiResult.estimatedSeverity === 'CRITICAL' ? 'text-error bg-error/10' :
-                            aiResult.estimatedSeverity === 'HIGH' ? 'text-amber-600 bg-amber-500/10' :
-                            aiResult.estimatedSeverity === 'MEDIUM' ? 'text-primary bg-primary/10' :
-                            'text-secondary bg-secondary/10'
-                          }`}>
-                            {aiResult.estimatedSeverity || 'LOW'}
-                          </span>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
 
             {/* Thông báo kết quả nhận diện rõ ràng cho người dùng */}
             {aiResult && (
@@ -1151,7 +921,7 @@ export const ReportIncidentPage: React.FC = () => {
                   type="button"
                   onClick={() => {
                     navigator.clipboard.writeText(`${latitude.toFixed(6)}, ${longitude.toFixed(6)}`);
-                    toast.success(`Đã sao chép tọa độ: ${latitude.toFixed(6)}, ${longitude.toFixed(6)}`, 'GPS Clipboard');
+                    toast.success(`Đã sao chép tọa độ: ${latitude.toFixed(6)}, ${longitude.toFixed(6)}`);
                   }}
                   className="px-2 py-1 rounded bg-white hover:bg-blue-100 text-blue-700 text-[11px] font-medium border border-blue-200 flex items-center gap-1 transition-colors cursor-pointer shrink-0"
                   title="Sao chép cặp tọa độ Lat, Lng"
@@ -1207,7 +977,7 @@ export const ReportIncidentPage: React.FC = () => {
                           }
                           try {
                             await incidentApi.upvoteIncident(nearbyDuplicate.existingIncident!.id);
-                            toast.success('Đã gửi +1 Đồng tình thành công! Mức độ khẩn cấp của sự cố đã được tăng.', 'Cộng Đồng Đồng Tình');
+                            toast.success('Đã gửi ý kiến đồng tình thành công! Mức độ khẩn cấp của sự cố đã được cập nhật.');
                             navigate(`/incidents/${nearbyDuplicate.existingIncident!.id}`);
                           } catch (err: any) {
                             toast.info(err.response?.data?.message || 'Bạn đã đồng tình với phản ánh này trước đó rồi.');
@@ -1258,27 +1028,6 @@ export const ReportIncidentPage: React.FC = () => {
                 className="h-56 w-full rounded-md border border-slate-200 overflow-hidden"
               />
             </div>
-
-            {/* THÔNG TIN HẠT QUẢN LÝ ĐƯỜNG BỘ & ĐỘI DUY TU TIẾP NHẬN TRỰC TIẾP */}
-            {(() => {
-              const info = getCorridorInfo(latitude, longitude, address);
-              return (
-                <div className="p-3 rounded-lg border border-slate-200 bg-slate-50 flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between flex-wrap gap-2">
-                    <div className="flex items-center gap-2">
-                      <Truck className="w-4 h-4 text-slate-600 shrink-0" />
-                      <span className="text-xs font-semibold text-slate-800">Đơn vị quản lý tuyến phụ trách:</span>
-                    </div>
-                    <span className={`text-[11px] font-medium px-2 py-0.5 rounded border ${info.badgeColor} font-mono`}>
-                      {info.corridor} • {info.team}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-600 leading-relaxed">
-                    Khu vực: <strong>{info.zoneName}</strong> • Phân bổ tiếp nhận tự động theo Thông tư 37/2018/TT-BGTVT. SLA dự kiến tiếp cận: <strong>~{info.slaMinutes} phút</strong> ({info.contact}).
-                  </p>
-                </div>
-              );
-            })()}
 
             {/* Phân loại Sự cố (Hỗ trợ tích chọn đồng thời nhiều loại) */}
             <div>
@@ -1409,7 +1158,7 @@ export const ReportIncidentPage: React.FC = () => {
               {isSubmitting ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Đang ghi nhận vào cơ sở dữ liệu...</span>
+                  <span>Đang gửi phản ánh...</span>
                 </>
               ) : (
                 <>

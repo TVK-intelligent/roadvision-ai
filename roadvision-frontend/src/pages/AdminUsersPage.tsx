@@ -4,6 +4,7 @@ import { incidentApi } from '../services/incidentApi';
 import { AdminUser, UserStats, Role, Team, AdminCreateUserData } from '../types';
 import { useToast } from '../components/Toast';
 import { Pagination } from '../components/Pagination';
+import { SelectDropdown } from '../components/SelectDropdown';
 import {
   Users,
   Shield,
@@ -453,34 +454,40 @@ export const AdminUsersPage: React.FC = () => {
             )}
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-2.5 flex-wrap">
             <div className="flex items-center gap-1.5 text-xs text-slate-600">
               <Filter className="w-3.5 h-3.5 text-slate-400" />
               <span className="text-[11px] font-medium">Vai trò:</span>
             </div>
-            <select
-              value={roleFilter}
-              onChange={(e) => setRoleFilter(e.target.value)}
-              className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-700 cursor-pointer font-medium"
-            >
-              <option value="ALL">Tất cả vai trò</option>
-              <option value="ROLE_ADMIN">Quản trị viên (ROLE_ADMIN)</option>
-              <option value="ROLE_STAFF">Cán bộ Kỹ thuật (ROLE_STAFF)</option>
-              <option value="ROLE_CITIZEN">Công dân (ROLE_CITIZEN)</option>
-            </select>
+            <div className="w-48">
+              <SelectDropdown
+                value={roleFilter}
+                onChange={setRoleFilter}
+                options={[
+                  { value: 'ALL', label: 'Tất cả vai trò' },
+                  { value: 'ROLE_ADMIN', label: 'Quản trị viên' },
+                  { value: 'ROLE_STAFF', label: 'Cán bộ Kỹ thuật' },
+                  { value: 'ROLE_CITIZEN', label: 'Công dân' },
+                ]}
+                buttonClassName="py-1.5"
+              />
+            </div>
 
-            <div className="flex items-center gap-1.5 text-xs text-slate-600 ml-2">
+            <div className="flex items-center gap-1.5 text-xs text-slate-600 ml-1">
               <span className="text-[11px] font-medium">Trạng thái:</span>
             </div>
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-700 cursor-pointer font-medium"
-            >
-              <option value="ALL">Tất cả trạng thái</option>
-              <option value="ACTIVE">Đang hoạt động</option>
-              <option value="LOCKED">Bị tạm khóa</option>
-            </select>
+            <div className="w-44">
+              <SelectDropdown
+                value={statusFilter}
+                onChange={setStatusFilter}
+                options={[
+                  { value: 'ALL', label: 'Tất cả trạng thái' },
+                  { value: 'ACTIVE', label: 'Đang hoạt động' },
+                  { value: 'LOCKED', label: 'Bị tạm khóa' },
+                ]}
+                buttonClassName="py-1.5"
+              />
+            </div>
 
             <span className="text-xs text-slate-400 font-mono ml-auto md:ml-2">
               {filteredUsers.length} / {users.length} tài khoản
@@ -775,11 +782,11 @@ export const AdminUsersPage: React.FC = () => {
                 </div>
                 <div className="flex-1">
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-sm text-slate-900">Cán bộ Kỹ thuật / Tuần tra</span>
+                    <span className="font-bold text-sm text-slate-900">Cán bộ Kỹ thuật / Đội Bảo trì</span>
                     {newRole === 'ROLE_STAFF' && <Check className="w-4 h-4 text-sky-600" />}
                   </div>
                   <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                    Truy cập chế độ Tuần tra Video AI hành trình, đo đạc khảo sát thực địa hiện trường, tiếp nhận nhiệm vụ thi công và chụp ảnh nghiệm thu.
+                    Khảo sát đo đạc hiện trường, lập dự toán khối lượng vật tư, tiếp nhận nhiệm vụ thi công sửa chữa và chụp ảnh nghiệm thu công trình.
                   </p>
                 </div>
               </label>
@@ -920,9 +927,9 @@ export const AdminUsersPage: React.FC = () => {
                     onChange={(e) => setCreateFormData({ ...createFormData, role: e.target.value as Role })}
                     className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                   >
-                    <option value="ROLE_CITIZEN">Công dân (ROLE_CITIZEN)</option>
-                    <option value="ROLE_STAFF">Cán bộ Kỹ thuật (ROLE_STAFF)</option>
-                    <option value="ROLE_ADMIN">Quản trị viên (ROLE_ADMIN)</option>
+                    <option value="ROLE_CITIZEN">Công dân</option>
+                    <option value="ROLE_STAFF">Cán bộ Kỹ thuật</option>
+                    <option value="ROLE_ADMIN">Quản trị viên</option>
                   </select>
                 </div>
               </div>

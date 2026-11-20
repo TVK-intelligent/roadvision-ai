@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { incidentApi } from '../services/incidentApi';
+import { getApiErrorMessage } from '../services/axiosClient';
 import { Incident, IncidentStatus, Category, Team, Priority, Staff } from '../types';
 import { StatusBadge } from '../components/StatusBadge';
 import { Pagination } from '../components/Pagination';
@@ -72,6 +73,7 @@ export const DispatchQueuePage: React.FC = () => {
   const [workPlan, setWorkPlan] = useState<string>('Cào bóc 4cm, thảm BTN C12.5 đầm lèn đạt K98');
   const [plannedDeadline, setPlannedDeadline] = useState<string>('');
   const [safetyNotes, setSafetyNotes] = useState<string>('Bố trí rào chắn cọc tiêu và đèn cảnh báo ban đêm');
+  const [fastTrackReason, setFastTrackReason] = useState<string>('');
 
   // Modal Từ chối
   const [isRejectModalOpen, setIsRejectModalOpen] = useState<boolean>(false);
@@ -101,7 +103,9 @@ export const DispatchQueuePage: React.FC = () => {
         size: targetSize,
       })
       .then((res) => {
-        setIncidents(res.data?.content || []);
+        const rawList = res.data?.content || [];
+        const sortedList = [...rawList].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+        setIncidents(sortedList);
         setTotalPages(res.data?.totalPages || 0);
         setTotalElements(res.data?.totalElements || 0);
       })
@@ -199,7 +203,8 @@ export const DispatchQueuePage: React.FC = () => {
       'đà nẵng', 'hải châu', 'thanh khê', 'sơn trà', 'ngũ hành sơn', 'liên chiểu', 'cẩm lệ', 'hòa vang',
       'hà nội', 'cầu giấy', 'đống đa', 'thanh xuân', 'ba đình', 'hoàn kiếm', 'hai bà trưng', 'tây hồ', 'hà đông', 'nam từ liêm', 'bắc từ liêm', 'hoàng mai', 'long biên', 'hoài đức',
       'hồ chí minh', 'sài gòn', 'thủ đức', 'bình chánh', 'quận 1', 'quận 3', 'quận 7', 'bình thạnh', 'gò vấp', 'tân bình',
-      'hải phòng', 'nghệ an', 'vinh', 'thừa thiên huế', 'huế', 'đắk lắk', 'buôn ma thuột', 'cần thơ', 'đồng nai', 'biên hòa'
+      'hải phòng', 'nghệ an', 'vinh', 'thừa thiên huế', 'huế', 'đắk lắk', 'buôn ma thuột', 'cần thơ', 'đồng nai', 'biên hòa',
+      'hà nam', 'thanh liêm', 'phủ lý', 'ninh bình', 'nam định', 'quảng ninh', 'hạ long', 'thanh hóa', 'bắc ninh', 'thái nguyên', 'khánh hòa', 'nha trang'
     ];
 
     for (const loc of locations) {
@@ -222,7 +227,14 @@ export const DispatchQueuePage: React.FC = () => {
       return { isMatch: true, districtLabel: `Cùng phạm vi hoạt động (${distKm.toFixed(1)} km)` };
     }
 
-    return { isMatch: false, districtLabel: 'Địa bàn lân cận' };
+    if (distKm !== undefined) {
+      if (distKm <= 80.0) {
+        return { isMatch: false, districtLabel: `Địa bàn lân cận (${distKm.toFixed(0)} km)` };
+      }
+      return { isMatch: false, districtLabel: `Ngoại tỉnh (${distKm.toFixed(0)} km)` };
+    }
+
+    return { isMatch: false, districtLabel: 'Ngoại vùng' };
   };
 
   // Helper xác định tọa độ sự cố
@@ -290,31 +302,70 @@ export const DispatchQueuePage: React.FC = () => {
     const polyline = cachedRoute?.polylineCoordinates;
     const zoneResult = checkZoneMatch(incident?.address, team.zoneName, team.corridor, team.baseAddress, distKm);
 
-    // Thuật toán chấm điểm phù hợp chuẩn hóa (Thang 100 điểm, giới hạn nghiêm ngặt [10, 100]):
-    // - Điểm cơ sở: 80 điểm (bảo đảm điểm luôn dương và không bị vượt trần 100)
-    // - Cùng địa bàn phụ trách: +20 điểm (ưu tiên hành chính tương đương ~2.5 km cự ly)
-    // - Trạng thái rảnh việc (0 việc): +10 điểm (ưu tiên phân bổ đều việc)
-    // - Cự ly đường bộ OSRM: -8 điểm / km (yếu tố cơ động đô thị)
-    // - Số lượng việc dở dang: -10 điểm / việc
-    // - Phạt quá tải (>= 3 việc): -20 điểm
+    // Thuật toán chấm điểm phù hợp chuẩn hóa (Thang 100 điểm, bảo đảm phân hóa rõ rệt):
+    // - Điểm cơ sở: 70 điểm
+    // - Cùng địa bàn phụ trách: +15 điểm
+    // - Trạng thái rảnh việc (0 việc): +20 điểm (ưu tiên cao nhất để dàn đều tải lực lượng)
+    // - Đang có việc (1-2 việc): trừ 5 điểm / việc dở dang
+    // - Phạt quá tải (>= 3 việc): trừ 30 điểm cố định + 5 điểm cho mỗi việc dở dang
+    // - Cự ly di chuyển đường bộ (Hàm suy giảm mượt mà theo ngưỡng địa lý, tránh âm điểm đột ngột):
+    //   + dist <= 5km: 0 điểm phạt
+    //   + 5 < dist <= 25km: trừ 0.8 điểm / km (tối đa 16 điểm)
+    //   + 25 < dist <= 100km: 16 điểm + (dist - 25) * 0.3 điểm (tối đa 38.5 điểm)
+    //   + dist > 100km: 38.5 điểm + (dist - 100) * 0.04 điểm (tối đa 55 điểm phạt)
     const tasks = team.activeTaskCount || 0;
     const isMatch = zoneResult.isMatch ? 1 : 0;
     const isAvailable = tasks === 0 ? 1 : 0;
-    const overloadPenalty = tasks >= 3 ? 20 : 0;
+    const overloadPenalty = tasks >= 3 ? 30 : 0;
+    const taskPenalty = tasks * 5;
 
-    const baseScore = 80;
-    const rawScore = baseScore + (isMatch * 10) + (isAvailable * 10) - (distKm * 8) - (tasks * 10) - overloadPenalty;
+    let distancePenalty = 0;
+    if (distKm <= 5) {
+      distancePenalty = 0;
+    } else if (distKm <= 25) {
+      distancePenalty = (distKm - 5) * 0.8;
+    } else if (distKm <= 100) {
+      distancePenalty = 16 + (distKm - 25) * 0.3;
+    } else {
+      distancePenalty = Math.min(55, 38.5 + (distKm - 100) * 0.04);
+    }
+
+    const baseScore = 70;
+    const rawScore = baseScore + (isMatch * 15) + (isAvailable * 20) - distancePenalty - taskPenalty - overloadPenalty;
     const score = Math.min(100, Math.max(10, Math.round(rawScore)));
 
     return { distKm, etaMinutes, zoneResult, isDrivingRoute, polyline, teamPos, incPos, score };
   };
 
-  // Helper sắp xếp tổ đội thông minh theo điểm phù hợp (Từ cao xuống thấp)
+  // Helper sắp xếp tổ đội thông minh theo điểm phù hợp & Tie-breaking đa tầng
   const getSortedTeamsForSelection = (candidateTeams: Team[], incident: Incident | null) => {
     return [...candidateTeams].sort((a, b) => {
       const infoA = getTeamDistanceAndEta(a, incident);
       const infoB = getTeamDistanceAndEta(b, incident);
-      return infoB.score - infoA.score;
+
+      // 1. So khớp theo điểm phù hợp tổng hợp (Chênh lệch từ 2 điểm trở lên)
+      if (Math.abs(infoB.score - infoA.score) >= 2) {
+        return infoB.score - infoA.score;
+      }
+
+      // 2. Tie-breaker 1: Ưu tiên trạng thái rảnh việc (AVAILABLE > BUSY > OVERLOADED)
+      const tasksA = a.activeTaskCount || 0;
+      const tasksB = b.activeTaskCount || 0;
+      if (tasksA !== tasksB) {
+        return tasksA - tasksB;
+      }
+
+      // 3. Tie-breaker 2: Ưu tiên cự ly gần hơn
+      if (Math.abs(infoA.distKm - infoB.distKm) > 0.1) {
+        return infoA.distKm - infoB.distKm;
+      }
+
+      // 4. Tie-breaker 3: Ưu tiên cùng địa bàn phụ trách
+      if (infoA.zoneResult.isMatch !== infoB.zoneResult.isMatch) {
+        return infoB.zoneResult.isMatch ? 1 : -1;
+      }
+
+      return a.name.localeCompare(b.name);
     });
   };
 
@@ -344,7 +395,7 @@ export const DispatchQueuePage: React.FC = () => {
       fetchIncidents(page, pageSize);
       setIsAssignInspectionModalOpen(false);
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Không thể giao khảo sát', 'Lỗi điều phối');
+      toast.error(getApiErrorMessage(err, 'Không thể giao khảo sát'), 'Lỗi điều phối');
     }
   };
 
@@ -357,6 +408,15 @@ export const DispatchQueuePage: React.FC = () => {
       ? new Date(incident.plannedDeadline)
       : new Date(Date.now() + slaHours * 3600 * 1000);
     setPlannedDeadline(date.toISOString().slice(0, 16));
+
+    // Nếu chưa có biên bản khảo sát hiện trường -> kích hoạt quy trình Fast-Track khẩn cấp
+    const isFastTrack = !incident.inspection;
+    setFastTrackReason(
+      isFastTrack
+        ? 'Sự cố khẩn cấp trên tuyến giao thông trọng điểm, cần can thiệp xử lý ngay để bảo đảm an toàn'
+        : ''
+    );
+
     const candidateTeams = teams.filter((t) => t.teamType === 'CONSTRUCTION' || t.teamType === 'EMERGENCY');
     const sorted = getSortedTeamsForSelection(candidateTeams.length > 0 ? candidateTeams : teams, incident);
     if (sorted.length > 0) {
@@ -378,6 +438,18 @@ export const DispatchQueuePage: React.FC = () => {
       toast.warning('Phương án thi công phải chi tiết tối thiểu 10 ký tự!', 'Phương án chưa đủ chi tiết');
       return;
     }
+
+    const isFastTrack = !selectedIncident.inspection;
+    if (isFastTrack) {
+      if (!fastTrackReason || fastTrackReason.trim().length < 10) {
+        toast.warning(
+          'Bỏ qua khảo sát hiện trường (Fast-Track) bắt buộc phải có giải trình lý do khẩn cấp tối thiểu 10 ký tự!',
+          'Thiếu giải trình Fast-Track'
+        );
+        return;
+      }
+    }
+
     if (plannedDeadline) {
       const deadlineDate = new Date(plannedDeadline);
       if (deadlineDate <= new Date()) {
@@ -393,12 +465,19 @@ export const DispatchQueuePage: React.FC = () => {
         workPlan: workPlan.trim(),
         plannedDeadline: plannedDeadline ? new Date(plannedDeadline).toISOString() : undefined,
         safetyNotes: safetyNotes ? safetyNotes.trim() : undefined,
+        isFastTrack: isFastTrack ? true : undefined,
+        fastTrackReason: isFastTrack ? fastTrackReason.trim() : undefined,
       });
-      toast.success(`Đã giao thi công ${selectedIncident.ticketCode} cho Tổ Thi công!`, 'Giao việc thành công');
+      toast.success(
+        isFastTrack
+          ? `Đã kích hoạt Fast-Track và giao thi công ${selectedIncident.ticketCode}!`
+          : `Đã giao thi công ${selectedIncident.ticketCode} cho Tổ Thi công!`,
+        'Giao việc thành công'
+      );
       fetchIncidents(page, pageSize);
       setIsAssignConstructionModalOpen(false);
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Không thể giao thi công', 'Lỗi điều phối');
+      toast.error(getApiErrorMessage(err, 'Không thể giao thi công'), 'Lỗi điều phối');
     }
   };
 
@@ -408,7 +487,7 @@ export const DispatchQueuePage: React.FC = () => {
       toast.success('Đã thẩm định và xác nhận sự cố hợp lệ!', 'Xác nhận hồ sơ');
       fetchIncidents(page, pageSize);
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Không thể xác nhận sự cố', 'Lỗi');
+      toast.error(getApiErrorMessage(err, 'Không thể xác nhận sự cố'), 'Thông báo');
     }
   };
 
@@ -426,7 +505,7 @@ export const DispatchQueuePage: React.FC = () => {
       toast.warning(`Đã từ chối xử lý sự cố ${selectedIncident.ticketCode}`, 'Từ chối tiếp nhận');
       fetchIncidents(page, pageSize);
     } catch (err: any) {
-      toast.error(err.response?.data?.message || err.message || 'Không thể từ chối sự cố', 'Lỗi');
+      toast.error(getApiErrorMessage(err, 'Không thể từ chối sự cố'), 'Thông báo');
     }
 
     setIncidents((prev) =>
@@ -452,7 +531,7 @@ export const DispatchQueuePage: React.FC = () => {
       setInspectionRevisionReason('');
       fetchIncidents(page, pageSize);
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Không thể gửi yêu cầu khảo sát lại', 'Lỗi');
+      toast.error(getApiErrorMessage(err, 'Không thể gửi yêu cầu khảo sát lại'), 'Thông báo');
     } finally {
       setIsSubmittingInspectionRevision(false);
     }
@@ -477,7 +556,7 @@ export const DispatchQueuePage: React.FC = () => {
       setReworkInstructions('');
       fetchIncidents(page, pageSize);
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Không thể gửi lệnh thi công lại', 'Lỗi');
+      toast.error(getApiErrorMessage(err, 'Không thể gửi lệnh thi công lại'), 'Thông báo');
     } finally {
       setIsSubmittingRework(false);
     }
@@ -489,10 +568,10 @@ export const DispatchQueuePage: React.FC = () => {
         approved: true,
         notes: 'Phê duyệt nghiệm thu đạt chuẩn từ Bàn cờ Điều phối',
       });
-      toast.success('Đã phê duyệt nghiệm thu công trình đạt chuẩn (RESOLVED)!', 'Nghiệm thu thành công');
+      toast.success('Đã phê duyệt nghiệm thu công trình đạt chuẩn kỹ thuật!', 'Nghiệm thu thành công');
       fetchIncidents(page, pageSize);
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Không thể phê duyệt nghiệm thu', 'Lỗi');
+      toast.error(getApiErrorMessage(err, 'Không thể phê duyệt nghiệm thu'), 'Thông báo');
     }
   };
 
@@ -691,19 +770,19 @@ export const DispatchQueuePage: React.FC = () => {
               searchPlaceholder="Tìm trạng thái..."
               options={[
                 { value: 'ALL', label: 'Tất cả trạng thái xử lý' },
-                { value: 'SUBMITTED', label: '1. Mới tiếp nhận (SUBMITTED)' },
-                { value: 'AI_ANALYZED', label: '2. Đã phân tích AI (AI_ANALYZED)' },
-                { value: 'VERIFIED', label: '2. Đã xác nhận hợp lệ (VERIFIED)' },
-                { value: 'INSPECTION_ASSIGNED', label: '3. Đã giao khảo sát (INSPECTION_ASSIGNED)' },
-                { value: 'INSPECTING', label: '4. Đang khảo sát (INSPECTING)' },
-                { value: 'INSPECTED', label: '4. Đã khảo sát xong (INSPECTED)' },
-                { value: 'ASSIGNED', label: '5. Đã giao thi công (ASSIGNED)' },
-                { value: 'IN_PROGRESS', label: '6. Đang thi công (IN_PROGRESS)' },
-                { value: 'PENDING_ACCEPTANCE', label: '6. Chờ nghiệm thu (PENDING_ACCEPTANCE)' },
-                { value: 'RESOLVED', label: '7. Đã nghiệm thu (RESOLVED)' },
-                { value: 'REWORK_REQUIRED', label: 'Yêu cầu sửa lại (REWORK_REQUIRED)' },
-                { value: 'CLOSED', label: 'Đã hoàn tất & Đóng (CLOSED)' },
-                { value: 'REJECTED', label: 'Đã từ chối (REJECTED)' },
+                { value: 'SUBMITTED', label: '1. Mới tiếp nhận' },
+                { value: 'AI_ANALYZED', label: '2. Đã phân tích nhận diện' },
+                { value: 'VERIFIED', label: '2. Đã xác nhận hợp lệ' },
+                { value: 'INSPECTION_ASSIGNED', label: '3. Đã giao khảo sát' },
+                { value: 'INSPECTING', label: '4. Đang khảo sát hiện trường' },
+                { value: 'INSPECTED', label: '4. Đã lập phương án khảo sát' },
+                { value: 'ASSIGNED', label: '5. Đã giao thi công' },
+                { value: 'IN_PROGRESS', label: '6. Đang thi công sửa chữa' },
+                { value: 'PENDING_ACCEPTANCE', label: '6. Chờ thẩm định nghiệm thu' },
+                { value: 'RESOLVED', label: '7. Đã nghiệm thu đạt chuẩn' },
+                { value: 'REWORK_REQUIRED', label: 'Yêu cầu thi công lại' },
+                { value: 'CLOSED', label: 'Đã hoàn tất & Lưu trữ' },
+                { value: 'REJECTED', label: 'Đã từ chối tiếp nhận' },
               ]}
               buttonClassName="py-2"
             />
@@ -1012,7 +1091,7 @@ export const DispatchQueuePage: React.FC = () => {
                                 <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
                                   <button
                                     onClick={() => handleQuickApproveAcceptance(incident.id)}
-                                    title="Phê duyệt nghiệm thu đạt chuẩn kỹ thuật (RESOLVED)"
+                                    title="Phê duyệt nghiệm thu đạt chuẩn kỹ thuật"
                                     className="h-7.5 px-3 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-medium text-xs inline-flex items-center gap-1.5 transition-colors shadow-2xs cursor-pointer whitespace-nowrap"
                                   >
                                     <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
@@ -1158,7 +1237,7 @@ export const DispatchQueuePage: React.FC = () => {
                                 ) : (
                                   <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 bg-slate-100 border border-slate-200 px-2.5 py-0.5 rounded-full">
                                     <Globe className="w-3 h-3 text-slate-500" />
-                                    Lân cận ({zoneResult.districtLabel} - Điều động chéo)
+                                    {zoneResult.districtLabel}
                                   </span>
                                 )}
                                 <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 px-2.5 py-0.5 rounded-full">
@@ -1389,7 +1468,7 @@ export const DispatchQueuePage: React.FC = () => {
                                 ) : (
                                   <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 bg-slate-100 border border-slate-200 px-2.5 py-0.5 rounded-full">
                                     <Globe className="w-3 h-3 text-slate-500" />
-                                    Lân cận ({zoneResult.districtLabel} - Điều động chéo)
+                                    {zoneResult.districtLabel}
                                   </span>
                                 )}
                                 <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
@@ -1476,8 +1555,46 @@ export const DispatchQueuePage: React.FC = () => {
                       <div>
                         <div className="font-semibold">Điều động chi viện ngoại vùng</div>
                         <div className="text-emerald-800 mt-0.5">
-                          Tổ đội phụ trách <strong>{currentTeam.zoneName || 'Khu vực khác'}</strong>, sự cố tại <strong>{selectedIncident.address}</strong>. Bạn đang điều động chéo địa bàn.
+                          Tổ đội <strong>{currentTeam.name}</strong> phụ trách <strong>{currentTeam.zoneName || currentTeam.corridor || 'Địa bàn khác'}</strong>, sự cố tại <strong>{selectedIncident.address}</strong>. Bạn đang điều động chéo địa bàn.
                         </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Khối giải trình Fast-Track nếu bỏ qua khảo sát hiện trường */}
+                  {!selectedIncident?.inspection && (
+                    <div className="p-3.5 rounded-xl bg-amber-50/90 border border-amber-300 text-xs flex flex-col gap-2 shadow-2xs">
+                      <div className="flex items-center gap-2 text-amber-900 font-bold">
+                        <Zap className="w-4 h-4 text-amber-600 fill-amber-500 shrink-0" />
+                        <span>Điều phối nhanh Fast-Track (Bỏ qua khảo sát hiện trường)</span>
+                        <span className="ml-auto text-[10px] font-semibold bg-amber-200 text-amber-950 px-2 py-0.5 rounded-full border border-amber-300">
+                          Bắt buộc giải trình
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-amber-800 leading-relaxed">
+                        Sự cố chưa có biên bản khảo sát hiện trường. Để đảm bảo tính minh bạch và tuân thủ quy trình kiểm toán, vui lòng nêu rõ lý do khẩn cấp cần đưa tổ thi công xử lý ngay (tối thiểu 10 ký tự).
+                      </p>
+                      <div>
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="font-semibold text-slate-800">
+                            Giải trình lý do khẩn cấp (Fast-Track) <span className="text-rose-600">*</span>
+                          </label>
+                          <span
+                            className={`text-[11px] font-mono font-medium ${
+                              fastTrackReason.trim().length >= 10 ? 'text-emerald-700 font-bold' : 'text-rose-600'
+                            }`}
+                          >
+                            {fastTrackReason.trim().length} / 10 ký tự tối thiểu
+                          </span>
+                        </div>
+                        <textarea
+                          rows={2}
+                          required
+                          value={fastTrackReason}
+                          onChange={(e) => setFastTrackReason(e.target.value)}
+                          placeholder="Ví dụ: Sự cố khẩn cấp trên tuyến huyết mạch tốc độ cao, có nguy cơ xảy ra tai nạn nghiêm trọng cần điều động thi công khắc phục ngay..."
+                          className="w-full px-3 py-2 rounded-lg bg-white border border-amber-300 font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-transparent text-xs"
+                        />
                       </div>
                     </div>
                   )}

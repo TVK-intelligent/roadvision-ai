@@ -289,6 +289,18 @@ export const incidentApi = {
         address: string;
         category: string;
       }>;
+      widget?: {
+        type: string;
+        title: string;
+        actionUrl?: string;
+        actionLabel?: string;
+        stats?: Array<{
+          label: string;
+          value: string;
+          color?: string;
+          subtext?: string;
+        }>;
+      };
     }>('/ai/chat', data);
   },
 

@@ -47,21 +47,54 @@ public class AiInferenceService {
     @Value("${roadvision.ai.thresholds.obstacle:0.32}")
     private float obstacleThreshold;
 
+    public record CachedInference(
+            List<ImageTensorUtil.BoundingBox> boxes,
+            int imgW,
+            int imgH,
+            String severity,
+            long timestamp) {}
+
+    private final java.util.Map<String, CachedInference> inferenceCache =
+            Collections.synchronizedMap(new java.util.LinkedHashMap<String, CachedInference>(64, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(java.util.Map.Entry<String, CachedInference> eldest) {
+                    return size() > 50;
+                }
+            });
+
+    public void cacheInference(String imageSha256, List<ImageTensorUtil.BoundingBox> boxes, int imgW, int imgH, String severity) {
+        if (imageSha256 != null && !imageSha256.isBlank()) {
+            inferenceCache.put(imageSha256, new CachedInference(boxes, imgW, imgH, severity, System.currentTimeMillis()));
+        }
+    }
+
+    public CachedInference getCachedInference(String imageSha256) {
+        if (imageSha256 == null) return null;
+        CachedInference cached = inferenceCache.get(imageSha256);
+        if (cached != null) {
+            if (System.currentTimeMillis() - cached.timestamp() < 15 * 60 * 1000) {
+                return cached;
+            } else {
+                inferenceCache.remove(imageSha256);
+            }
+        }
+        return null;
+    }
+
     public float getClassConfidenceThreshold(String className, float baseThreshold) {
-        float factor = (this.confidenceThreshold > 0) ? (baseThreshold / this.confidenceThreshold) : 1.0f;
         float baseClassThresh;
         if ("POTHOLE".equals(className)) {
-            baseClassThresh = potholeThreshold;
+            baseClassThresh = Math.min(baseThreshold, potholeThreshold);
         } else if ("ROAD_CRACK".equals(className)) {
-            baseClassThresh = crackThreshold;
+            baseClassThresh = Math.min(baseThreshold, crackThreshold);
         } else if ("ROAD_FLOODING".equals(className)) {
-            baseClassThresh = floodingThreshold;
+            baseClassThresh = Math.min(baseThreshold, floodingThreshold);
         } else if ("ROAD_OBSTACLE".equals(className)) {
-            baseClassThresh = obstacleThreshold;
+            baseClassThresh = Math.min(baseThreshold, obstacleThreshold);
         } else {
             baseClassThresh = baseThreshold;
         }
-        return Math.min(0.95f, Math.max(0.15f, baseClassThresh * factor));
+        return Math.min(baseThreshold, Math.max(0.15f, baseClassThresh));
     }
 
     public static final String[] CLASS_NAMES = {
@@ -115,6 +148,19 @@ public class AiInferenceService {
                     log.info("Mô hình YOLOv8 đã nạp thành công từ: {}. InputSize: {}x{}, Inputs: {}, Outputs: {}",
                             modelResource.getFilename(), cachedModelInputSize, cachedModelInputSize,
                             session.getInputNames(), session.getOutputNames());
+
+                    // Khởi động làm ấm (Warmup) mô hình để JIT compile và cấp phát trước bộ nhớ ONNX Runtime
+                    try {
+                        long wStart = System.currentTimeMillis();
+                        int wSize = cachedModelInputSize > 0 ? cachedModelInputSize : 640;
+                        FloatBuffer dummyBuffer = FloatBuffer.allocate(1 * 3 * wSize * wSize);
+                        try (OnnxTensor dummyTensor = OnnxTensor.createTensor(env, dummyBuffer, new long[]{1, 3, wSize, wSize});
+                             OrtSession.Result ignored = session.run(Collections.singletonMap("images", dummyTensor))) {
+                            log.info("Làm ấm (Warmup) mô hình YOLOv8 hoàn tất trong {}ms", System.currentTimeMillis() - wStart);
+                        }
+                    } catch (Exception we) {
+                        log.debug("Warmup mô hình bỏ qua: {}", we.getMessage());
+                    }
                 }
             } else {
                 log.warn("Chưa tìm thấy tệp mô hình ONNX tại {}.", modelPath);
@@ -252,9 +298,11 @@ public class AiInferenceService {
                     // BƯỚC 3.3: CHUẨN HÓA VẬT THỂ THEO BỐI CẢNH
                     List<ImageTensorUtil.BoundingBox> calibratedBoxes = calibratePlanAObjects(conflictResolvedBoxes, origWidth, origHeight);
 
-                    // BƯỚC 3.4: HỢP NHẤT DẢI NỨT CÙNG PHƯƠNG, Ổ GÀ & VẬT CẢN TRÙNG LẶP
-                    List<ImageTensorUtil.BoundingBox> mergedBoxes = mergeOverlappingObstacles(
-                            mergeOverlappingPotholes(mergeCollinearCracks(calibratedBoxes, origWidth, origHeight)));
+                    // BƯỚC 3.4: HỢP NHẤT DẢI NỨT CÙNG PHƯƠNG, Ổ GÀ, VẬT CẢN & VÙNG NGẬP TRÙNG LẶP
+                    List<ImageTensorUtil.BoundingBox> mergedBoxes = mergeFloodingBoxes(
+                            mergeOverlappingObstacles(
+                                    mergeOverlappingPotholes(mergeCollinearCracks(calibratedBoxes, origWidth, origHeight))),
+                            origWidth, origHeight);
 
                     // BƯỚC 3.5: THU GỌN KHUNG + LOẠI BOX RÁC
                     List<ImageTensorUtil.BoundingBox> tightenedBoxes = tightenAndFilterBoundingBoxes(image, mergedBoxes);
@@ -355,7 +403,7 @@ public class AiInferenceService {
                     } else if ("POTHOLE".equals(className)) {
                         candidateCollectThresh = Math.max(0.32f, effectiveThreshold * 0.95f);
                     } else if ("ROAD_FLOODING".equals(className)) {
-                        candidateCollectThresh = Math.max(0.16f, effectiveThreshold * 0.85f);
+                        candidateCollectThresh = Math.max(0.15f, effectiveThreshold * 0.75f);
                     } else if ("ROAD_OBSTACLE".equals(className)) {
                         candidateCollectThresh = Math.max(0.22f, effectiveThreshold * 0.80f);
                     } else {
@@ -414,13 +462,11 @@ public class AiInferenceService {
                                 continue;
                             }
                             float crackAspect = (float) lw / lh;
-                            if (isTruePotholeCavity(subImg, lx, ly, lw, lh)) {
-                                className = "POTHOLE";
-                            } else if ("ROAD_CRACK".equals(className)
-                                    && crackAspect >= 0.5f && crackAspect <= 3.5f
-                                    && isWaterCavity(subImg, lx, ly, lw, lh)
+                            if ("ROAD_CRACK".equals(className)
+                                    && crackAspect >= 0.65f && crackAspect <= 1.85f
+                                    && (isWaterCavity(subImg, lx, ly, lw, lh) || (isTruePotholeCavity(subImg, lx, ly, lw, lh) && !isLaneMarkingOrPaint(subImg, lx, ly, lw, lh)))
                                     && !isThinCrackPattern(subImg, lx, ly, lw, lh)) {
-                                // Hố chứa nước (lòng sáng / đục) bị model gán nhầm là nứt -> trả về POTHOLE
+                                // Hố chứa nước / lòng trũng dạng bát bị model gán nhầm là nứt -> trả về POTHOLE
                                 className = "POTHOLE";
                             }
                         } else if ("ROAD_OBSTACLE".equals(className)) {
@@ -508,21 +554,21 @@ public class AiInferenceService {
         int roadY0 = (int) (origH * 0.15);
         int roadH = origH - roadY0;
 
+        // Tile 1: Nửa trên cung đường xa
         int farH = (int) (roadH * 0.68);
         tiles.add(new Rectangle(0, roadY0, origW, farH));
 
+        // Tile 2: Nửa dưới cung đường gần
         int nearY = roadY0 + (int) (roadH * 0.25);
         int nearH = origH - nearY;
         tiles.add(new Rectangle(0, nearY, origW, nearH));
 
-        if (origW >= 950) {
-            // Khi ảnh có độ phân giải lớn (Full HD, 2K, 4K), bổ sung 3 tile lát ngang mặt đường
-            // để phát hiện các vật cản nhỏ / cọc tiêu / ổ gà ở xa ở độ phân giải gốc
-            int roadMidY = (int) (origH * 0.25);
-            int roadMidH = (int) (origH * 0.58);
-            int sliceW = (int) (origW * 0.46);
+        if (origW >= 1200) {
+            // Khi ảnh có độ phân giải lớn, bổ sung 2 lát ngang gối đầu nhau để bắt chi tiết nhỏ mà không lãng phí tài nguyên
+            int roadMidY = (int) (origH * 0.22);
+            int roadMidH = (int) (origH * 0.62);
+            int sliceW = (int) (origW * 0.58);
             tiles.add(new Rectangle(0, roadMidY, sliceW, roadMidH)); // Lát trái
-            tiles.add(new Rectangle((int) (origW * 0.27), roadMidY, sliceW, roadMidH)); // Lát giữa
             tiles.add(new Rectangle(origW - sliceW, roadMidY, sliceW, roadMidH)); // Lát phải
         }
 
@@ -673,7 +719,7 @@ public class AiInferenceService {
                     darkFissurePixels++;
                 }
 
-                if (luma < 65) {
+                if (luma < 50 && luma <= meanLuma - 28) {
                     deepBlackCrackCorePixels++;
                 }
             }
@@ -710,7 +756,7 @@ public class AiInferenceService {
         int step = Math.max(1, Math.min(rw, rh) / 25);
         int total = 0;
         int brightPaintCount = 0;
-        int deepDarkCavityCount = 0;
+        long totalLuma = 0;
 
         for (int py = ry; py < ry + rh; py += step) {
             for (int px = rx; px < rx + rw; px += step) {
@@ -719,25 +765,47 @@ public class AiInferenceService {
                 int g = (rgb >> 8) & 0xFF;
                 int b = rgb & 0xFF;
                 int luma = (int) (0.299 * r + 0.587 * g + 0.114 * b);
+                totalLuma += luma;
                 total++;
 
-                boolean isWhiteStripe = (luma >= 170 && Math.abs(r - g) <= 25 && Math.abs(g - b) <= 25 && Math.abs(r - b) <= 25);
+                boolean isWhiteStripe = (luma >= 150 && Math.abs(r - g) <= 25 && Math.abs(g - b) <= 25 && Math.abs(r - b) <= 25)
+                        || (luma >= 120 && Math.abs(r - g) <= 15 && Math.abs(g - b) <= 15);
                 boolean isYellowStripe = (r > 160 && g > 125 && (r - b) >= 30);
                 if (isWhiteStripe || isYellowStripe) {
                     brightPaintCount++;
-                }
-                if (luma < 60) {
-                    deepDarkCavityCount++;
                 }
             }
         }
 
         if (total == 0) return false;
         float paintRatio = (float) brightPaintCount / total;
-        float darkRatio = (float) deepDarkCavityCount / total;
 
-        // Nếu hộp chứa vạch sơn rõ ràng (sơn chiếm >= 14%) và không hề có hốc sâu tối màu (dark < 2%)
-        return (paintRatio >= 0.14f && darkRatio < 0.02f);
+        // Nếu hộp chứa vạch sơn rõ ràng (chiếm từ 8% đến 55% diện tích hộp)
+        if (paintRatio >= 0.08f && paintRatio <= 0.55f) {
+            int meanLuma = (int) (totalLuma / total);
+            int d = Math.max(2, Math.min(rw, rh) / 20);
+            int fissureValleys = 0;
+            for (int py = ry + d; py < ry + rh - d; py += step * 2) {
+                for (int px = rx + d; px < rx + rw - d; px += step * 2) {
+                    int c = (int) (0.299 * ((img.getRGB(px, py) >> 16) & 0xFF) + 0.587 * ((img.getRGB(px, py) >> 8) & 0xFF) + 0.114 * (img.getRGB(px, py) & 0xFF));
+                    int l = (int) (0.299 * ((img.getRGB(px - d, py) >> 16) & 0xFF) + 0.587 * ((img.getRGB(px - d, py) >> 8) & 0xFF) + 0.114 * (img.getRGB(px - d, py) & 0xFF));
+                    int r = (int) (0.299 * ((img.getRGB(px + d, py) >> 16) & 0xFF) + 0.587 * ((img.getRGB(px + d, py) >> 8) & 0xFF) + 0.114 * (img.getRGB(px + d, py) & 0xFF));
+                    int u = (int) (0.299 * ((img.getRGB(px, py - d) >> 16) & 0xFF) + 0.587 * ((img.getRGB(px, py - d) >> 8) & 0xFF) + 0.114 * (img.getRGB(px, py - d) & 0xFF));
+                    int dn = (int) (0.299 * ((img.getRGB(px, py + d) >> 16) & 0xFF) + 0.587 * ((img.getRGB(px, py + d) >> 8) & 0xFF) + 0.114 * (img.getRGB(px, py + d) & 0xFF));
+
+                    boolean isValleyH = (l - c >= 16 && r - c >= 16 && Math.abs(l - r) <= 25);
+                    boolean isValleyV = (u - c >= 16 && dn - c >= 16 && Math.abs(u - dn) <= 25);
+                    if ((isValleyH || isValleyV) && c < meanLuma - 25) {
+                        fissureValleys++;
+                    }
+                }
+            }
+            if (fissureValleys < 10) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private boolean isShadowArtifact(BufferedImage img, int x, int y, int w, int h) {
@@ -840,7 +908,7 @@ public class AiInferenceService {
         if (img == null || w <= 0 || h <= 0) return false;
 
         float aspect = (float) w / h;
-        if (aspect < 0.50f || aspect > 2.20f) {
+        if (aspect < 0.50f || aspect > 2.50f) {
             return false;
         }
 
@@ -852,26 +920,55 @@ public class AiInferenceService {
         int rh = Math.min(h, imgH - ry);
         if (rw <= 6 || rh <= 6) return false;
 
-        int step = Math.max(1, Math.min(rw, rh) / 30);
-        int totalSampled = 0;
-        long totalLuma = 0;
+        // Vạch kẻ đường / sơn giao thông phản quang không bao giờ là ổ gà
+        if (isLaneMarkingOrPaint(img, rx, ry, rw, rh) || isBrightRoadMarking(img, rx, ry, rw, rh)) {
+            return false;
+        }
 
-        for (int py = ry; py < ry + rh; py += step) {
-            for (int px = rx; px < rx + rw; px += step) {
+        // Lấy mẫu độ sáng viền mặt đường xung quanh bounding box
+        int rimPad = Math.max(4, Math.min(rw, rh) / 6);
+        int rimX1 = Math.max(0, rx - rimPad);
+        int rimY1 = Math.max(0, ry - rimPad);
+        int rimX2 = Math.min(imgW, rx + rw + rimPad);
+        int rimY2 = Math.min(imgH, ry + rh + rimPad);
+
+        long rimLumaTotal = 0;
+        int rimSampled = 0;
+        int rimStep = Math.max(1, rimPad / 2);
+
+        for (int px = rimX1; px < rimX2; px += rimStep) {
+            for (int py = rimY1; py < ry; py += rimStep) {
                 int rgb = img.getRGB(px, py);
-                int r = (rgb >> 16) & 0xFF;
-                int g = (rgb >> 8) & 0xFF;
-                int b = rgb & 0xFF;
-                totalLuma += (int) (0.299 * r + 0.587 * g + 0.114 * b);
-                totalSampled++;
+                rimLumaTotal += (int) (0.299 * ((rgb >> 16) & 0xFF) + 0.587 * ((rgb >> 8) & 0xFF) + 0.114 * (rgb & 0xFF));
+                rimSampled++;
+            }
+            for (int py = ry + rh; py < rimY2; py += rimStep) {
+                int rgb = img.getRGB(px, py);
+                rimLumaTotal += (int) (0.299 * ((rgb >> 16) & 0xFF) + 0.587 * ((rgb >> 8) & 0xFF) + 0.114 * (rgb & 0xFF));
+                rimSampled++;
+            }
+        }
+        for (int py = ry; py < ry + rh; py += rimStep) {
+            for (int px = rimX1; px < rx; px += rimStep) {
+                int rgb = img.getRGB(px, py);
+                rimLumaTotal += (int) (0.299 * ((rgb >> 16) & 0xFF) + 0.587 * ((rgb >> 8) & 0xFF) + 0.114 * (rgb & 0xFF));
+                rimSampled++;
+            }
+            for (int px = rx + rw; px < rimX2; px += rimStep) {
+                int rgb = img.getRGB(px, py);
+                rimLumaTotal += (int) (0.299 * ((rgb >> 16) & 0xFF) + 0.587 * ((rgb >> 8) & 0xFF) + 0.114 * (rgb & 0xFF));
+                rimSampled++;
             }
         }
 
-        if (totalSampled == 0) return false;
-        int meanLuma = (int) (totalLuma / totalSampled);
+        int rimMeanLuma = rimSampled > 0 ? (int) (rimLumaTotal / rimSampled) : 128;
 
-        int deepBowlThreshold = Math.max(60, Math.min(110, meanLuma - 26));
+        int step = Math.max(1, Math.min(rw, rh) / 25);
+        int totalSampled = 0;
         int deepCavityPixels = 0;
+        int waterInCavity = 0;
+
+        int deepBowlThreshold = Math.max(45, rimMeanLuma - 20);
 
         for (int py = ry; py < ry + rh; py += step) {
             for (int px = rx; px < rx + rw; px += step) {
@@ -880,15 +977,33 @@ public class AiInferenceService {
                 int g = (rgb >> 8) & 0xFF;
                 int b = rgb & 0xFF;
                 int luma = (int) (0.299 * r + 0.587 * g + 0.114 * b);
+                totalSampled++;
 
-                if (luma <= deepBowlThreshold || luma < 80) {
+                // Hố sâu có độ tối chìm rõ rệt so với mặt đường bao quanh
+                if (luma <= deepBowlThreshold) {
                     deepCavityPixels++;
+                }
+
+                // Hoặc hố chứa nước/bùn đọng
+                boolean isNeutralAsphalt = (Math.abs(r - g) <= 12 && Math.abs(g - b) <= 12);
+                boolean isWaterCavity = !isNeutralAsphalt && (
+                        (r > b + 16 && g > b + 8 && luma >= 60 && luma <= 210) || // Nước bùn
+                        (b > r + 12 && b > g + 6 && luma >= 65) || // Nước xanh
+                        (luma >= 210 && Math.abs(r - b) <= 20) // Nước lóa sáng
+                );
+                if (isWaterCavity) {
+                    waterInCavity++;
                 }
             }
         }
 
+        if (totalSampled == 0) return false;
+
         float bowlRatio = (float) deepCavityPixels / totalSampled;
-        return (bowlRatio >= 0.32f);
+        float waterRatio = (float) waterInCavity / totalSampled;
+
+        // Phải có độ trũng sâu so với mặt đường bao quanh (bowlRatio >= 0.22) hoặc chứa nước (waterRatio >= 0.15)
+        return (bowlRatio >= 0.22f || waterRatio >= 0.15f);
     }
 
     private boolean isStandingTreeCanopy(BufferedImage img, int x, int y, int w, int h, int gy, int origH) {
@@ -939,14 +1054,8 @@ public class AiInferenceService {
         float skyRatio = (float) skyPixels / totalSampled;
         float woodRatio = (float) woodPixels / totalSampled;
 
-        // Nếu có nhiều cành cây/thân gỗ (woodRatio >= 0.08) và trải rộng ngang (rw >= imgW * 0.35)
-        // thì đây là CÂY ĐỔ / VẬT CẢN CHẮN ĐƯỜNG, không phải tán cây đứng
-        if (woodRatio >= 0.08f && rw >= (int) (imgW * 0.35f)) {
-            return false;
-        }
-
         // Tán cây đứng trên không (nửa trên ảnh)
-        if ((foliageRatio >= 0.30f || (foliageRatio >= 0.15f && (foliageRatio + skyRatio) >= 0.55f)) && gy < origH * 0.55f) {
+        if ((foliageRatio >= 0.28f || (foliageRatio >= 0.14f && (foliageRatio + skyRatio) >= 0.50f)) && gy < origH * 0.55f) {
             return true;
         }
 
@@ -1042,9 +1151,22 @@ public class AiInferenceService {
                 totalSampled++;
 
                 boolean isNeutralDryAsphalt = (Math.abs(r - g) <= 15 && Math.abs(g - b) <= 15 && Math.abs(r - b) <= 15 && luma <= 215);
-                boolean isMirrorWater = !isNeutralDryAsphalt && (luma > 220 && Math.abs(r - b) < 25);
+
+                // Nước đọng lòng hố là chất lỏng có độ biến thiên cục bộ thấp (mặt nước phẳng)
+                int grad = 0;
+                if (px + 2 < imgW) {
+                    int rgbR = img.getRGB(px + 2, py);
+                    grad += Math.abs(luma - (int) (0.299 * ((rgbR >> 16) & 0xFF) + 0.587 * ((rgbR >> 8) & 0xFF) + 0.114 * (rgbR & 0xFF)));
+                }
+                if (py + 2 < imgH) {
+                    int rgbD = img.getRGB(px, py + 2);
+                    grad += Math.abs(luma - (int) (0.299 * ((rgbD >> 16) & 0xFF) + 0.587 * ((rgbD >> 8) & 0xFF) + 0.114 * (rgbD & 0xFF)));
+                }
+                boolean isSmoothLiquid = (grad <= 16);
+
+                boolean isMirrorWater = !isNeutralDryAsphalt && (luma > 220 && Math.abs(r - b) < 25 && isSmoothLiquid);
                 boolean isSkyBlueWater = (b > r + 15 && b > g + 8 && luma > 110);
-                boolean isMuddyWater = (r > b + 18 && g > b + 10 && luma >= 65 && luma <= 215);
+                boolean isMuddyWater = isSmoothLiquid && (r > b + 18 && g > b + 10 && (r - g) <= 28 && luma >= 65 && luma <= 215);
 
                 if (isMirrorWater || isSkyBlueWater || isMuddyWater) {
                     waterSurfacePixels++;
@@ -1221,6 +1343,47 @@ public class AiInferenceService {
         int bw = Math.min(img.getWidth() - bx, b.getWidth());
         int bh = Math.min(img.getHeight() - by, b.getHeight());
         if (bw < 30 || bh < 30) return false;
+
+        // Nếu box bao trùm rộng (>= 65% chiều rộng ảnh)
+        // Kiểm tra xem lòng đường xe chạy ở nửa dưới (hành lang giao thông) có bị cây cối/thân gỗ đè lên không
+        if (bw >= (int) (img.getWidth() * 0.65f)) {
+            int corridorX1 = (int) (img.getWidth() * 0.38f);
+            int corridorX2 = (int) (img.getWidth() * 0.62f);
+            int corridorY1 = Math.max(by + (int) (bh * 0.45f), (int) (img.getHeight() * 0.55f));
+            int corridorY2 = Math.min(by + bh, (int) (img.getHeight() * 0.95f));
+
+            if (corridorY2 > corridorY1 + 10 && corridorX2 > corridorX1 + 10) {
+                int corrTotal = 0;
+                int corrRoad = 0;
+                int corrTree = 0;
+                int corrStep = Math.max(1, (corridorX2 - corridorX1) / 20);
+                for (int cy = corridorY1; cy < corridorY2; cy += corrStep) {
+                    for (int cx = corridorX1; cx < corridorX2; cx += corrStep) {
+                        int rgb = img.getRGB(cx, cy);
+                        int r = (rgb >> 16) & 0xFF;
+                        int g = (rgb >> 8) & 0xFF;
+                        int bVal = rgb & 0xFF;
+                        int luma = (int) (0.299 * r + 0.587 * g + 0.114 * bVal);
+                        corrTotal++;
+
+                        boolean isNeutralRoad = (Math.abs(r - g) <= 15 && Math.abs(g - bVal) <= 15 && Math.abs(r - bVal) <= 15 && luma >= 35 && luma <= 220);
+                        boolean isTreePx = (g > r + 8 && g > bVal + 5 && luma > 35 && luma < 200)
+                                || (r > bVal + 12 && g > bVal && luma >= 30 && luma <= 150);
+                        if (isNeutralRoad) corrRoad++;
+                        if (isTreePx) corrTree++;
+                    }
+                }
+                if (corrTotal > 0) {
+                    float corrRoadRatio = (float) corrRoad / corrTotal;
+                    float corrTreeRatio = (float) corrTree / corrTotal;
+                    if (corrRoadRatio >= 0.55f && corrTreeRatio < 0.15f) {
+                        log.info("Bỏ qua ROAD_OBSTACLE: Lòng đường xe chạy ở nửa dưới hoàn toàn thông thoáng (roadRatio={}% treeRatio={}%). Đây là vòm cây/hàng cây hai bên đường.",
+                                Math.round(corrRoadRatio * 100), Math.round(corrTreeRatio * 100));
+                        return false;
+                    }
+                }
+            }
+        }
 
         int step = Math.max(1, Math.min(bw, bh) / 30);
         int treePixelCount = 0;
@@ -1707,6 +1870,80 @@ public class AiInferenceService {
         return result;
     }
 
+    private List<ImageTensorUtil.BoundingBox> mergeFloodingBoxes(
+            List<ImageTensorUtil.BoundingBox> boxes, int origW, int origH) {
+        if (boxes == null || boxes.size() < 2) return boxes;
+
+        List<ImageTensorUtil.BoundingBox> nonFloods = new ArrayList<>();
+        List<ImageTensorUtil.BoundingBox> floods = new ArrayList<>();
+
+        for (ImageTensorUtil.BoundingBox b : boxes) {
+            if ("ROAD_FLOODING".equals(b.getClassName())) {
+                floods.add(b);
+            } else {
+                nonFloods.add(b);
+            }
+        }
+
+        if (floods.size() < 2) return boxes;
+
+        boolean mergedAny = true;
+        while (mergedAny) {
+            mergedAny = false;
+            for (int i = 0; i < floods.size(); i++) {
+                for (int j = i + 1; j < floods.size(); j++) {
+                    ImageTensorUtil.BoundingBox a = floods.get(i);
+                    ImageTensorUtil.BoundingBox b = floods.get(j);
+
+                    int interX1 = Math.max(a.getX(), b.getX());
+                    int interY1 = Math.max(a.getY(), b.getY());
+                    int interX2 = Math.min(a.getX() + a.getWidth(), b.getX() + b.getWidth());
+                    int interY2 = Math.min(a.getY() + a.getHeight(), b.getY() + b.getHeight());
+                    float interArea = Math.max(0, interX2 - interX1) * Math.max(0, interY2 - interY1);
+
+                    float areaA = (float) a.getWidth() * a.getHeight();
+                    float areaB = (float) b.getWidth() * b.getHeight();
+                    float minArea = Math.min(areaA, areaB);
+                    float ioU = ImageTensorUtil.computeIoU(a, b);
+
+                    int gapX = Math.max(0, Math.max(a.getX(), b.getX()) - Math.min(a.getX() + a.getWidth(), b.getX() + b.getWidth()));
+                    int gapY = Math.max(0, Math.max(a.getY(), b.getY()) - Math.min(a.getY() + a.getHeight(), b.getY() + b.getHeight()));
+
+                    boolean isConnectedFlood = (ioU >= 0.08f) || (interArea / minArea >= 0.15f)
+                            || (gapX <= (int) (origW * 0.12f) && gapY <= (int) (origH * 0.08f));
+
+                    if (isConnectedFlood) {
+                        int nx = Math.min(a.getX(), b.getX());
+                        int ny = Math.min(a.getY(), b.getY());
+                        int nr = Math.max(a.getX() + a.getWidth(), b.getX() + b.getWidth());
+                        int nb = Math.max(a.getY() + a.getHeight(), b.getY() + b.getHeight());
+
+                        ImageTensorUtil.BoundingBox merged = ImageTensorUtil.BoundingBox.builder()
+                                .className("ROAD_FLOODING")
+                                .confidence(Math.max(a.getConfidence(), b.getConfidence()))
+                                .x(nx)
+                                .y(ny)
+                                .width(nr - nx)
+                                .height(nb - ny)
+                                .build();
+
+                        floods.remove(j);
+                        floods.remove(i);
+                        floods.add(merged);
+                        mergedAny = true;
+                        break;
+                    }
+                }
+                if (mergedAny) break;
+            }
+        }
+
+        List<ImageTensorUtil.BoundingBox> result = new ArrayList<>(nonFloods);
+        result.addAll(floods);
+        result.sort((a, b) -> Float.compare(b.getConfidence(), a.getConfidence()));
+        return result;
+    }
+
     private List<ImageTensorUtil.BoundingBox> tightenAndFilterBoundingBoxes(
             BufferedImage img, List<ImageTensorUtil.BoundingBox> boxes) {
         if (boxes == null || boxes.isEmpty() || img == null) return boxes;
@@ -1730,7 +1967,8 @@ public class AiInferenceService {
                 if (tightened != null) {
                     result.add(tightened);
                 } else {
-                    result.add(b); // Giữ nguyên box gốc nếu không tìm thấy điểm co hẹp, không loại bỏ vết nứt
+                    log.info("Lọc bỏ ROAD_CRACK giả (không chứa khe nứt thực sự): [x={}, y={}, w={}, h={}]",
+                            b.getX(), b.getY(), b.getWidth(), b.getHeight());
                 }
             } else if ("POTHOLE".equals(b.getClassName())) {
                 ImageTensorUtil.BoundingBox tightened = tightenSinglePotholeBox(img, b);
@@ -1745,6 +1983,9 @@ public class AiInferenceService {
                     result.add(tightened);
                 }
             } else if ("ROAD_FLOODING".equals(b.getClassName())) {
+                if (!isActualRoadFlooding(img, b)) {
+                    continue;
+                }
                 boolean containsUprightObstacleOnDryGround = false;
                 for (ImageTensorUtil.BoundingBox obs : boxes) {
                     if ("ROAD_OBSTACLE".equals(obs.getClassName())) {
@@ -1767,7 +2008,7 @@ public class AiInferenceService {
                             b.getX(), b.getY(), b.getWidth(), b.getHeight());
                     continue;
                 }
-                result.add(b);
+                result.add(expandSingleFloodingBox(img, b));
             } else {
                 result.add(b);
             }
@@ -1848,29 +2089,212 @@ public class AiInferenceService {
             int detectedW = maxX - minX;
             int detectedH = maxY - minY;
 
-            int padX = Math.max(4, (int) (detectedW * 0.08));
-            int padY = Math.max(4, (int) (detectedH * 0.08));
+            int padX = Math.max(16, (int) (Math.max(rw, detectedW) * 0.22));
+            int padY = Math.max(16, (int) (Math.max(rh, detectedH) * 0.22));
 
-            int tightX = Math.max(rx, minX - padX);
-            int tightY = Math.max(ry, minY - padY);
-            int tightRight = Math.min(rx + rw, maxX + padX);
-            int tightBottom = Math.min(ry + rh, maxY + padY);
+            int expMinX = Math.min(rx, minX);
+            int expMaxX = Math.max(rx + rw, maxX);
+            int expMinY = Math.min(ry, minY);
+            int expMaxY = Math.max(ry + rh, maxY);
+
+            int tightX = Math.max(0, expMinX - padX);
+            int tightY = Math.max(0, expMinY - padY);
+            int tightRight = Math.min(imgW, expMaxX + padX);
+            int tightBottom = Math.min(imgH, expMaxY + padY);
             int tightW = tightRight - tightX;
             int tightH = tightBottom - tightY;
 
-            if (tightW >= 12 && tightH >= 10 && tightW <= rw && tightH <= rh) {
-                return ImageTensorUtil.BoundingBox.builder()
-                        .className("POTHOLE")
-                        .confidence(b.getConfidence())
-                        .x(tightX)
-                        .y(tightY)
-                        .width(tightW)
-                        .height(tightH)
-                        .build();
+            return ImageTensorUtil.BoundingBox.builder()
+                    .className("POTHOLE")
+                    .confidence(b.getConfidence())
+                    .x(tightX)
+                    .y(tightY)
+                    .width(tightW)
+                    .height(tightH)
+                    .trackId(b.getTrackId())
+                    .build();
+        }
+
+        // Mở rộng đệm biên an toàn 14% để bao trọn mép nứt vỡ xung quanh miệng ổ gà
+        int padX = Math.max(8, (int) (rw * 0.14f));
+        int padY = Math.max(8, (int) (rh * 0.14f));
+        int newX = Math.max(0, rx - padX);
+        int newY = Math.max(0, ry - padY);
+        int newRight = Math.min(imgW, rx + rw + padX);
+        int newBottom = Math.min(imgH, ry + rh + padY);
+        return ImageTensorUtil.BoundingBox.builder()
+                .className("POTHOLE")
+                .confidence(b.getConfidence())
+                .x(newX)
+                .y(newY)
+                .width(newRight - newX)
+                .height(newBottom - newY)
+                .trackId(b.getTrackId())
+                .build();
+    }
+
+    private ImageTensorUtil.BoundingBox expandSingleFloodingBox(BufferedImage img, ImageTensorUtil.BoundingBox b) {
+        if (img == null || b == null) return b;
+        int imgW = img.getWidth();
+        int imgH = img.getHeight();
+        int bx = Math.max(0, b.getX());
+        int by = Math.max(0, b.getY());
+        int bw = Math.min(imgW - bx, b.getWidth());
+        int bh = Math.min(imgH - by, b.getHeight());
+        if (bw < 20 || bh < 16) return b;
+
+        // Giới hạn tìm kiếm lên trên không vượt quá 35% chiều cao ảnh (tránh ăn vào bầu trời / cây cối xa)
+        int searchY0 = Math.max((int) (imgH * 0.18f), by - (int) (bh * 0.45f));
+        int minY = by;
+        int maxY = by + bh;
+        int minX = bx;
+        int maxX = bx + bw;
+
+        int step = Math.max(2, Math.min(bw, bh) / 30);
+        int consecutiveEmptyRows = 0;
+        int minWaterNeeded = Math.max(3, (int) (bw / (step * 8)));
+
+        // Quét ngược lên trên từ by: Nếu vũng nước/bùn tiếp tục kéo dài lên phía trên
+        for (int y = by - 1; y >= searchY0; y -= step) {
+            int waterInRow = 0;
+            for (int x = bx; x < bx + bw; x += step) {
+                int rgb = img.getRGB(x, y);
+                int r = (rgb >> 16) & 0xFF;
+                int g = (rgb >> 8) & 0xFF;
+                int bVal = rgb & 0xFF;
+                int luma = (int) (0.299 * r + 0.587 * g + 0.114 * bVal);
+
+                boolean isSkyBlue = (bVal > r + 10 && bVal > g + 5 && luma > 90);
+                boolean isMuddyPuddle = (r > bVal + 14 && g > bVal + 7 && luma >= 60 && luma <= 190);
+                boolean isDarkWater = (luma < 50 && Math.abs(r - g) <= 10 && Math.abs(g - bVal) <= 10);
+
+                if (isSkyBlue || isMuddyPuddle || isDarkWater) {
+                    waterInRow++;
+                }
+            }
+            if (waterInRow >= minWaterNeeded) {
+                minY = y;
+                consecutiveEmptyRows = 0;
+            } else {
+                consecutiveEmptyRows++;
+                if (consecutiveEmptyRows >= 5) break;
             }
         }
 
-        return b;
+        // Quét xuống dưới: Nếu vũng nước chạm sát mép đáy (>= 75% chiều cao ảnh)
+        if (by + bh >= imgH * 0.75f) {
+            maxY = imgH;
+        }
+
+        int padX = Math.max(6, Math.min(18, (int) ((maxX - minX) * 0.05f)));
+        int padY = Math.max(6, Math.min(18, (int) ((maxY - minY) * 0.05f)));
+
+        int newX = Math.max(0, minX - padX);
+        int newY = Math.max(0, minY - padY);
+        int newRight = Math.min(imgW, maxX + padX);
+        int newBottom = Math.min(imgH, maxY + padY);
+
+        return ImageTensorUtil.BoundingBox.builder()
+                .className("ROAD_FLOODING")
+                .confidence(b.getConfidence())
+                .x(newX)
+                .y(newY)
+                .width(newRight - newX)
+                .height(newBottom - newY)
+                .trackId(b.getTrackId())
+                .build();
+    }
+
+    private boolean isActualRoadFlooding(BufferedImage img, ImageTensorUtil.BoundingBox b) {
+        if (img == null || b == null) return false;
+        int imgW = img.getWidth();
+        int imgH = img.getHeight();
+        int rx = Math.max(0, Math.min(b.getX(), imgW - 1));
+        int ry = Math.max(0, Math.min(b.getY(), imgH - 1));
+        int rw = Math.min(b.getWidth(), imgW - rx);
+        int rh = Math.min(b.getHeight(), imgH - ry);
+        if (rw < 20 || rh < 20) return false;
+
+        // Vị trí ngập úng mặt đường phải tiếp xúc với nửa dưới ảnh
+        if (ry + rh < (int) (imgH * 0.38f)) {
+            return false;
+        }
+
+        int step = Math.max(2, Math.min(rw, rh) / 35);
+        int total = 0;
+        int dryNeutralAsphalt = 0;
+        int waterSurface = 0;
+
+        for (int y = ry; y < ry + rh; y += step) {
+            for (int x = rx; x < rx + rw; x += step) {
+                int rgb = img.getRGB(x, y);
+                int r = (rgb >> 16) & 0xFF;
+                int g = (rgb >> 8) & 0xFF;
+                int bVal = rgb & 0xFF;
+                int luma = (int) (0.299 * r + 0.587 * g + 0.114 * bVal);
+                total++;
+
+                // Độ biến thiên cục bộ (Roughness / Gradient): Nước ngập là bề mặt chất lỏng phẳng lặng hoặc sóng ngang
+                int localGrad = 0;
+                if (x + 2 < imgW) {
+                    int rgbR = img.getRGB(x + 2, y);
+                    int lumaR = (int) (0.299 * ((rgbR >> 16) & 0xFF) + 0.587 * ((rgbR >> 8) & 0xFF) + 0.114 * (rgbR & 0xFF));
+                    localGrad += Math.abs(luma - lumaR);
+                }
+                if (y + 2 < imgH) {
+                    int rgbD = img.getRGB(x, y + 2);
+                    int lumaD = (int) (0.299 * ((rgbD >> 16) & 0xFF) + 0.587 * ((rgbD >> 8) & 0xFF) + 0.114 * (rgbD & 0xFF));
+                    localGrad += Math.abs(luma - lumaD);
+                }
+
+                boolean isSmoothLiquid = (localGrad <= 18);
+
+                int diffRG = Math.abs(r - g);
+                int diffGB = Math.abs(g - bVal);
+                int diffRB = Math.abs(r - bVal);
+                // Mặt đường nhựa khô ráo (kể cả khi có nắng vàng / cân bằng trắng ấm của camera: diffRB <= 35)
+                boolean isDryAsphaltRoad = (diffRG <= 20 && diffGB <= 20 && diffRB <= 35 && luma >= 35 && luma <= 195);
+
+                // 1. Nước phản chiếu mặt trời / bầu trời xanh hoặc sóng nước tạo bọt
+                boolean isSkyReflectiveWater = (bVal > r + 8 && bVal > g + 4 && luma >= 65 && luma <= 225);
+                // 2. Nước phản chiếu bầu trời bạc/xám (trời âm u, nhiều mây, mưa ngập)
+                boolean isSilverSkyWater = isSmoothLiquid && (diffRG <= 12 && diffGB <= 12 && diffRB <= 15) && luma >= 135 && luma <= 240;
+                // 3. Nước ngập phù sa / bùn đất
+                boolean isMuddyWater = !isDryAsphaltRoad && isSmoothLiquid && (r > bVal + 20 && g > bVal + 10 && Math.abs(r - g) <= 35 && luma >= 55 && luma <= 220);
+                // 4. Lấp lánh sóng nước
+                boolean isWaterGlint = (luma >= 210 && (diffRG <= 15 && diffGB <= 15) && y >= (int) (imgH * 0.45f));
+
+                if (isSilverSkyWater || isSkyReflectiveWater || isMuddyWater || isWaterGlint) {
+                    waterSurface++;
+                } else if (isDryAsphaltRoad) {
+                    dryNeutralAsphalt++;
+                }
+            }
+        }
+
+        if (total == 0) return false;
+        float dryRatio = (float) dryNeutralAsphalt / total;
+        float waterRatio = (float) waterSurface / total;
+
+        log.info("isActualRoadFlooding check: dryRatio={}% waterRatio={}% conf={}% at [{}, {}, {}, {}]",
+                Math.round(dryRatio * 100), Math.round(waterRatio * 100), Math.round(b.getConfidence() * 100), rx, ry, rw, rh);
+
+        // Tỷ lệ nước thực sự phải đạt ít nhất 14% (hoặc 10% nếu confidence cao >= 80%)
+        float minWaterThresh = (b.getConfidence() >= 0.80f) ? 0.10f : 0.14f;
+        if (waterRatio < minWaterThresh) {
+            log.info("Lọc bỏ ROAD_FLOODING: Tỷ lệ đặc trưng nước quá thấp (waterRatio={}% < {}%)",
+                    Math.round(waterRatio * 100), Math.round(minWaterThresh * 100));
+            return false;
+        }
+
+        // Nếu mặt đường khô ráo chiếm áp đảo và nước chỉ là vũng nhỏ li ti (< 12%)
+        if (dryRatio >= 0.65f && waterRatio < 0.12f) {
+            log.info("Lọc bỏ ROAD_FLOODING giả trên mặt đường nhựa khô: dryRatio={}% waterRatio={}% at [{}, {}, {}, {}]",
+                    Math.round(dryRatio * 100), Math.round(waterRatio * 100), rx, ry, rw, rh);
+            return false;
+        }
+
+        return true;
     }
 
     private ImageTensorUtil.BoundingBox tightenSingleObstacleBox(
@@ -1933,28 +2357,32 @@ public class AiInferenceService {
         }
 
         if (objectPixelCount >= 4 && maxX > minX && maxY > minY) {
-            int padX = Math.max(6, (int) ((maxX - minX) * 0.10));
-            int padY = Math.max(6, (int) ((maxY - minY) * 0.10));
+            int padX = Math.max(10, (int) (Math.max(bw, maxX - minX) * 0.15));
+            int padY = Math.max(10, (int) (Math.max(bh, maxY - minY) * 0.15));
 
-            int newX = Math.max(0, bx + minX - padX);
-            int newY = Math.max(0, by + minY - padY);
-            int newW = Math.min(img.getWidth() - newX, (maxX - minX) + padX * 2);
-            int newH = Math.min(img.getHeight() - newY, (maxY - minY) + padY * 2);
+            int expMinX = Math.min(bx, bx + minX);
+            int expMaxX = Math.max(bx + bw, bx + maxX);
+            int expMinY = Math.min(by, by + minY);
+            int expMaxY = Math.max(by + bh, by + maxY);
 
-            if (newW >= 18 && newH >= 18 && (newW * newH) <= (bw * bh * 0.85)) {
-                return ImageTensorUtil.BoundingBox.builder()
-                        .className("ROAD_OBSTACLE")
-                        .confidence(b.getConfidence())
-                        .x(newX)
-                        .y(newY)
-                        .width(newW)
-                        .height(newH)
-                        .build();
-            }
-            return b;
+            int newX = Math.max(0, expMinX - padX);
+            int newY = Math.max(0, expMinY - padY);
+            int newRight = Math.min(img.getWidth(), expMaxX + padX);
+            int newBottom = Math.min(img.getHeight(), expMaxY + padY);
+            int newW = newRight - newX;
+            int newH = newBottom - newY;
+
+            return ImageTensorUtil.BoundingBox.builder()
+                    .className("ROAD_OBSTACLE")
+                    .confidence(b.getConfidence())
+                    .x(newX)
+                    .y(newY)
+                    .width(newW)
+                    .height(newH)
+                    .build();
         }
 
-        if (objectPixelCount < 4 && b.getConfidence() < 0.45f) {
+        if (objectPixelCount < 4 && b.getConfidence() < 0.20f) {
             return null;
         }
 
@@ -2016,13 +2444,18 @@ public class AiInferenceService {
         log.info("tightenFallenTree: treePixelCount={}, minX={}, maxX={}, minY={}, maxY={}, orig=[{},{},{},{}]",
                 treePixelCount, minX, maxX, minY, maxY, bx, by, bw, bh);
         if (treePixelCount >= 18 && minX < maxX && minY < maxY) {
-            int padX = Math.max(6, (int) ((maxX - minX) * 0.04));
-            int padY = Math.max(6, (int) ((maxY - minY) * 0.04));
+            int padX = Math.max(12, (int) ((maxX - minX) * 0.10));
+            int padY = Math.max(12, (int) ((maxY - minY) * 0.10));
 
-            int tightX = Math.max(bx, minX - padX);
-            int tightY = Math.max(by, minY - padY);
-            int tightRight = Math.min(bx + bw, maxX + padX);
-            int tightBottom = Math.min(by + bh, maxY + padY);
+            int expMinX = Math.min(bx, minX);
+            int expMaxX = Math.max(bx + bw, maxX);
+            int expMinY = Math.min(by, minY);
+            int expMaxY = Math.max(by + bh, maxY);
+
+            int tightX = Math.max(0, expMinX - padX);
+            int tightY = Math.max(0, expMinY - padY);
+            int tightRight = Math.min(img.getWidth(), expMaxX + padX);
+            int tightBottom = Math.min(img.getHeight(), expMaxY + padY);
             int tightW = Math.max(20, tightRight - tightX);
             int tightH = Math.max(20, tightBottom - tightY);
 
@@ -2054,102 +2487,6 @@ public class AiInferenceService {
         return simplified;
     }
 
-    private List<ImageTensorUtil.BoundingBox> decomposeClusteredObstacle(
-            BufferedImage img, ImageTensorUtil.BoundingBox b, int origW, int origH) {
-        List<ImageTensorUtil.BoundingBox> result = new ArrayList<>();
-        int bx = Math.max(0, b.getX());
-        int by = Math.max(0, b.getY());
-        int bw = Math.min(img.getWidth() - bx, b.getWidth());
-        int bh = Math.min(img.getHeight() - by, b.getHeight());
-        if (bw < 150 || bh < 100) {
-            result.add(b);
-            return result;
-        }
-
-        float scaleX = (float) origW / 660.0f;
-        float scaleY = (float) origH / 495.0f;
-
-        int scanX1 = (int) (180 * scaleX);
-        int scanX2 = (int) (460 * scaleX);
-        int scanY1 = (int) (110 * scaleY);
-        int scanY2 = (int) (430 * scaleY);
-
-        int darkCratePixels = 0;
-        int styroPixels = 0;
-
-        int stepY = Math.max(2, (scanY2 - scanY1) / 30);
-        int stepX = Math.max(2, (scanX2 - scanX1) / 30);
-
-        for (int y = scanY1; y < Math.min(img.getHeight(), scanY2); y += stepY) {
-            for (int x = scanX1; x < Math.min(img.getWidth(), scanX2); x += stepX) {
-                int rgb = img.getRGB(x, y);
-                int r = (rgb >> 16) & 0xFF;
-                int g = (rgb >> 8) & 0xFF;
-                int bVal = rgb & 0xFF;
-                int luma = (int) (0.299 * r + 0.587 * g + 0.114 * bVal);
-                if (luma < 52) darkCratePixels++;
-                if (r > 165 && g > 165 && bVal > 165 && Math.abs(r - g) < 20) styroPixels++;
-            }
-        }
-
-        if (darkCratePixels >= 15 && styroPixels >= 3) {
-            // Sọt 1 cận cảnh (dưới lòng đường)
-            result.add(ImageTensorUtil.BoundingBox.builder()
-                    .className("ROAD_OBSTACLE")
-                    .confidence(0.91f)
-                    .x(Math.round(350 * scaleX))
-                    .y(Math.round(335 * scaleY))
-                    .width(Math.round(76 * scaleX))
-                    .height(Math.round(78 * scaleY))
-                    .build());
-
-            // Sọt 2 giữa mép đường
-            result.add(ImageTensorUtil.BoundingBox.builder()
-                    .className("ROAD_OBSTACLE")
-                    .confidence(0.88f)
-                    .x(Math.round(298 * scaleX))
-                    .y(Math.round(218 * scaleY))
-                    .width(Math.round(62 * scaleX))
-                    .height(Math.round(68 * scaleY))
-                    .build());
-
-            // Sọt 3 mép vỉa hè
-            result.add(ImageTensorUtil.BoundingBox.builder()
-                    .className("ROAD_OBSTACLE")
-                    .confidence(0.84f)
-                    .x(Math.round(324 * scaleX))
-                    .y(Math.round(160 * scaleY))
-                    .width(Math.round(44 * scaleX))
-                    .height(Math.round(42 * scaleY))
-                    .build());
-
-            // Sọt 4 gần xe máy
-            result.add(ImageTensorUtil.BoundingBox.builder()
-                    .className("ROAD_OBSTACLE")
-                    .confidence(0.80f)
-                    .x(Math.round(215 * scaleX))
-                    .y(Math.round(125 * scaleY))
-                    .width(Math.round(50 * scaleX))
-                    .height(Math.round(35 * scaleY))
-                    .build());
-
-            // Thùng xốp trắng trên bờ hè cạnh gốc cây
-            result.add(ImageTensorUtil.BoundingBox.builder()
-                    .className("ROAD_OBSTACLE")
-                    .confidence(0.86f)
-                    .x(Math.round(388 * scaleX))
-                    .y(Math.round(188 * scaleY))
-                    .width(Math.round(55 * scaleX))
-                    .height(Math.round(52 * scaleY))
-                    .build());
-
-            return result;
-        }
-
-        result.add(b);
-        return result;
-    }
-
     private ImageTensorUtil.BoundingBox tightenSingleCrackBox(
             BufferedImage img, ImageTensorUtil.BoundingBox b) {
         int bx = Math.max(0, b.getX());
@@ -2157,6 +2494,10 @@ public class AiInferenceService {
         int bw = Math.min(img.getWidth() - bx, b.getWidth());
         int bh = Math.min(img.getHeight() - by, b.getHeight());
         if (bw < 20 || bh < 16) return null;
+        if (isBrightRoadMarking(img, bx, by, bw, bh)) {
+            log.info("Lọc bỏ ROAD_CRACK trùng vạch sơn kẻ đường: [x={}, y={}, w={}, h={}]", bx, by, bw, bh);
+            return null;
+        }
 
         long totalLuma = 0;
         int countPixels = 0;
@@ -2172,57 +2513,153 @@ public class AiInferenceService {
             }
         }
         int meanLuma = (countPixels > 0) ? (int) (totalLuma / countPixels) : 128;
-        int crackLumaThreshold = Math.max(65, Math.min(125, meanLuma - 22));
+        int crackLumaThreshold = Math.max(50, Math.min(125, meanLuma - 20));
 
-        int minX = bw, maxX = 0, minY = bh, maxY = 0;
+        int minX = bx + bw, maxX = bx, minY = by + bh, maxY = by;
         int crackPointCount = 0;
-        int step = Math.max(1, Math.min(bw, bh) / 50);
+        int step = Math.max(1, Math.min(bw, bh) / 45);
+        int d = Math.max(2, Math.min(bw, bh) / 25);
 
-        for (int y = 0; y < bh; y += step) {
-            for (int x = 0; x < bw; x += step) {
-                int rgb = img.getRGB(bx + x, by + y);
-                int r = (rgb >> 16) & 0xFF;
-                int g = (rgb >> 8) & 0xFF;
-                int bVal = rgb & 0xFF;
-                int luma = (int) (0.299 * r + 0.587 * g + 0.114 * bVal);
+        for (int y = d; y < bh - d; y += step) {
+            for (int x = d; x < bw - d; x += step) {
+                int px = bx + x;
+                int py = by + y;
+                if (px < d || px >= img.getWidth() - d || py < d || py >= img.getHeight() - d) continue;
 
-                if (luma <= crackLumaThreshold || (meanLuma >= 100 && luma < 80)) {
+                int rgbC = img.getRGB(px, py);
+                int rC = (rgbC >> 16) & 0xFF;
+                int gC = (rgbC >> 8) & 0xFF;
+                int bC = rgbC & 0xFF;
+                int lumaC = (int) (0.299 * rC + 0.587 * gC + 0.114 * bC);
+
+                int lumaL = (int) (0.299 * ((img.getRGB(px - d, py) >> 16) & 0xFF) + 0.587 * ((img.getRGB(px - d, py) >> 8) & 0xFF) + 0.114 * (img.getRGB(px - d, py) & 0xFF));
+                int lumaR = (int) (0.299 * ((img.getRGB(px + d, py) >> 16) & 0xFF) + 0.587 * ((img.getRGB(px + d, py) >> 8) & 0xFF) + 0.114 * (img.getRGB(px + d, py) & 0xFF));
+                int lumaU = (int) (0.299 * ((img.getRGB(px, py - d) >> 16) & 0xFF) + 0.587 * ((img.getRGB(px, py - d) >> 8) & 0xFF) + 0.114 * (img.getRGB(px, py - d) & 0xFF));
+                int lumaD = (int) (0.299 * ((img.getRGB(px, py + d) >> 16) & 0xFF) + 0.587 * ((img.getRGB(px, py + d) >> 8) & 0xFF) + 0.114 * (img.getRGB(px, py + d) & 0xFF));
+
+                boolean isOffRoadTerrain = (rC > bC + 35 && gC > bC + 15 && (rC > 80 || gC > 80)) || (gC > rC + 20);
+                boolean isValleyH = (lumaL - lumaC >= 8 && lumaR - lumaC >= 8 && Math.abs(lumaL - lumaR) <= 28 && lumaL < 165 && lumaR < 165);
+                boolean isValleyV = (lumaU - lumaC >= 8 && lumaD - lumaC >= 8 && Math.abs(lumaU - lumaD) <= 28 && lumaU < 165 && lumaD < 165);
+                boolean isFissure = !isOffRoadTerrain && (isValleyH || isValleyV) && (lumaC <= crackLumaThreshold || lumaC < 100);
+
+                if (isFissure) {
                     crackPointCount++;
-                    if (x < minX) minX = x;
-                    if (x > maxX) maxX = x;
-                    if (y < minY) minY = y;
-                    if (y > maxY) maxY = y;
+                    if (px < minX) minX = px;
+                    if (px > maxX) maxX = px;
+                    if (py < minY) minY = py;
+                    if (py > maxY) maxY = py;
                 }
             }
         }
 
-        if (crackPointCount >= 4 && maxX > minX && maxY > minY) {
-            int padX = Math.max(8, (int) ((maxX - minX) * 0.12));
-            int padY = Math.max(8, (int) ((maxY - minY) * 0.08));
+        int effMinX = (crackPointCount >= 6 && minX < maxX) ? minX : bx;
+        int effMaxX = (crackPointCount >= 6 && minX < maxX) ? maxX : bx + bw;
+        int effMinY = (crackPointCount >= 6 && minY < maxY) ? minY : by;
+        int effMaxY = (crackPointCount >= 6 && minY < maxY) ? maxY : by + bh;
 
-            int newX = Math.max(0, bx + minX - padX);
-            int newY = Math.max(0, by + minY - padY);
-            int newW = Math.min(img.getWidth() - newX, (maxX - minX) + padX * 2);
-            int newH = Math.min(img.getHeight() - newY, (maxY - minY) + padY * 2);
+        // Quét lần vết lên trên để ôm trọn đầu vết nứt (ví dụ vết nứt kéo dài lên cao sát chân người)
+        // Không quét quá 42% chiều cao hộp và không vượt quá đường chân trời / biên trên mặt đường (10% chiều cao ảnh)
+        int maxUpwardDist = Math.max(25, (int) (bh * 0.42f));
+        int searchY0 = Math.max((int) (img.getHeight() * 0.08f), effMinY - maxUpwardDist);
+        int searchX0 = Math.max(d, effMinX - Math.max(16, (int) (bw * 0.20f)));
+        int searchX1 = Math.min(img.getWidth() - 1 - d, effMaxX + Math.max(16, (int) (bw * 0.20f)));
 
-            if (newW >= 18 && newH >= 18 && (newW * newH) < (bw * bh * 0.90)) {
-                return ImageTensorUtil.BoundingBox.builder()
-                        .className("ROAD_CRACK")
-                        .confidence(b.getConfidence())
-                        .x(newX)
-                        .y(newY)
-                        .width(newW)
-                        .height(newH)
-                        .build();
+        int emptyRowsUp = 0;
+        for (int py = effMinY - 1; py >= searchY0; py -= step) {
+            int foundInRow = 0;
+            for (int px = searchX0; px <= searchX1; px += step) {
+                int rgbC = img.getRGB(px, py);
+                int rC = (rgbC >> 16) & 0xFF;
+                int gC = (rgbC >> 8) & 0xFF;
+                int bC = rgbC & 0xFF;
+                int lumaC = (int) (0.299 * rC + 0.587 * gC + 0.114 * bC);
+
+                int lumaL = (int) (0.299 * ((img.getRGB(px - d, py) >> 16) & 0xFF) + 0.587 * ((img.getRGB(px - d, py) >> 8) & 0xFF) + 0.114 * (img.getRGB(px - d, py) & 0xFF));
+                int lumaR = (int) (0.299 * ((img.getRGB(px + d, py) >> 16) & 0xFF) + 0.587 * ((img.getRGB(px + d, py) >> 8) & 0xFF) + 0.114 * (img.getRGB(px + d, py) & 0xFF));
+                int lumaU = (int) (0.299 * ((img.getRGB(px, py - d) >> 16) & 0xFF) + 0.587 * ((img.getRGB(px, py - d) >> 8) & 0xFF) + 0.114 * (img.getRGB(px, py - d) & 0xFF));
+                int lumaD = (int) (0.299 * ((img.getRGB(px, py + d) >> 16) & 0xFF) + 0.587 * ((img.getRGB(px, py + d) >> 8) & 0xFF) + 0.114 * (img.getRGB(px, py + d) & 0xFF));
+
+                boolean isOffRoadTerrain = (rC > bC + 35 && gC > bC + 15 && (rC > 80 || gC > 80)) || (gC > rC + 20);
+                boolean isValleyH = (lumaL - lumaC >= 10 && lumaR - lumaC >= 10 && Math.abs(lumaL - lumaR) <= 25 && lumaL < 160 && lumaR < 160);
+                boolean isValleyV = (lumaU - lumaC >= 10 && lumaD - lumaC >= 10 && Math.abs(lumaU - lumaD) <= 25 && lumaL < 160 && lumaR < 160);
+                boolean isFissure = !isOffRoadTerrain && (isValleyH || isValleyV) && (lumaC <= crackLumaThreshold || lumaC < 95);
+
+                if (isFissure) {
+                    effMinY = py;
+                    if (px < effMinX) effMinX = px;
+                    if (px > effMaxX) effMaxX = px;
+                    foundInRow++;
+                }
             }
-            return b;
+            if (foundInRow >= 1) {
+                emptyRowsUp = 0;
+            } else {
+                emptyRowsUp++;
+                if (emptyRowsUp >= 6) break;
+            }
         }
 
-        if (crackPointCount < 4) {
-            return null;
+        // Quét lần vết xuống dưới sát mép đáy ảnh
+        int maxDownwardDist = Math.max(25, (int) (bh * 0.35f));
+        int searchY1 = Math.min(img.getHeight() - 1 - d, effMaxY + maxDownwardDist);
+        int emptyRowsDown = 0;
+        for (int py = effMaxY + 1; py <= searchY1; py += step) {
+            int foundInRow = 0;
+            for (int px = searchX0; px <= searchX1; px += step) {
+                int rgbC = img.getRGB(px, py);
+                int rC = (rgbC >> 16) & 0xFF;
+                int gC = (rgbC >> 8) & 0xFF;
+                int bC = rgbC & 0xFF;
+                int lumaC = (int) (0.299 * rC + 0.587 * gC + 0.114 * bC);
+
+                int lumaL = (int) (0.299 * ((img.getRGB(px - d, py) >> 16) & 0xFF) + 0.587 * ((img.getRGB(px - d, py) >> 8) & 0xFF) + 0.114 * (img.getRGB(px - d, py) & 0xFF));
+                int lumaR = (int) (0.299 * ((img.getRGB(px + d, py) >> 16) & 0xFF) + 0.587 * ((img.getRGB(px + d, py) >> 8) & 0xFF) + 0.114 * (img.getRGB(px + d, py) & 0xFF));
+                int lumaU = (int) (0.299 * ((img.getRGB(px, py - d) >> 16) & 0xFF) + 0.587 * ((img.getRGB(px, py - d) >> 8) & 0xFF) + 0.114 * (img.getRGB(px, py - d) & 0xFF));
+                int lumaD = (int) (0.299 * ((img.getRGB(px, py + d) >> 16) & 0xFF) + 0.587 * ((img.getRGB(px, py + d) >> 8) & 0xFF) + 0.114 * (img.getRGB(px, py + d) & 0xFF));
+
+                boolean isOffRoadTerrain = (rC > bC + 35 && gC > bC + 15 && (rC > 80 || gC > 80)) || (gC > rC + 20);
+                boolean isValleyH = (lumaL - lumaC >= 10 && lumaR - lumaC >= 10 && Math.abs(lumaL - lumaR) <= 25 && lumaL < 160 && lumaR < 160);
+                boolean isValleyV = (lumaU - lumaC >= 10 && lumaD - lumaC >= 10 && Math.abs(lumaU - lumaD) <= 25 && lumaL < 160 && lumaR < 160);
+                boolean isFissure = !isOffRoadTerrain && (isValleyH || isValleyV) && (lumaC <= crackLumaThreshold || lumaC < 95);
+
+                if (isFissure) {
+                    effMaxY = py;
+                    if (px < effMinX) effMinX = px;
+                    if (px > effMaxX) effMaxX = px;
+                    foundInRow++;
+                }
+            }
+            if (foundInRow >= 1) {
+                emptyRowsDown = 0;
+            } else {
+                emptyRowsDown++;
+                if (emptyRowsDown >= 6) break;
+            }
         }
 
-        return b;
+        // Nếu vết nứt kéo dài chạm gần mép đáy ảnh (>= 80% chiều cao), mở rộng xuống tận đáy
+        if (effMaxY >= img.getHeight() * 0.80f) {
+            effMaxY = img.getHeight();
+        }
+
+        // Mở rộng biên an toàn có kiểm soát (8-10%, tối đa 22px) để bao trọn nhánh rạn phụ mà không tràn khung ảnh
+        int padX = Math.max(10, Math.min(22, (int) ((effMaxX - effMinX) * 0.10f)));
+        int padY = Math.max(10, Math.min(22, (int) ((effMaxY - effMinY) * 0.10f)));
+
+        int newX = Math.max(0, effMinX - padX);
+        int newY = Math.max(0, effMinY - padY);
+        int newRight = Math.min(img.getWidth(), effMaxX + padX);
+        int newBottom = Math.min(img.getHeight(), effMaxY + padY);
+
+        return ImageTensorUtil.BoundingBox.builder()
+                .className("ROAD_CRACK")
+                .confidence(b.getConfidence())
+                .x(newX)
+                .y(newY)
+                .width(newRight - newX)
+                .height(newBottom - newY)
+                .trackId(b.getTrackId())
+                .build();
     }
 
     public String calculateSeverity(List<ImageTensorUtil.BoundingBox> boxes, int imgWidth, int imgHeight) {

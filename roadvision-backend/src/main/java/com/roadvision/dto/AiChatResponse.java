@@ -17,6 +17,7 @@ public class AiChatResponse {
     private LocalDateTime timestamp;
     private List<String> suggestions;
     private List<ReferencedIncident> referencedIncidents;
+    private UiWidget widget;
 
     @Data
     @Builder
@@ -29,5 +30,28 @@ public class AiChatResponse {
         private String status;
         private String address;
         private String category;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class UiWidget {
+        private String type; // KPI_STATS, SLA_ALERT, TASK_PRIORITY, REWORK_ALERT, CITIZEN_REPUTATION
+        private String title;
+        private List<WidgetStatItem> stats;
+        private String actionUrl;
+        private String actionLabel;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class WidgetStatItem {
+        private String label;
+        private String value;
+        private String color; // blue, rose, amber, emerald, slate
+        private String subtext;
     }
 }

@@ -20,6 +20,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { incidentApi } from '../services/incidentApi';
+import { getApiErrorMessage } from '../services/axiosClient';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 import { Incident } from '../types';
@@ -65,7 +66,9 @@ export const CitizenFeedbackPage: React.FC = () => {
     setLoading(true);
     try {
       const res = await incidentApi.getMyReports(0, 100);
-      setIncidents(res.data?.content || []);
+      const raw = res.data?.content || [];
+      const sorted = [...raw].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      setIncidents(sorted);
     } catch {
       setIncidents([]);
     } finally {
@@ -123,11 +126,11 @@ export const CitizenFeedbackPage: React.FC = () => {
       });
       toast.success(
         `Đã gửi đánh giá ${rating} sao cho sự cố ${incident.ticketCode || `#${incident.id}`}. Cảm ơn đóng góp của bạn!`,
-        'Nghiệm Thu Thành Công'
+        'Đánh giá thành công'
       );
       fetchIncidents();
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Có lỗi xảy ra khi gửi đánh giá', 'Lỗi');
+      toast.error(getApiErrorMessage(err, 'Có lỗi xảy ra khi gửi đánh giá'), 'Thông báo');
     } finally {
       setSubmittingId(null);
     }
@@ -137,7 +140,7 @@ export const CitizenFeedbackPage: React.FC = () => {
   const handleDispute = async (incident: Incident) => {
     const reason = comments[incident.id]?.trim();
     if (!reason) {
-      toast.error('Vui lòng nhập lý do cụ thể vào ô nhận xét trước khi gửi khiếu nại.', 'Thiếu Thông Tin');
+      toast.warning('Vui lòng nhập lý do cụ thể vào ô nhận xét trước khi gửi khiếu nại.');
       return;
     }
 
@@ -149,11 +152,11 @@ export const CitizenFeedbackPage: React.FC = () => {
       });
       toast.success(
         `Đã chuyển khiếu nại của bạn tới Ban Quản Trị để yêu cầu tổ thi công xử lý lại.`,
-        'Đã Gửi Khiếu Nại'
+        'Đã gửi khiếu nại'
       );
       fetchIncidents();
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Không thể gửi khiếu nại lúc này', 'Lỗi');
+      toast.error(getApiErrorMessage(err, 'Không thể gửi khiếu nại lúc này'), 'Thông báo');
     } finally {
       setSubmittingId(null);
     }
@@ -196,7 +199,7 @@ export const CitizenFeedbackPage: React.FC = () => {
           <div className="space-y-2">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-300 text-xs font-semibold">
               <MessageSquareHeart className="w-3.5 h-3.5" />
-              <span>Pha 5: Nghiệm Thu Dân Sự & Khảo Sát Sự Hài Lòng</span>
+              <span>Nghiệm Thu Mặt Đường & Đánh Giá Dịch Vụ</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white flex items-center gap-3">
               Phản Hồi & Đánh Giá Dịch Vụ

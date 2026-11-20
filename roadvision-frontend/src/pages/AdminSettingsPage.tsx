@@ -487,7 +487,7 @@ export const AdminSettingsPage: React.FC = () => {
                         </span>
                       </div>
                       <div className="text-[11px] text-slate-400 mt-0.5">
-                        Chạy mô hình suy luận bounding box tức thì khi công dân hoặc tuần tra viên tải ảnh lên.
+                        Chạy mô hình suy luận bounding box tức thì khi công dân tải ảnh hiện trường lên.
                       </div>
                     </div>
                   </div>

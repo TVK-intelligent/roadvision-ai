@@ -81,12 +81,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const switchRoleWithCredentials = async (roleOrEmail: string, customPassword = '12345678') => {
     let targetEmail = 'admin@roadcare.gov.vn';
-    if (roleOrEmail === 'EMERGENCY') {
-      targetEmail = 'staff.khu2@roadcare.gov.vn';
-    } else if (roleOrEmail === 'ROLE_STAFF' || roleOrEmail === 'INSPECTION') {
-      targetEmail = 'staff.khu1@roadcare.gov.vn';
+    if (roleOrEmail === 'ROLE_STAFF' || roleOrEmail === 'INSPECTION') {
+      targetEmail = 'ks.hanoi.1@roadcare.gov.vn';
     } else if (roleOrEmail === 'CONSTRUCTION') {
-      targetEmail = 'staff.khu4@roadcare.gov.vn';
+      targetEmail = 'tc.hanoi.1@roadcare.gov.vn';
+    } else if (roleOrEmail === 'INSPECTION_DANANG') {
+      targetEmail = 'ks.danang.1@roadcare.gov.vn';
     } else if (roleOrEmail === 'ROLE_CITIZEN' || roleOrEmail === 'CITIZEN') {
       targetEmail = 'citizen.an@gmail.com';
     } else if (roleOrEmail === 'ROLE_ADMIN' || roleOrEmail === 'ADMIN') {

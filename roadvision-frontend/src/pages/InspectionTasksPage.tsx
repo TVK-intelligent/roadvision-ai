@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { incidentApi } from '../services/incidentApi';
+import { getApiErrorMessage } from '../services/axiosClient';
 import { Incident, IncidentStatus, Category, Severity } from '../types';
 import { StatusBadge } from '../components/StatusBadge';
 import { Pagination } from '../components/Pagination';
@@ -104,10 +105,12 @@ export const InspectionTasksPage: React.FC = () => {
         .then((res) => {
           if (res.data?.content) {
             // Lấy tất cả sự cố đang trong chu trình khảo sát HOẶC đã có biên bản khảo sát đo đạc
-            const inspectionRelated = res.data.content.filter((i) =>
-              ['INSPECTION_ASSIGNED', 'INSPECTING', 'INSPECTED'].includes(i.status) ||
-              (i.inspection && (i.inspection.confirmedCategory != null || i.inspection.inspectionStatus === 'APPROVED'))
-            );
+            const inspectionRelated = res.data.content
+              .filter((i) =>
+                ['INSPECTION_ASSIGNED', 'INSPECTING', 'INSPECTED'].includes(i.status) ||
+                (i.inspection && (i.inspection.confirmedCategory != null || i.inspection.inspectionStatus === 'APPROVED'))
+              )
+              .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
             setTasks(inspectionRelated);
             setTotalPages(Math.ceil(inspectionRelated.length / pageSize) || 1);
             setTotalElements(inspectionRelated.length);
@@ -123,15 +126,17 @@ export const InspectionTasksPage: React.FC = () => {
         .getAssignedToMe(0, 100)
         .then((res) => {
           if (res.data?.content) {
-            const inspectionRelated = res.data.content.filter((i) => {
-              const hasInspection =
-                ['INSPECTION_ASSIGNED', 'INSPECTING', 'INSPECTED'].includes(i.status) ||
-                (i.inspection && (i.inspection.confirmedCategory != null || i.inspection.inspectionStatus === 'APPROVED'));
-              if (!hasInspection) return false;
-              if (user?.teamType === 'PATROL' || user?.teamType === 'CONSTRUCTION') return false;
-              if (user?.teamId && i.inspectionTeamId && i.inspectionTeamId !== user.teamId) return false;
-              return true;
-            });
+            const inspectionRelated = res.data.content
+              .filter((i) => {
+                const hasInspection =
+                  ['INSPECTION_ASSIGNED', 'INSPECTING', 'INSPECTED'].includes(i.status) ||
+                  (i.inspection && (i.inspection.confirmedCategory != null || i.inspection.inspectionStatus === 'APPROVED'));
+                if (!hasInspection) return false;
+                if (user?.teamType === 'PATROL' || user?.teamType === 'CONSTRUCTION') return false;
+                if (user?.teamId && i.inspectionTeamId && i.inspectionTeamId !== user.teamId) return false;
+                return true;
+              })
+              .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
             setTasks(inspectionRelated);
             setTotalPages(Math.ceil(inspectionRelated.length / pageSize) || 1);
             setTotalElements(inspectionRelated.length);
@@ -163,7 +168,7 @@ export const InspectionTasksPage: React.FC = () => {
       );
       setReviewTask(null);
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Không thể phê duyệt phương án', 'Lỗi phê duyệt');
+      toast.error(getApiErrorMessage(err, 'Không thể phê duyệt phương án'), 'Thông báo');
     } finally {
       setIsApprovingSurvey(false);
     }
@@ -191,7 +196,7 @@ export const InspectionTasksPage: React.FC = () => {
       setRevisionNotes('');
       setIsRevisionMode(false);
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Không thể gửi yêu cầu khảo sát lại', 'Lỗi');
+      toast.error(getApiErrorMessage(err, 'Không thể gửi yêu cầu khảo sát lại'), 'Thông báo');
     } finally {
       setIsRejectingSurvey(false);
     }
@@ -206,7 +211,7 @@ export const InspectionTasksPage: React.FC = () => {
         prev.map((t) => (t.id === taskId ? { ...t, status: 'INSPECTING' as IncidentStatus } : t))
       );
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Không thể bắt đầu khảo sát', 'Lỗi');
+      toast.error(getApiErrorMessage(err, 'Không thể bắt đầu khảo sát'), 'Thông báo');
     }
   };
 
@@ -383,7 +388,7 @@ export const InspectionTasksPage: React.FC = () => {
       setSelectedSurveyTask(null);
       setSurveyPhotos([]);
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Không thể gửi báo cáo khảo sát', 'Lỗi');
+      toast.error(getApiErrorMessage(err, 'Không thể gửi báo cáo khảo sát'), 'Thông báo');
     } finally {
       setIsSubmittingSurvey(false);
     }
@@ -432,7 +437,7 @@ export const InspectionTasksPage: React.FC = () => {
             card2Val: `~ ${Math.max(1, Math.round(estimatedLengthM * estimatedWidthM * 1.5))} chiếc`,
             card2Sub: 'Ước tính theo phạm vi',
             card3Title: 'Phương tiện huy động',
-            card3Val: 'Xe tuần tra + Xe tải thu gom',
+            card3Val: 'Xe cơ giới + Xe tải thu gom',
             card3Sub: 'Thu gom giải phóng lòng đường',
             formula: '* Phương án cứu hộ: Phân luồng khẩn cấp, bốc dỡ toàn bộ vỏ lốp xe nổ/rơi vãi lên thùng xe tải chở về bãi tập kết an toàn'
           };
@@ -1004,7 +1009,7 @@ export const InspectionTasksPage: React.FC = () => {
                   <div className="mt-3 p-2.5 bg-blue-50/80 rounded-md border border-blue-200 text-xs">
                     <div className="flex items-center gap-1.5 font-semibold text-blue-900 mb-1.5">
                       <Calculator className="w-3.5 h-3.5 text-blue-600" />
-                      <span>Dự toán diện tích, khối lượng & phương án (BoQ Real-time):</span>
+                      <span>Dự toán diện tích, khối lượng & phương án thi công:</span>
                     </div>
                     <div className="grid grid-cols-3 gap-2 text-center">
                       <div className="bg-white p-2.5 rounded-lg border border-blue-100 shadow-2xs">
@@ -1219,7 +1224,7 @@ export const InspectionTasksPage: React.FC = () => {
               <div className="p-3 bg-blue-50/70 rounded-lg border border-blue-200">
                 <div className="flex items-center gap-1.5 font-semibold text-blue-900 mb-1.5">
                   <Calculator className="w-4 h-4 text-blue-600" />
-                  <span>Số đo & Khối lượng vật tư dự toán (BoQ):</span>
+                  <span>Số đo & Khối lượng vật tư dự toán:</span>
                 </div>
                 <div className="font-mono text-xs font-bold text-blue-950 mb-1">
                   {reviewTask.inspection?.estimatedSize || 'Chưa có quy cách đo'}

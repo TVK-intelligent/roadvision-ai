@@ -14,7 +14,7 @@ export const PageLoader: React.FC = () => {
       </div>
       <div className="flex flex-col items-center gap-1">
         <div className="font-display font-bold text-sm text-on-surface tracking-wide">
-          Đang nạp dữ liệu RoadVision...
+          Đang tải dữ liệu...
         </div>
         <div className="font-mono text-[11px] text-on-surface-variant">
           Hệ thống giám sát giao thông thông minh

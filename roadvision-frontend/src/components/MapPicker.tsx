@@ -78,6 +78,7 @@ export const MapPicker: React.FC<MapPickerProps> = ({
         center={position}
         zoom={15}
         scrollWheelZoom={true}
+        attributionControl={false}
         style={{ height: '100%', width: '100%', minHeight: '100%' }}
       >
         <MapSyncer center={position} />

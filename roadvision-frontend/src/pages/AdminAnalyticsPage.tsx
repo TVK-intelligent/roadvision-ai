@@ -52,7 +52,7 @@ export const AdminAnalyticsPage: React.FC = () => {
       const prov = NATIONAL_34_PROVINCES.find((p) => p.id === selectedProvinceId);
       districtParam = prov ? prov.shortName : selectedProvinceId;
     } else if (region !== 'ALL') {
-      districtParam = region === 'NORTH' ? 'KHU_1' : region === 'CENTRAL' ? 'KHU_3' : 'KHU_4';
+      districtParam = region;
     }
 
     incidentApi
@@ -413,17 +413,17 @@ export const AdminAnalyticsPage: React.FC = () => {
                   Biểu đồ sóng thu nhận dữ liệu
                 </span>
                 <h2 className="text-base font-bold text-slate-900 mt-0.5">
-                  Luồng Sự Cố: Camera AI Tuần Tra vs Công Dân Phản Ánh
+                  Xu Hướng Tiếp Nhận Sự Cố & Tiến Độ Nghiệm Thu Mặt Đường
                 </h2>
               </div>
               <div className="flex items-center gap-4 text-xs font-semibold">
                 <div className="flex items-center gap-1.5">
                   <span className="w-3 h-3 rounded-sm bg-blue-600"></span>
-                  <span className="text-slate-800">Camera AI Tuần Tra</span>
+                  <span className="text-slate-800">Sự Cố Tiếp Nhận</span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className="w-3 h-3 rounded-sm bg-sky-500"></span>
-                  <span className="text-slate-600">Công Dân Báo</span>
+                  <span className="text-slate-600">Đã Nghiệm Thu</span>
                 </div>
               </div>
             </div>
@@ -472,7 +472,7 @@ export const AdminAnalyticsPage: React.FC = () => {
                     r="4"
                     strokeWidth="2.5"
                   >
-                    <title>{`${stream[i]?.timeLabel}: ${c.count} sự cố (Camera AI Tuần Tra)`}</title>
+                    <title>{`${stream[i]?.timeLabel}: ${c.count} sự cố tiếp nhận`}</title>
                   </circle>
                 ))}
                 {citCoords.map((c, i) => (
@@ -484,7 +484,7 @@ export const AdminAnalyticsPage: React.FC = () => {
                     r="3"
                     strokeWidth="2"
                   >
-                    <title>{`${stream[i]?.timeLabel}: ${c.count} sự cố (Công Dân Báo)`}</title>
+                    <title>{`${stream[i]?.timeLabel}: ${c.count} sự cố đã nghiệm thu`}</title>
                   </circle>
                 ))}
               </svg>

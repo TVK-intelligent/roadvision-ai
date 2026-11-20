@@ -134,7 +134,7 @@ export interface Resolution {
   staffName: string;
   proofImageUrl: string;
   notes?: string;
-  aiVerificationStatus?: 'AI_VERIFIED_CLEAN' | 'AI_WARNING_DEFECT_REMAINS';
+  aiVerificationStatus?: 'AI_VERIFIED_CLEAN' | 'AI_WARNING_DEFECT_REMAINS' | 'VERIFIED_CLEAN' | string;
   aiVerificationConfidence?: number;
   aiVerificationDetectionsJson?: string;
   aiVerificationNotes?: string;
@@ -230,6 +230,8 @@ export interface ConstructionAssignRequest {
   plannedDeadline?: string;
   safetyNotes?: string;
   instructions?: string;
+  isFastTrack?: boolean;
+  fastTrackReason?: string;
 }
 
 export interface AcceptanceReviewRequest {

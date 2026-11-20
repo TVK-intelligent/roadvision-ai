@@ -5,6 +5,7 @@ import { incidentApi } from '../services/incidentApi';
 import { Incident, Category, Severity } from '../types';
 import { StatusBadge } from '../components/StatusBadge';
 import { Pagination } from '../components/Pagination';
+import { SelectDropdown } from '../components/SelectDropdown';
 import { useToast } from '../components/Toast';
 import {
   FileText,
@@ -18,6 +19,7 @@ import {
   RotateCcw,
   Copy,
   Layers,
+  Clock,
 } from 'lucide-react';
 
 const CATEGORY_NAMES: Record<Category, string> = {
@@ -45,7 +47,6 @@ export const IncidentReportsPage: React.FC = () => {
 
   // Bộ lọc
   const [searchTerm, setSearchTerm] = useState<string>('');
-  const [sourceFilter, setSourceFilter] = useState<'ALL' | 'CITIZEN' | 'PATROL_AI'>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
 
@@ -66,7 +67,9 @@ export const IncidentReportsPage: React.FC = () => {
       });
 
       if (res.data) {
-        setIncidents(res.data.content || []);
+        const rawContent = res.data.content || [];
+        const sortedContent = [...rawContent].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+        setIncidents(sortedContent);
         setTotalPages(res.data.totalPages || 0);
         setTotalElements(res.data.totalElements || 0);
       }
@@ -88,28 +91,9 @@ export const IncidentReportsPage: React.FC = () => {
     fetchIncidents(0);
   };
 
-  // Helper determine source
-  const isPatrolSource = (inc: Incident) => {
-    const rep = (inc.reporterName || '').toLowerCase();
-    const flag = (inc.flag || '').toLowerCase();
-    const desc = (inc.description || '').toLowerCase();
-    return (
-      rep.includes('tuần tra') ||
-      rep.includes('patrol') ||
-      rep.includes('camera') ||
-      flag.includes('patrol') ||
-      desc.includes('tuần tra') ||
-      desc.includes('video')
-    );
-  };
-
-  // Client-side filtering by Source and Status
+  // Client-side filtering by Status
   const filteredIncidents = useMemo(() => {
     return incidents.filter((inc) => {
-      // Source filter
-      if (sourceFilter === 'CITIZEN' && isPatrolSource(inc)) return false;
-      if (sourceFilter === 'PATROL_AI' && !isPatrolSource(inc)) return false;
-
       // Status filter
       if (statusFilter !== 'ALL') {
         if (statusFilter === 'NEW' && !['SUBMITTED', 'AI_ANALYZED'].includes(inc.status)) return false;
@@ -119,17 +103,17 @@ export const IncidentReportsPage: React.FC = () => {
       }
 
       return true;
-    });
-  }, [incidents, sourceFilter, statusFilter]);
+    }).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }, [incidents, statusFilter]);
 
   // Thống kê nhanh
   const stats = useMemo(() => {
     const total = totalElements || incidents.length;
-    const patrolAiCount = incidents.filter(isPatrolSource).length;
-    const citizenCount = Math.max(0, incidents.length - patrolAiCount);
+    const citizenCount = incidents.length;
+    const inActionCount = incidents.filter((i) => ['INSPECTION_ASSIGNED', 'INSPECTING', 'INSPECTED', 'ASSIGNED', 'IN_PROGRESS'].includes(i.status)).length;
     const resolvedCount = incidents.filter((i) => ['RESOLVED', 'CLOSED'].includes(i.status)).length;
 
-    return { total, patrolAiCount, citizenCount, resolvedCount };
+    return { total, citizenCount, inActionCount, resolvedCount };
   }, [totalElements, incidents]);
 
   const copyToClipboard = (text: string) => {
@@ -150,7 +134,7 @@ export const IncidentReportsPage: React.FC = () => {
             Báo Cáo Sự Cố Mặt Đường
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Giám sát toàn bộ phản ánh hiện trường tiếp nhận từ <strong className="text-slate-700 font-semibold">Người dân</strong> và <strong className="text-cyan-700 font-semibold">Camera AI Tuần tra hành trình</strong>.
+            Giám sát toàn bộ phản ánh hiện trường sự cố mặt đường tiếp nhận từ Người dân và Công tác duy tu toàn quốc.
           </p>
         </div>
 
@@ -186,18 +170,6 @@ export const IncidentReportsPage: React.FC = () => {
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex flex-col justify-between">
-          <span className="text-xs text-cyan-800 font-medium flex items-center gap-1.5">
-            <Video className="w-3.5 h-3.5 text-cyan-600" /> Camera AI Tuần tra
-          </span>
-          <div className="flex items-baseline justify-between mt-2">
-            <span className="text-2xl font-bold text-cyan-700 font-mono">{stats.patrolAiCount}</span>
-            <span className="text-[11px] px-2 py-0.5 rounded-full bg-cyan-50 text-cyan-800 border border-cyan-200 font-mono font-medium">
-              Tự động
-            </span>
-          </div>
-        </div>
-
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex flex-col justify-between">
           <span className="text-xs text-blue-800 font-medium flex items-center gap-1.5">
             <User className="w-3.5 h-3.5 text-blue-600" /> Người dân phản ánh
           </span>
@@ -205,6 +177,18 @@ export const IncidentReportsPage: React.FC = () => {
             <span className="text-2xl font-bold text-blue-700 font-mono">{stats.citizenCount}</span>
             <span className="text-[11px] px-2 py-0.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200 font-mono font-medium">
               Cộng đồng
+            </span>
+          </div>
+        </div>
+
+        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex flex-col justify-between">
+          <span className="text-xs text-amber-800 font-medium flex items-center gap-1.5">
+            <Clock className="w-3.5 h-3.5 text-amber-600" /> Đang triển khai xử lý
+          </span>
+          <div className="flex items-baseline justify-between mt-2">
+            <span className="text-2xl font-bold text-amber-700 font-mono">{stats.inActionCount}</span>
+            <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-mono font-medium">
+              Đang làm
             </span>
           </div>
         </div>
@@ -242,45 +226,6 @@ export const IncidentReportsPage: React.FC = () => {
               Tìm kiếm
             </button>
           </form>
-
-          {/* Lọc Nguồn (Tất cả / Người dân / Camera AI) */}
-          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200 shrink-0 w-full md:w-auto">
-            <button
-              type="button"
-              onClick={() => setSourceFilter('ALL')}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all cursor-pointer ${
-                sourceFilter === 'ALL'
-                  ? 'bg-white text-slate-900 font-semibold shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Tất cả nguồn
-            </button>
-            <button
-              type="button"
-              onClick={() => setSourceFilter('PATROL_AI')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all cursor-pointer ${
-                sourceFilter === 'PATROL_AI'
-                  ? 'bg-cyan-600 text-white font-semibold shadow-xs'
-                  : 'text-slate-600 hover:text-cyan-800'
-              }`}
-            >
-              <Video className="w-3.5 h-3.5" />
-              <span>Camera AI</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setSourceFilter('CITIZEN')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all cursor-pointer ${
-                sourceFilter === 'CITIZEN'
-                  ? 'bg-blue-600 text-white font-semibold shadow-xs'
-                  : 'text-slate-600 hover:text-blue-800'
-              }`}
-            >
-              <User className="w-3.5 h-3.5" />
-              <span>Người dân</span>
-            </button>
-          </div>
         </div>
 
         {/* Hàng lọc Phụ: Loại hư hại & Trạng thái */}
@@ -310,20 +255,23 @@ export const IncidentReportsPage: React.FC = () => {
 
           <div className="ml-auto flex items-center gap-2">
             <span className="text-slate-500 font-medium">Loại hư hại:</span>
-            <select
-              value={categoryFilter}
-              onChange={(e) => {
-                setCategoryFilter(e.target.value);
-                setPage(0);
-              }}
-              className="bg-slate-50 border border-slate-200 rounded-md px-2.5 py-1 text-slate-700 focus:outline-none focus:border-blue-500 focus:bg-white"
-            >
-              <option value="ALL">Tất cả loại</option>
-              <option value="POTHOLE">Ổ gà mặt đường</option>
-              <option value="ROAD_CRACK">Nứt mặt đường</option>
-              <option value="ROAD_OBSTACLE">Vật cản giao thông</option>
-              <option value="ROAD_FLOODING">Điểm ngập úng</option>
-            </select>
+            <div className="w-48">
+              <SelectDropdown
+                value={categoryFilter}
+                onChange={(val) => {
+                  setCategoryFilter(val);
+                  setPage(0);
+                }}
+                options={[
+                  { value: 'ALL', label: 'Tất cả loại' },
+                  { value: 'POTHOLE', label: 'Ổ gà mặt đường' },
+                  { value: 'ROAD_CRACK', label: 'Nứt mặt đường' },
+                  { value: 'ROAD_OBSTACLE', label: 'Vật cản giao thông' },
+                  { value: 'ROAD_FLOODING', label: 'Điểm ngập úng' },
+                ]}
+                buttonClassName="py-1"
+              />
+            </div>
           </div>
         </div>
       </div>
@@ -337,7 +285,7 @@ export const IncidentReportsPage: React.FC = () => {
                 <th className="py-3 px-4">Mã Phiếu & ID</th>
                 <th className="py-3 px-4">Hình Ảnh Hiện Trường</th>
                 <th className="py-3 px-4">Vị Trí & Tuyến Đường</th>
-                <th className="py-3 px-4">Nguồn Tiếp Nhận</th>
+                <th className="py-3 px-4">Người Phản Ánh</th>
                 <th className="py-3 px-4">Loại Hư Hại & Mức Độ</th>
                 <th className="py-3 px-4">Độ Tin Cậy AI</th>
                 <th className="py-3 px-4">Trạng Thái Xử Lý</th>
@@ -365,7 +313,6 @@ export const IncidentReportsPage: React.FC = () => {
                 </tr>
               ) : (
                 filteredIncidents.map((inc) => {
-                  const isAiPatrol = isPatrolSource(inc);
                   const sevInfo = SEVERITY_BADGES[inc.severity] || SEVERITY_BADGES.MEDIUM;
                   const confidence = inc.aiDetection?.confidence
                     ? Math.round(inc.aiDetection.confidence * 100)
@@ -413,11 +360,6 @@ export const IncidentReportsPage: React.FC = () => {
                               Không ảnh
                             </div>
                           )}
-                          {isAiPatrol && (
-                            <span className="absolute bottom-0.5 right-0.5 px-1 rounded bg-cyan-900/90 text-[8px] font-mono text-cyan-200 font-semibold">
-                              AI
-                            </span>
-                          )}
                         </div>
                       </td>
 
@@ -436,24 +378,17 @@ export const IncidentReportsPage: React.FC = () => {
                         </div>
                       </td>
 
-                      {/* Cột 4: Nguồn tiếp nhận (Người dân vs Camera AI) */}
+                      {/* Cột 4: Người phản ánh */}
                       <td className="py-3.5 px-4">
-                        {isAiPatrol ? (
-                          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-cyan-50 text-cyan-800 border border-cyan-200 text-[11px] font-semibold">
-                            <Video className="w-3 h-3 text-cyan-600" />
-                            <span>Camera AI Tuần tra</span>
-                          </div>
-                        ) : (
-                          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-50 text-blue-800 border border-blue-200 text-[11px] font-semibold">
-                            <User className="w-3 h-3 text-blue-600" />
-                            <span>{inc.reporterName || 'Người dân'}</span>
-                            {inc.reporterReputationScore !== undefined && (
-                              <span className="text-[9px] px-1 rounded bg-blue-200 text-blue-900 font-mono">
-                                {inc.reporterReputationScore}đ
-                              </span>
-                            )}
-                          </div>
-                        )}
+                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-50 text-blue-800 border border-blue-200 text-[11px] font-semibold">
+                          <User className="w-3 h-3 text-blue-600" />
+                          <span>{inc.reporterName || 'Người dân'}</span>
+                          {inc.reporterReputationScore !== undefined && (
+                            <span className="text-[9px] px-1 rounded bg-blue-200 text-blue-900 font-mono">
+                              {inc.reporterReputationScore}đ
+                            </span>
+                          )}
+                        </div>
                       </td>
 
                       {/* Cột 5: Loại hư hại & Mức độ */}

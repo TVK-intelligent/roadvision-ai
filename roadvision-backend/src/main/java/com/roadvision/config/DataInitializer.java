@@ -1,20 +1,25 @@
 package com.roadvision.config;
 
-import com.roadvision.entity.Incident;
-import com.roadvision.entity.IncidentInspection;
 import com.roadvision.entity.Team;
 import com.roadvision.entity.User;
+import com.roadvision.entity.*;
 import com.roadvision.enums.Role;
 import com.roadvision.enums.TeamType;
+import com.roadvision.enums.*;
 import com.roadvision.repository.IncidentInspectionRepository;
 import com.roadvision.repository.IncidentRepository;
 import com.roadvision.repository.TeamRepository;
 import com.roadvision.repository.UserRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -27,6 +32,9 @@ public class DataInitializer implements CommandLineRunner {
     private final IncidentRepository incidentRepository;
     private final IncidentInspectionRepository incidentInspectionRepository;
     private final PasswordEncoder passwordEncoder;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     public DataInitializer(
             UserRepository userRepository,
@@ -42,336 +50,18 @@ public class DataInitializer implements CommandLineRunner {
         this.passwordEncoder = passwordEncoder;
     }
 
-    @Override
-    public void run(String... args) {
-        log.info("Khởi tạo / Cập nhật tài khoản mẫu với mật khẩu chuẩn '12345678'...");
-
-        // 1. Tài khoản Quản trị viên (Admin)
-        createOrUpdateUser(
-                "admin@roadcare.gov.vn",
-                "KS. Nguyễn Thị Phương Mai (Trưởng Ban Quản Lý Điều Hành)",
-                "0909000001",
-                Role.ROLE_ADMIN,
-                "Quản lý điều hành & Giám sát hạ tầng",
-                null,
-                false
-        );
-
-        // 2. Tài khoản Kỹ thuật viên 4 Khu Quản lý Đường bộ Toàn Quốc
-        User staffKhu1 = createOrUpdateUser(
-                "staff.khu1@roadcare.gov.vn",
-                "Nguyễn Văn Kỹ Thuật (Đội Trưởng Khảo Sát Phía Bắc)",
-                "0909000002",
-                Role.ROLE_STAFF,
-                "Khảo sát hiện trường & Đo đạc rạn nứt, ổ gà",
-                null,
-                true
-        );
-
-        User staffKhu2 = createOrUpdateUser(
-                "staff.khu2@roadcare.gov.vn",
-                "Lê Văn Miền Trung (Đội Trưởng Ứng Cứu Khẩn Cấp)",
-                "0909000003",
-                Role.ROLE_STAFF,
-                "Ứng cứu sạt lở, ngập úng & chướng ngại vật",
-                null,
-                true
-        );
-
-        User staffKhu3 = createOrUpdateUser(
-                "staff.khu3@roadcare.gov.vn",
-                "Trần Văn Hiện Trường (Kỹ thuật viên Khảo sát QL14)",
-                "0909000004",
-                Role.ROLE_STAFF,
-                "Khảo sát hiện trạng mặt đường & trắc địa",
-                null,
-                true
-        );
-
-        User staffKhu4 = createOrUpdateUser(
-                "staff.khu4@roadcare.gov.vn",
-                "Phạm Văn Phương Nam (Đội Trưởng Thi Công Phía Nam)",
-                "0909000005",
-                Role.ROLE_STAFF,
-                "Thi công cào bóc thảm nhựa nóng & hoàn thiện mặt đường",
-                null,
-                true
-        );
-
-        // Alias tương thích cũ
-        createOrUpdateUser(
-                "staff.nguyen@roadcare.gov.vn",
-                "Nguyễn Văn Kỹ Thuật (Đội Cơ Động - Khu QLĐB I)",
-                "0909000002",
-                Role.ROLE_STAFF,
-                "Khảo sát hiện trường & Cơ động phản ứng nhanh",
-                null,
-                false
-        );
-
-        // Thêm các nhân viên chuyên trách thành viên kèm theo của các tổ đội
-        User staffMember1 = createOrUpdateUser(
-                "staff.member1@roadcare.gov.vn",
-                "Hoàng Đình Hải (Kỹ thuật viên Thảm nhựa nóng)",
-                "0909000011",
-                Role.ROLE_STAFF,
-                "Vận hành máy rải thảm bê tông nhựa & đầm nén",
-                null,
-                false
-        );
-
-        User staffMember2 = createOrUpdateUser(
-                "staff.member2@roadcare.gov.vn",
-                "Đỗ Quốc Tuấn (Kỹ thuật viên Trắc địa & Bay Flycam)",
-                "0909000012",
-                Role.ROLE_STAFF,
-                "Flycam khảo sát & Đo vẽ bình đồ sự cố",
-                null,
-                false
-        );
-
-        User staffMember3 = createOrUpdateUser(
-                "staff.member3@roadcare.gov.vn",
-                "Vũ Minh Hoàng (Kỹ thuật viên Kiểm định kết cấu đường)",
-                "0909000013",
-                Role.ROLE_STAFF,
-                "Đo độ sâu hố sụt & Thẩm định rạn nứt mặt đường",
-                null,
-                false
-        );
-
-        User staffMember4 = createOrUpdateUser(
-                "staff.member4@roadcare.gov.vn",
-                "Phan Thành Nam (Kỹ thuật viên Cứu hộ & Giải phóng chướng ngại vật)",
-                "0909000014",
-                Role.ROLE_STAFF,
-                "Cắt tỉa cây đổ, cẩu kéo vật cản & phân luồng khẩn cấp",
-                null,
-                false
-        );
-
-        User staffMember5 = createOrUpdateUser(
-                "staff.member5@roadcare.gov.vn",
-                "Trịnh Quốc Hùng (Kỹ thuật viên Bơm tiêu úng & Chống sạt trượt)",
-                "0909000015",
-                Role.ROLE_STAFF,
-                "Vận hành máy bơm công suất lớn & xử lý sạt trượt đèo dốc",
-                null,
-                false
-        );
-
-        User staffMember6 = createOrUpdateUser(
-                "staff.member6@roadcare.gov.vn",
-                "Nguyễn Công Bằng (Kỹ thuật viên Trắc địa đèo dốc)",
-                "0909000016",
-                Role.ROLE_STAFF,
-                "Đo vẽ cao độ mặt đường, rãnh xói & taluy âm",
-                null,
-                false
-        );
-
-        User staffMember7 = createOrUpdateUser(
-                "staff.member7@roadcare.gov.vn",
-                "Mai Xuân Thắng (Kỹ thuật viên Khảo sát lún nứt QL14)",
-                "0909000017",
-                Role.ROLE_STAFF,
-                "Khảo sát hiện trường & Lập biên bản đo đạc hư hại",
-                null,
-                false
-        );
-
-        User staffMember8 = createOrUpdateUser(
-                "staff.member8@roadcare.gov.vn",
-                "Đinh Văn Trọng (Kỹ thuật viên Cào bóc mặt đường)",
-                "0909000018",
-                Role.ROLE_STAFF,
-                "Vận hành máy cào bóc bê tông nhựa & tái chế nguội",
-                null,
-                false
-        );
-
-        User staffMember9 = createOrUpdateUser(
-                "staff.member9@roadcare.gov.vn",
-                "Bùi Anh Khoa (Kỹ thuật viên An toàn giao thông & Thi công)",
-                "0909000019",
-                Role.ROLE_STAFF,
-                "Bố trí rào chắn an toàn, biển cảnh báo & đầm nén vá víu",
-                null,
-                false
-        );
-
-        User staffMember10 = createOrUpdateUser(
-                "staff.member10@roadcare.gov.vn",
-                "Nguyễn Hữu Trí (Đội Trưởng Khảo Sát Ba Đình)",
-                "0909000020",
-                Role.ROLE_STAFF,
-                "Trắc địa đô thị & Đo vẽ bình đồ sự cố",
-                null,
-                true
-        );
-
-        User staffMember11 = createOrUpdateUser(
-                "staff.member11@roadcare.gov.vn",
-                "Lê Tuấn Anh (Kỹ thuật viên Khảo sát Ba Đình)",
-                "0909000021",
-                Role.ROLE_STAFF,
-                "Đo kích thước hình học hố sụt & nứt mặt đường",
-                null,
-                false
-        );
-
-        User staffMember12 = createOrUpdateUser(
-                "staff.member12@roadcare.gov.vn",
-                "Trần Quang Đăng (Đội Trưởng Thi Công Thanh Xuân)",
-                "0909000022",
-                Role.ROLE_STAFF,
-                "Chỉ huy cơ giới hóa thảm nhựa & lu lèn",
-                null,
-                true
-        );
-
-        User staffMember13 = createOrUpdateUser(
-                "staff.member13@roadcare.gov.vn",
-                "Vũ Đình Cường (Kỹ thuật viên Thi công Thanh Xuân)",
-                "0909000023",
-                Role.ROLE_STAFF,
-                "Vận hành xe tưới nhựa dính bám & đầm cóc",
-                null,
-                false
-        );
-
-        User staffMember14 = createOrUpdateUser(
-                "staff.member14@roadcare.gov.vn",
-                "Hoàng Trọng Nghĩa (Đội Trưởng Thi Công Ba Đình)",
-                "0909000024",
-                Role.ROLE_STAFF,
-                "Chỉ huy duy tu vá víu & bảo trì hoàn thiện",
-                null,
-                true
-        );
-
-        User staffMember15 = createOrUpdateUser(
-                "staff.member15@roadcare.gov.vn",
-                "Phạm Duy Khánh (Kỹ thuật viên Thi công Ba Đình)",
-                "0909000025",
-                Role.ROLE_STAFF,
-                "Cân chỉnh nắp hố ga & đan rãnh thoát nước",
-                null,
-                false
-        );
-
-        // 2.3 Tài khoản Tổ Tuần Tra Tuyến Đường (Camera AI)
-        User patrolLeader1 = createOrUpdateUser(
-                "patrol.khu1@roadcare.gov.vn",
-                "Trần Tuần Kiểm (Đội Trưởng Tuần Tra Phía Bắc)",
-                "0909000031",
-                Role.ROLE_STAFF,
-                "Tuần tra Camera AI hành trình & Lập sổ tuần đường",
-                null,
-                true
-        );
-        User patrolMember1 = createOrUpdateUser(
-                "patrol.member1@roadcare.gov.vn",
-                "Ngô Văn Lái Xe (Tuần Tra Phía Bắc)",
-                "0909000032",
-                Role.ROLE_STAFF,
-                "Vận hành xe tuần đường & thiết bị ghi hình AI",
-                null,
-                false
-        );
-
-        User patrolLeader2 = createOrUpdateUser(
-                "patrol.khu2@roadcare.gov.vn",
-                "Lê Tuần Tuyến (Đội Trưởng Tuần Tra Phía Nam)",
-                "0909000033",
-                Role.ROLE_STAFF,
-                "Tuần tra Camera AI hành trình & Lập sổ tuần đường",
-                null,
-                true
-        );
-        User patrolMember2 = createOrUpdateUser(
-                "patrol.member2@roadcare.gov.vn",
-                "Bùi Văn Lái Xe (Tuần Tra Phía Nam)",
-                "0909000034",
-                Role.ROLE_STAFF,
-                "Vận hành xe tuần đường & thiết bị ghi hình AI",
-                null,
-                false
-        );
-
-        User patrolLeader3 = createOrUpdateUser(
-                "patrol.khu3@roadcare.gov.vn",
-                "Phạm Camera (Đội Trưởng Tuần Tra Phía Đông)",
-                "0909000035",
-                Role.ROLE_STAFF,
-                "Tuần tra Camera AI hành trình & Lập sổ tuần đường",
-                null,
-                true
-        );
-        User patrolMember3 = createOrUpdateUser(
-                "patrol.member3@roadcare.gov.vn",
-                "Đinh Văn Lái Xe (Tuần Tra Phía Đông)",
-                "0909000036",
-                Role.ROLE_STAFF,
-                "Vận hành xe tuần đường & thiết bị ghi hình AI",
-                null,
-                false
-        );
-
-        User patrolLeader4 = createOrUpdateUser(
-                "patrol.khu4@roadcare.gov.vn",
-                "Hoàng Hành Trình (Đội Trưởng Tuần Tra Phía Tây)",
-                "0909000037",
-                Role.ROLE_STAFF,
-                "Tuần tra Camera AI hành trình & Lập sổ tuần đường",
-                null,
-                true
-        );
-        User patrolMember4 = createOrUpdateUser(
-                "patrol.member4@roadcare.gov.vn",
-                "Trương Văn Lái Xe (Tuần Tra Phía Tây)",
-                "0909000038",
-                Role.ROLE_STAFF,
-                "Vận hành xe tuần đường & thiết bị ghi hình AI",
-                null,
-                false
-        );
-
-        // 3. Tài khoản Công dân (Citizen)
-        createOrUpdateUser(
-                "citizen.an@gmail.com",
-                "Lê Hoàng An",
-                "0912345678",
-                Role.ROLE_CITIZEN,
-                null,
-                null,
-                false
-        );
-
-        // 4. Khởi tạo / Cập nhật 13 Tổ đội chuyên trách Hà Nội
-        initTeamsAndMembers(
-                patrolLeader1, patrolLeader2, patrolLeader3, patrolLeader4,
-                patrolMember1, patrolMember2, patrolMember3, patrolMember4,
-                staffKhu1, staffKhu2, staffKhu3, staffKhu4,
-                staffMember1, staffMember2, staffMember3, staffMember4,
-                staffMember5, staffMember6, staffMember7, staffMember8, staffMember9,
-                staffMember10, staffMember11, staffMember12, staffMember13, staffMember14, staffMember15
-        );
-
-        // 5. Khởi tạo dữ liệu đầy đủ cho 33 tỉnh thành còn lại (đạt độ phủ toàn quốc 34/34 tỉnh/thành)
-        initNational34Provinces();
-
-        log.info("Khởi tạo tài khoản hệ thống & hoàn tất phủ sóng đầy đủ 34 tỉnh thành toàn quốc! Mật khẩu mẫu: 12345678");
-    }
-
     private record ProvinceSeed(String id, String name, String shortName, double lat, double lng, String address) {}
 
-    private static final List<ProvinceSeed> PROVINCES_33 = List.of(
+    private static final List<ProvinceSeed> PROVINCES_34 = List.of(
+            // 6 Thành phố trực thuộc Trung ương
+            new ProvinceSeed("HANOI", "TP. Hà Nội", "Hà Nội", 21.0285, 105.8542, "Số 1 Hoàng Diệu, Phường Điện Biên, Quận Ba Đình, TP. Hà Nội"),
             new ProvinceSeed("TPHCM", "TP. Hồ Chí Minh", "TP. Hồ Chí Minh", 10.7769, 106.7009, "Số 86 Lê Thánh Tôn, Quận 1, TP. Hồ Chí Minh"),
             new ProvinceSeed("HAIPHONG", "TP. Hải Phòng", "Hải Phòng", 20.8449, 106.6881, "Số 18 Hoàng Diệu, Quận Hồng Bàng, TP. Hải Phòng"),
             new ProvinceSeed("DANANG", "TP. Đà Nẵng", "Đà Nẵng", 16.0712, 108.2205, "Số 24 Trần Phú, Quận Hải Châu, TP. Đà Nẵng"),
             new ProvinceSeed("CANTHO", "TP. Cần Thơ", "Cần Thơ", 10.0452, 105.7469, "Số 1 Đại lộ Hòa Bình, Quận Ninh Kiều, TP. Cần Thơ"),
             new ProvinceSeed("HUE", "TP. Huế", "Huế", 16.4637, 107.5909, "Số 14 Lê Lợi, Phường Vĩnh Ninh, TP. Huế"),
+
+            // 9 Tỉnh giữ nguyên hiện trạng
             new ProvinceSeed("LAICHAU", "Tỉnh Lai Châu", "Lai Châu", 22.3964, 103.4684, "Đường Trần Phú, Phường Tân Phong, TP. Lai Châu"),
             new ProvinceSeed("DIENBIEN", "Tỉnh Điện Biên", "Điện Biên", 21.3857, 103.0188, "Đường Võ Nguyên Giáp, Phường Mường Thanh, TP. Điện Biên Phủ"),
             new ProvinceSeed("SONLA", "Tỉnh Sơn La", "Sơn La", 21.3283, 103.9148, "Đường Hoàng Quốc Việt, Phường Chiềng Cơi, TP. Sơn La"),
@@ -381,6 +71,8 @@ public class DataInitializer implements CommandLineRunner {
             new ProvinceSeed("THANHHOA", "Tỉnh Thanh Hóa", "Thanh Hóa", 19.8067, 105.7852, "Đại lộ Lê Lợi, Phường Điện Biên, TP. Thanh Hóa"),
             new ProvinceSeed("NGHEAN", "Tỉnh Nghệ An", "Nghệ An", 18.6734, 105.6813, "Đường Trường Thi, Phường Trường Thi, TP. Vinh"),
             new ProvinceSeed("HATINH", "Tỉnh Hà Tĩnh", "Hà Tĩnh", 18.3432, 105.9059, "Đường Phan Đình Phùng, Phường Nam Hà, TP. Hà Tĩnh"),
+
+            // 19 Tỉnh hình thành sau khi sáp nhập / hợp nhất
             new ProvinceSeed("TUYENQUANG", "Tỉnh Tuyên Quang (Hà Giang - Tuyên Quang)", "Tuyên Quang", 21.8236, 105.2144, "Đường Bình Thuận, Phường Tân Quang, TP. Tuyên Quang"),
             new ProvinceSeed("LAOCAI", "Tỉnh Lào Cai (Lào Cai - Yên Bái)", "Lào Cai", 22.4856, 103.9707, "Đường Hoàng Liên, Phường Cốc Lếu, TP. Lào Cai"),
             new ProvinceSeed("THAINGUYEN", "Tỉnh Thái Nguyên (Bắc Kạn - Thái Nguyên)", "Thái Nguyên", 21.5942, 105.8482, "Đường Đội Cấn, Phường Trưng Vương, TP. Thái Nguyên"),
@@ -402,263 +94,366 @@ public class DataInitializer implements CommandLineRunner {
             new ProvinceSeed("CAMAU", "Tỉnh Cà Mau (Bạc Liêu - Cà Mau)", "Cà Mau", 9.1768, 105.1500, "Đường Trần Hưng Đạo, Phường 5, TP. Cà Mau")
     );
 
-    private void initNational34Provinces() {
-        log.info("Đang kiểm tra và khởi tạo dữ liệu tổ đội & nhân sự cho toàn bộ 34 tỉnh thành...");
-        int userIdx = 100;
-        for (ProvinceSeed p : PROVINCES_33) {
-            String team1Name = "Đội Khảo Sát & Duy Tu - " + p.shortName();
-            String team2Name = "Đội Thi Công Sửa Chữa - " + p.shortName();
+    private record SectorConfig(int index, String name, double latOffset, double lngOffset, String areaDesc) {}
 
-            User lead1 = createOrUpdateUser(
-                    "leader." + p.id().toLowerCase() + "@roadcare.gov.vn",
-                    "KS. Nguyễn Văn " + p.shortName() + " (Đội Trưởng Khảo Sát)",
-                    "0909" + String.format("%06d", userIdx++),
-                    Role.ROLE_STAFF,
-                    "Khảo sát hiện trường & Đo đạc rạn nứt, ổ gà",
-                    null,
-                    true
-            );
-            User mem1 = createOrUpdateUser(
-                    "staff." + p.id().toLowerCase() + "1@roadcare.gov.vn",
-                    "Trần Văn " + p.shortName() + " (Kỹ thuật viên Khảo Sát)",
-                    "0909" + String.format("%06d", userIdx++),
-                    Role.ROLE_STAFF,
-                    "Flycam khảo sát & Đo vẽ bình đồ sự cố",
-                    null,
-                    false
-            );
+    private static final List<SectorConfig> SECTORS = List.of(
+            new SectorConfig(1, "Bắc & Trung tâm", 0.025, 0.005, "Khu vực Phía Bắc & Trung tâm"),
+            new SectorConfig(2, "Phía Nam", -0.030, -0.015, "Khu vực Phía Nam"),
+            new SectorConfig(3, "Phía Đông", 0.010, 0.035, "Khu vực Phía Đông"),
+            new SectorConfig(4, "Phía Tây", -0.015, -0.035, "Khu vực Phía Tây")
+    );
 
-            Team t1 = createOrUpdateTeam(
-                    team1Name,
-                    TeamType.INSPECTION,
-                    p.id(),
-                    p.name(),
-                    "Phụ trách tuần tra, khảo sát kỹ thuật, đo đạc nứt sụt và kiểm tra an toàn kết cấu đường bộ tại " + p.name() + ".",
-                    p.lat(), p.lng(),
-                    p.address(),
-                    lead1
-            );
-            assignUserToTeam(mem1, t1, false);
+    private static final String[] LAST_NAMES = {
+            "Nguyễn", "Trần", "Lê", "Phạm", "Hoàng", "Huỳnh", "Phan", "Vũ", "Võ", "Đặng", "Bùi", "Đỗ", "Hồ", "Ngô", "Dương", "Lý"
+    };
 
-            User lead2 = createOrUpdateUser(
-                    "tc." + p.id().toLowerCase() + "@roadcare.gov.vn",
-                    "KS. Lê Hoàng " + p.shortName() + " (Đội Trưởng Thi Công)",
-                    "0908" + String.format("%06d", userIdx++),
-                    Role.ROLE_STAFF,
-                    "Thi công cào bóc thảm nhựa nóng & hoàn thiện mặt đường",
-                    null,
-                    true
-            );
-            User mem2 = createOrUpdateUser(
-                    "staff." + p.id().toLowerCase() + "2@roadcare.gov.vn",
-                    "Phạm Quốc " + p.shortName() + " (Kỹ thuật viên Thi Công)",
-                    "0908" + String.format("%06d", userIdx++),
-                    Role.ROLE_STAFF,
-                    "Vận hành máy rải thảm bê tông nhựa & đầm nén",
-                    null,
-                    false
-            );
+    private static final String[] MIDDLE_NAMES = {
+            "Văn", "Hữu", "Đình", "Quang", "Minh", "Quốc", "Đức", "Thành", "Tuấn", "Hải", "Xuân", "Thanh", "Công", "Trọng", "Duy", "Anh"
+    };
 
-            Team t2 = createOrUpdateTeam(
-                    team2Name,
-                    TeamType.CONSTRUCTION,
-                    p.id(),
-                    p.name(),
-                    "Thi công cào bóc thảm nhựa nóng polymer, cơ giới hóa lu lèn và bảo trì hoàn thiện mặt đường tại " + p.name() + ".",
-                    p.lat() + 0.005, p.lng() + 0.005,
-                    p.address(),
-                    lead2
-            );
-            assignUserToTeam(mem2, t2, false);
-        }
-        log.info("Đã đồng bộ hóa thành công dữ liệu tổ đội & nhân sự cho 34/34 tỉnh thành toàn quốc!");
+    private static final String[] FIRST_NAMES = {
+            "An", "Bình", "Cường", "Dũng", "Đạt", "Hải", "Hiếu", "Hoàng", "Hùng", "Huy",
+            "Khánh", "Khoa", "Kiên", "Long", "Minh", "Nam", "Nghĩa", "Phong", "Phúc", "Quân",
+            "Sơn", "Thắng", "Thịnh", "Thông", "Toàn", "Trí", "Trung", "Tuấn", "Tùng", "Việt"
+    };
+
+    private String generateFullName(int seed, boolean isLeader) {
+        String last = LAST_NAMES[Math.abs(seed) % LAST_NAMES.length];
+        String mid = MIDDLE_NAMES[Math.abs(seed * 7 + 3) % MIDDLE_NAMES.length];
+        String first = FIRST_NAMES[Math.abs(seed * 13 + 5) % FIRST_NAMES.length];
+        return (isLeader ? "KS. " : "") + last + " " + mid + " " + first;
     }
 
-    private void initTeamsAndMembers(
-            User pLeader1, User pLeader2, User pLeader3, User pLeader4,
-            User pM1, User pM2, User pM3, User pM4,
-            User leader1, User leader2, User leader3, User leader4,
-            User m1, User m2, User m3, User m4, User m5, User m6, User m7, User m8, User m9,
-            User m10, User m11, User m12, User m13, User m14, User m15
-    ) {
-        log.info("Khởi tạo danh sách 13 tổ đội chuyên trách trọng điểm Hà Nội...");
+    @Override
+    @Transactional
+    public void run(String... args) {
+        log.info("Bắt đầu khởi tạo hệ thống 34 tỉnh thành toàn quốc (mỗi tỉnh 4 đội khảo sát + 4 đội thi công)...");
 
-        // ==========================================
-        // NHÓM 1: 4 TỔ TUẦN TRA TUYẾN ĐƯỜNG (PATROL - CAMERA AI)
-        // ==========================================
-        // P1. TỔ TUẦN TRA 1 - PHÍA BẮC
-        Team p1 = createOrUpdateTeam(
-                "Tổ Tuần Tra 1 - Phía Bắc",
-                TeamType.PATROL,
-                "Quận Cầu Giấy, Tây Hồ, Bắc Từ Liêm (Trục Phạm Văn Đồng - Võ Chí Công - QL32)",
-                "Phía Bắc Hà Nội",
-                "Tuần tra mặt đường bằng camera AI hành trình liên tục, phát hiện sớm ổ gà, rạn nứt, ngập úng tuyến cửa ngõ phía Bắc.",
-                21.0550, 105.7820,
-                "Số 136 Phạm Văn Đồng, Quận Bắc Từ Liêm, Hà Nội",
-                pLeader1
+        // 1. Khởi tạo tài khoản Quản trị viên (Admin) & Công dân mẫu (Citizen)
+        User admin = createOrUpdateUser(
+                "admin@roadcare.gov.vn",
+                "KS. Nguyễn Thị Phương Mai (Trưởng Ban Quản Lý Điều Hành)",
+                "0909000001",
+                Role.ROLE_ADMIN,
+                "Quản lý điều hành & Giám sát hạ tầng",
+                null,
+                false,
+                null,
+                null
         );
-        assignUserToTeam(pM1, p1, false);
 
-        // P2. TỔ TUẦN TRA 2 - PHÍA NAM
-        Team p2 = createOrUpdateTeam(
-                "Tổ Tuần Tra 2 - Phía Nam",
-                TeamType.PATROL,
-                "Quận Thanh Xuân, Hoàng Mai, Hà Đông (Trục Giải Phóng - QL1A - Quang Trung)",
-                "Phía Nam Hà Nội",
-                "Tuần tra lưu động bằng camera AI dọc trục giao thông trọng điểm phía Nam và cửa ngõ Quốc lộ 1A.",
-                20.9780, 105.8420,
-                "Số 885 Giải Phóng, Quận Hoàng Mai, Hà Nội",
-                pLeader2
-        );
-        assignUserToTeam(pM2, p2, false);
+        User citizenAn = createOrUpdateCitizen("citizen.an@gmail.com", "Lê Hoàng An", "0912345678", 850);
+        User citizenHung = createOrUpdateCitizen("citizen.hung@gmail.com", "Nguyễn Văn Hùng", "0912345671", 980);
+        User citizenLinh = createOrUpdateCitizen("citizen.linh@gmail.com", "Trần Thị Mai Linh", "0912345672", 920);
+        createOrUpdateCitizen("citizen.bao@gmail.com", "Phạm Quốc Bảo", "0912345673", 800);
+        createOrUpdateCitizen("citizen.trang@gmail.com", "Đặng Thu Trang", "0912345674", 650);
 
-        // P3. TỔ TUẦN TRA 3 - PHÍA ĐÔNG
-        Team p3 = createOrUpdateTeam(
-                "Tổ Tuần Tra 3 - Phía Đông",
-                TeamType.PATROL,
-                "Quận Long Biên, Gia Lâm, Hoàn Kiếm (Trục QL5 - Cầu Vĩnh Tuy - Nguyễn Văn Cừ)",
-                "Phía Đông Hà Nội",
-                "Tuần tra giám sát chất lượng mặt đường cầu vượt sông Hồng, đường cao tốc Hà Nội - Hải Phòng và QL5.",
-                21.0480, 105.8860,
-                "Số 350 Nguyễn Văn Cừ, Quận Long Biên, Hà Nội",
-                pLeader3
-        );
-        assignUserToTeam(pM3, p3, false);
+        // 2. Khởi tạo toàn bộ 34 tỉnh x 8 tổ đội = 272 tổ đội và 544 cán bộ kỹ thuật
+        seedAll34Provinces();
 
-        // P4. TỔ TUẦN TRA 4 - PHÍA TÂY
-        Team p4 = createOrUpdateTeam(
-                "Tổ Tuần Tra 4 - Phía Tây",
-                TeamType.PATROL,
-                "Quận Nam Từ Liêm, Hoài Đức (Trục Đại Lộ Thăng Long - Vành Đai 3 - Lê Trọng Tấn)",
-                "Phía Tây Hà Nội",
-                "Tuần tra cao tốc đô thị Đại Lộ Thăng Long và tuyến Vành đai 3 trên cao, phát hiện chướng ngại vật rơi vãi và ổ gà tốc độ cao.",
-                21.0080, 105.7650,
-                "Km 4 Đại Lộ Thăng Long, Quận Nam Từ Liêm, Hà Nội",
-                pLeader4
-        );
-        assignUserToTeam(pM4, p4, false);
+        // 3. Dọn dẹp tài khoản cũ (khu 1, 2, 3, 4, tuần tra cũ, staff cũ) và các tổ đội không còn thuộc chuẩn 34 tỉnh
+        cleanUpOldAccountsAndTeams(admin, citizenAn);
 
-        // ==========================================
-        // NHÓM 2: 4 TỔ KHẢO SÁT & ĐÁNH GIÁ KỸ THUẬT (INSPECTION)
-        // ==========================================
+        // 4. Khởi tạo & chuẩn hóa bộ 12 sự cố mẫu 100% tại Hà Nội (Full 7 giai đoạn vòng đời)
+        seedStandardHanoiIncidents(admin, citizenAn, citizenHung, citizenLinh);
 
-        // 1. TỔ KHẢO SÁT 1 - CẦU GIẤY
-        Team t1 = createOrUpdateTeam(
-                "Tổ Khảo Sát 1 - Cầu Giấy",
-                TeamType.INSPECTION,
-                "Quận Cầu Giấy (Trục Cầu Giấy - Xuân Thủy - Duy Tân)",
-                "Cầu Giấy, Hà Nội",
-                "Tiếp cận hiện trường trong 15-20 phút, đo đạc kích thước hố sụt, trắc địa nứt lún và bay flycam.",
-                21.0333, 105.7939,
-                "Số 68 Cầu Giấy, Quận Cầu Giấy, Hà Nội",
-                leader1
-        );
-        assignUserToTeam(m2, t1, false);
+        log.info("Hoàn tất thiết lập cơ sở dữ liệu: 34 tỉnh thành phủ sóng 100%, 272 tổ đội (4 khảo sát + 4 thi công mỗi tỉnh). Mật khẩu mặc định: 12345678");
+    }
 
-        // 2. TỔ KHẢO SÁT 2 - ĐỐNG ĐA
-        Team t2 = createOrUpdateTeam(
-                "Tổ Khảo Sát 2 - Đống Đa",
-                TeamType.INSPECTION,
-                "Quận Đống Đa (Trục Xã Đàn - Tôn Đức Thắng - Thái Hà)",
-                "Đống Đa, Hà Nội",
-                "Kiểm định kết cấu nứt vỡ mặt đường, đo độ sâu hố ga và lập biên bản kỹ thuật số.",
-                21.0181, 105.8272,
-                "Số 226 Xã Đàn, Quận Đống Đa, Hà Nội",
-                leader3
-        );
-        assignUserToTeam(m3, t2, false);
+    private void seedAll34Provinces() {
+        log.info("Tiến hành khởi tạo / đồng bộ 272 tổ đội và 544 cán bộ chuyên trách cho 34 tỉnh thành...");
 
-        // 3. TỔ KHẢO SÁT 3 - THANH XUÂN
-        Team t3 = createOrUpdateTeam(
-                "Tổ Khảo Sát 3 - Thanh Xuân",
-                TeamType.INSPECTION,
-                "Quận Thanh Xuân (Trục Nguyễn Trãi - Khuất Duy Tiến - Lê Văn Lương)",
-                "Thanh Xuân, Hà Nội",
-                "Khảo sát hiện trạng trồi lún vệt bánh xe, nứt mai rùa trục giao thông huyết mạch Tây Nam.",
-                20.9980, 105.8083,
-                "Số 312 Nguyễn Trãi, Quận Thanh Xuân, Hà Nội",
-                m6
-        );
-        assignUserToTeam(m7, t3, false);
+        int provIdx = 0;
+        for (ProvinceSeed p : PROVINCES_34) {
+            provIdx++;
+            for (SectorConfig sec : SECTORS) {
+                int secIdx = sec.index();
 
-        // 4. TỔ KHẢO SÁT 4 - BA ĐÌNH
-        Team t4 = createOrUpdateTeam(
-                "Tổ Khảo Sát 4 - Ba Đình",
-                TeamType.INSPECTION,
-                "Quận Ba Đình (Trục Kim Mã - Liễu Giai - Giảng Võ)",
-                "Ba Đình, Hà Nội",
-                "Khảo sát địa bàn trung tâm hành chính, bảo đảm an toàn giao thông và mỹ quan đô thị.",
-                21.0341, 105.8239,
-                "Số 12 Kim Mã, Quận Ba Đình, Hà Nội",
-                m10
-        );
-        assignUserToTeam(m11, t4, false);
+                // -----------------------------------------------------------------
+                // A. ĐỘI KHẢO SÁT (INSPECTION) - Sector secIdx
+                // -----------------------------------------------------------------
+                String ksTeamName = "Đội Khảo Sát " + secIdx + " (" + sec.name() + ") - " + p.shortName();
+                String ksLeaderEmail = "ks." + p.id().toLowerCase() + "." + secIdx + "@roadcare.gov.vn";
+                String ksMemberEmail = "staff." + p.id().toLowerCase() + ".ks" + secIdx + "@roadcare.gov.vn";
 
-        // 5. TỔ THI CÔNG 1 - CẦU GIẤY
-        Team t5 = createOrUpdateTeam(
-                "Tổ Thi Công 1 - Cầu Giấy",
-                TeamType.CONSTRUCTION,
-                "Quận Cầu Giấy (Trục Phạm Hùng - Duy Tân - Trần Thái Tông)",
-                "Cầu Giấy, Hà Nội",
-                "Trang bị máy cào bóc 1m, xe rải thảm bê tông nhựa nóng polymer và lu rung 10 tấn.",
-                21.0315, 105.7836,
-                "Ngõ 19 Duy Tân, Quận Cầu Giấy, Hà Nội",
-                leader4
-        );
-        assignUserToTeam(m1, t5, false);
+                int ksSeed = provIdx * 100 + secIdx * 10 + 1;
+                String ksLeaderName = generateFullName(ksSeed, true) + " (Đội Trưởng Khảo Sát " + secIdx + " - " + p.shortName() + ")";
+                String ksMemberName = generateFullName(ksSeed + 5, false) + " (Kỹ thuật viên Khảo Sát " + secIdx + " - " + p.shortName() + ")";
 
-        // 6. TỔ THI CÔNG 2 - ĐỐNG ĐA
-        Team t6 = createOrUpdateTeam(
-                "Tổ Thi Công 2 - Đống Đa",
-                TeamType.CONSTRUCTION,
-                "Quận Đống Đa (Trục Đường Láng - Láng Hạ - Tây Sơn)",
-                "Đống Đa, Hà Nội",
-                "Đội cơ động vá nhanh ổ gà, sửa chữa vết nứt kết cấu và cân chỉnh nắp hố ga phẳng êm thuận.",
-                21.0156, 105.8142,
-                "Số 89 Láng Hạ, Quận Đống Đa, Hà Nội",
-                m8
-        );
-        assignUserToTeam(m9, t6, false);
+                String ksPhoneLeader = String.format("0909%02d%02d01", provIdx, secIdx);
+                String ksPhoneMember = String.format("0909%02d%02d02", provIdx, secIdx);
 
-        // 7. TỔ THI CÔNG 3 - THANH XUÂN
-        Team t7 = createOrUpdateTeam(
-                "Tổ Thi Công 3 - Thanh Xuân",
-                TeamType.CONSTRUCTION,
-                "Quận Thanh Xuân (Trục Vành Đai 3 dưới thấp - Trường Chinh)",
-                "Thanh Xuân, Hà Nội",
-                "Thi công cào bóc hoàn trả mặt đường cao tốc và đường đô thị quá tải trọng.",
-                20.9912, 105.8175,
-                "Số 18 Vũ Tông Phan, Quận Thanh Xuân, Hà Nội",
-                m12
-        );
-        assignUserToTeam(m13, t7, false);
+                User ksLeader = createOrUpdateUser(
+                        ksLeaderEmail,
+                        ksLeaderName,
+                        ksPhoneLeader,
+                        Role.ROLE_STAFF,
+                        "Khảo sát hiện trường & Đo đạc rạn nứt, ổ gà",
+                        null,
+                        true,
+                        p.id(),
+                        sec.areaDesc() + " - " + p.shortName()
+                );
 
-        // 8. TỔ THI CÔNG 4 - BA ĐÌNH
-        Team t8 = createOrUpdateTeam(
-                "Tổ Thi Công 4 - Ba Đình",
-                TeamType.CONSTRUCTION,
-                "Quận Ba Đình (Trục Đội Cấn - Hoàng Hoa Thám - Nguyễn Thái Học)",
-                "Ba Đình, Hà Nội",
-                "Thi công hoàn thiện bê tông nhựa chặt, xử lý mép nối và bảo đảm chất lượng nghiêm ngặt.",
-                21.0368, 105.8295,
-                "Số 45 Đội Cấn, Quận Ba Đình, Hà Nội",
-                m14
-        );
-        assignUserToTeam(m15, t8, false);
+                User ksMember = createOrUpdateUser(
+                        ksMemberEmail,
+                        ksMemberName,
+                        ksPhoneMember,
+                        Role.ROLE_STAFF,
+                        "Trắc địa Flycam & Đo vẽ bình đồ sự cố",
+                        null,
+                        false,
+                        p.id(),
+                        sec.areaDesc() + " - " + p.shortName()
+                );
 
-        // 9. ĐỘI CỨU HỘ KHẨN CẤP HÀ NỘI
-        Team t9 = createOrUpdateTeam(
-                "Đội Cứu Hộ Khẩn Cấp Hà Nội",
-                TeamType.EMERGENCY,
-                "Toàn thành phố Hà Nội (Cơ động Nút giao Vành Đai 3 - Đại Lộ Thăng Long)",
-                "Hà Nội (Khẩn cấp 24/7)",
-                "Đội trực chiến 24/7, chuyên xử lý sự cố CRITICAL trong 4 giờ: cây đổ, ngập hầm chui, hố sụt lớn.",
-                21.0022, 105.7895,
-                "Nút giao Đại Lộ Thăng Long & Vành Đai 3, Hà Nội",
-                leader2
-        );
-        assignUserToTeam(m4, t9, false);
-        assignUserToTeam(m5, t9, false);
+                double ksLat = p.lat() + sec.latOffset();
+                double ksLng = p.lng() + sec.lngOffset();
+                String ksAddress = "Trạm Khảo Sát Kỹ Thuật " + sec.name() + ", " + p.address();
+
+                Team ksTeam = createOrUpdateTeam(
+                        ksTeamName,
+                        TeamType.INSPECTION,
+                        p.id(),
+                        sec.areaDesc() + " - " + p.shortName(),
+                        "Đội chuyên trách khảo sát kỹ thuật hiện trường, trắc địa nứt lún, đo đạc kích thước hình học hố sụt và thẩm định hạ tầng tại địa bàn " + sec.name() + ", " + p.name() + ".",
+                        ksLat,
+                        ksLng,
+                        ksAddress,
+                        ksLeader
+                );
+
+                assignUserToTeam(ksMember, ksTeam, false);
+
+                // -----------------------------------------------------------------
+                // B. ĐỘI THI CÔNG (CONSTRUCTION) - Sector secIdx
+                // -----------------------------------------------------------------
+                String tcTeamName = "Đội Thi Công " + secIdx + " (" + sec.name() + ") - " + p.shortName();
+                String tcLeaderEmail = "tc." + p.id().toLowerCase() + "." + secIdx + "@roadcare.gov.vn";
+                String tcMemberEmail = "staff." + p.id().toLowerCase() + ".tc" + secIdx + "@roadcare.gov.vn";
+
+                int tcSeed = provIdx * 100 + secIdx * 10 + 2;
+                String tcLeaderName = generateFullName(tcSeed, true) + " (Đội Trưởng Thi Công " + secIdx + " - " + p.shortName() + ")";
+                String tcMemberName = generateFullName(tcSeed + 7, false) + " (Kỹ thuật viên Thi Công " + secIdx + " - " + p.shortName() + ")";
+
+                String tcPhoneLeader = String.format("0908%02d%02d01", provIdx, secIdx);
+                String tcPhoneMember = String.format("0908%02d%02d02", provIdx, secIdx);
+
+                User tcLeader = createOrUpdateUser(
+                        tcLeaderEmail,
+                        tcLeaderName,
+                        tcPhoneLeader,
+                        Role.ROLE_STAFF,
+                        "Chỉ huy cơ giới hóa thảm nhựa & lu lèn hoàn thiện",
+                        null,
+                        true,
+                        p.id(),
+                        sec.areaDesc() + " - " + p.shortName()
+                );
+
+                User tcMember = createOrUpdateUser(
+                        tcMemberEmail,
+                        tcMemberName,
+                        tcPhoneMember,
+                        Role.ROLE_STAFF,
+                        "Vận hành máy rải thảm bê tông nhựa & đầm nén",
+                        null,
+                        false,
+                        p.id(),
+                        sec.areaDesc() + " - " + p.shortName()
+                );
+
+                double tcLat = p.lat() + sec.latOffset() + 0.003;
+                double tcLng = p.lng() + sec.lngOffset() + 0.003;
+                String tcAddress = "Trạm Cơ Giới Thi Công " + sec.name() + ", " + p.address();
+
+                Team tcTeam = createOrUpdateTeam(
+                        tcTeamName,
+                        TeamType.CONSTRUCTION,
+                        p.id(),
+                        sec.areaDesc() + " - " + p.shortName(),
+                        "Đội cơ giới hóa thi công cào bóc thảm nhựa nóng polymer, cơ giới lu lèn đầm nén và bảo trì hoàn thiện mặt đường tại địa bàn " + sec.name() + ", " + p.name() + ".",
+                        tcLat,
+                        tcLng,
+                        tcAddress,
+                        tcLeader
+                );
+
+                assignUserToTeam(tcMember, tcTeam, false);
+            }
+        }
+    }
+
+    private void cleanUpOldAccountsAndTeams(User admin, User citizen) {
+        log.info("Tiến hành kiểm tra và xóa toàn bộ các tài khoản khu 1 2 3 4, tài khoản tuần tra cũ và tổ đội không hợp lệ...");
+
+        // Tìm fallback leader và team để chuyển tiếp các ràng buộc nếu có
+        User fallbackKSLeader = userRepository.findByEmail("ks.hanoi.1@roadcare.gov.vn").orElse(admin);
+        Team fallbackKSTeam = teamRepository.findAll().stream()
+                .filter(t -> t.getName().contains("Đội Khảo Sát 1 (Bắc & Trung tâm) - Hà Nội"))
+                .findFirst()
+                .orElse(null);
+
+        User fallbackTCLeader = userRepository.findByEmail("tc.hanoi.1@roadcare.gov.vn").orElse(admin);
+        Team fallbackTCTeam = teamRepository.findAll().stream()
+                .filter(t -> t.getName().contains("Đội Thi Công 1 (Bắc & Trung tâm) - Hà Nội"))
+                .findFirst()
+                .orElse(null);
+
+        // Danh sách users cần xóa: tài khoản cũ khu 1..4, tuần tra cũ, staff cũ không theo chuẩn mới
+        List<User> allUsers = userRepository.findAll();
+        List<User> usersToDelete = allUsers.stream()
+                .filter(u -> {
+                    if (u.getRole() == Role.ROLE_CITIZEN || "admin@roadcare.gov.vn".equalsIgnoreCase(u.getEmail())) return false;
+                    String em = u.getEmail().toLowerCase();
+                    boolean isNewKSLeader = em.matches("^ks\\.[a-z0-9]+\\.[1-4]@roadcare\\.gov\\.vn$");
+                    boolean isNewTCLeader = em.matches("^tc\\.[a-z0-9]+\\.[1-4]@roadcare\\.gov\\.vn$");
+                    boolean isNewKSMember = em.matches("^staff\\.[a-z0-9]+\\.ks[1-4]@roadcare\\.gov\\.vn$");
+                    boolean isNewTCMember = em.matches("^staff\\.[a-z0-9]+\\.tc[1-4]@roadcare\\.gov\\.vn$");
+                    return !(isNewKSLeader || isNewTCLeader || isNewKSMember || isNewTCMember);
+                })
+                .toList();
+
+        // Danh sách teams cần xóa:
+        List<Team> allTeams = teamRepository.findAll();
+        List<Team> teamsToDelete = allTeams.stream()
+                .filter(t -> {
+                    if (t.getTeamType() == TeamType.PATROL) return true;
+                    String name = t.getName();
+                    boolean isNewInspection = name.startsWith("Đội Khảo Sát 1") || name.startsWith("Đội Khảo Sát 2") || name.startsWith("Đội Khảo Sát 3") || name.startsWith("Đội Khảo Sát 4");
+                    boolean isNewConstruction = name.startsWith("Đội Thi Công 1") || name.startsWith("Đội Thi Công 2") || name.startsWith("Đội Thi Công 3") || name.startsWith("Đội Thi Công 4");
+                    return !(isNewInspection || isNewConstruction);
+                })
+                .toList();
+
+        if (usersToDelete.isEmpty() && teamsToDelete.isEmpty()) {
+            log.info("Không có tài khoản hoặc tổ đội cũ nào cần xóa. Hệ thống đã chuẩn hóa.");
+            return;
+        }
+
+        log.info("Tìm thấy {} tài khoản cũ và {} tổ đội cũ cần gỡ bỏ. Đang xử lý an toàn dữ liệu...", usersToDelete.size(), teamsToDelete.size());
+
+        try {
+            entityManager.createNativeQuery("SET FOREIGN_KEY_CHECKS = 0").executeUpdate();
+
+            // Xóa dữ liệu các phiên tuần tra camera AI cũ đã bãi bỏ
+            entityManager.createNativeQuery("DELETE FROM patrol_sessions").executeUpdate();
+
+            if (!usersToDelete.isEmpty()) {
+                List<Long> oldUserIds = usersToDelete.stream().map(User::getId).toList();
+
+                // Chuyển việc được giao cho cán bộ cũ sang Đội trưởng Khảo sát Hà Nội
+                entityManager.createQuery("UPDATE Assignment a SET a.assignedToStaff = :fallbackStaff, a.assignedByAdmin = :admin WHERE a.assignedToStaff.id IN :uids")
+                        .setParameter("fallbackStaff", fallbackKSLeader)
+                        .setParameter("admin", admin)
+                        .setParameter("uids", oldUserIds)
+                        .executeUpdate();
+
+                // Chuyển nghiệm thu từ cán bộ cũ sang Đội trưởng Thi công Hà Nội
+                entityManager.createQuery("UPDATE Resolution r SET r.staff = :fallbackStaff WHERE r.staff.id IN :uids")
+                        .setParameter("fallbackStaff", fallbackTCLeader)
+                        .setParameter("uids", oldUserIds)
+                        .executeUpdate();
+
+                // Chuyển biên bản khảo sát sang Đội trưởng Khảo sát Hà Nội
+                entityManager.createQuery("UPDATE IncidentInspection i SET i.inspector = :fallbackStaff, i.approvedByAdmin = :admin WHERE i.inspector.id IN :uids")
+                        .setParameter("fallbackStaff", fallbackKSLeader)
+                        .setParameter("admin", admin)
+                        .setParameter("uids", oldUserIds)
+                        .executeUpdate();
+
+                // Chuyển người báo cáo cũ (nếu có tài khoản mẫu test) sang công dân mẫu
+                entityManager.createQuery("UPDATE Incident inc SET inc.citizen = :citizen WHERE inc.citizen.id IN :uids")
+                        .setParameter("citizen", citizen)
+                        .setParameter("uids", oldUserIds)
+                        .executeUpdate();
+
+                entityManager.createQuery("UPDATE Incident inc SET inc.fastTrackApprovedBy = :admin WHERE inc.fastTrackApprovedBy.id IN :uids")
+                        .setParameter("admin", admin)
+                        .setParameter("uids", oldUserIds)
+                        .executeUpdate();
+
+                // Dọn các bản ghi phụ thuộc khác liên quan đến user cũ
+                entityManager.createNativeQuery("DELETE FROM incident_upvotes WHERE user_id IN (:uids)")
+                        .setParameter("uids", oldUserIds)
+                        .executeUpdate();
+
+                entityManager.createNativeQuery("DELETE FROM user_reputation_transactions WHERE user_id IN (:uids)")
+                        .setParameter("uids", oldUserIds)
+                        .executeUpdate();
+
+                entityManager.createNativeQuery("DELETE FROM user_violations WHERE user_id IN (:uids) OR revoked_by IN (:uids)")
+                        .setParameter("uids", oldUserIds)
+                        .executeUpdate();
+
+                entityManager.createNativeQuery("DELETE FROM feedbacks WHERE citizen_id IN (:uids)")
+                        .setParameter("uids", oldUserIds)
+                        .executeUpdate();
+
+                if (fallbackKSLeader != null && fallbackKSLeader.getId() != null) {
+                    entityManager.createNativeQuery("UPDATE incident_evidences SET uploader_id = " + fallbackKSLeader.getId() + " WHERE uploader_id IN (:uids)")
+                            .setParameter("uids", oldUserIds)
+                            .executeUpdate();
+                }
+
+                // Gỡ quan hệ user và team
+                entityManager.createNativeQuery("UPDATE users SET team_id = NULL WHERE id IN (:uids)")
+                        .setParameter("uids", oldUserIds)
+                        .executeUpdate();
+
+                entityManager.createNativeQuery("UPDATE teams SET leader_id = NULL WHERE leader_id IN (:uids)")
+                        .setParameter("uids", oldUserIds)
+                        .executeUpdate();
+
+                // Xóa tài khoản cũ
+                entityManager.createNativeQuery("DELETE FROM users WHERE id IN (:uids)")
+                        .setParameter("uids", oldUserIds)
+                        .executeUpdate();
+
+                log.info("Đã xóa hoàn toàn {} tài khoản cũ (bao gồm khu 1, 2, 3, 4, tuần tra cũ, staff cũ).", oldUserIds.size());
+            }
+
+            if (!teamsToDelete.isEmpty()) {
+                List<Long> oldTeamIds = teamsToDelete.stream().map(Team::getId).toList();
+
+                if (fallbackKSTeam != null) {
+                    entityManager.createQuery("UPDATE Incident inc SET inc.inspectionTeam = :ksTeam WHERE inc.inspectionTeam.id IN :tids")
+                            .setParameter("ksTeam", fallbackKSTeam)
+                            .setParameter("tids", oldTeamIds)
+                            .executeUpdate();
+
+                    entityManager.createQuery("UPDATE IncidentInspection i SET i.inspectionTeam = :ksTeam WHERE i.inspectionTeam.id IN :tids")
+                            .setParameter("ksTeam", fallbackKSTeam)
+                            .setParameter("tids", oldTeamIds)
+                            .executeUpdate();
+                }
+
+                if (fallbackTCTeam != null) {
+                    entityManager.createQuery("UPDATE Incident inc SET inc.assignedTeam = :tcTeam WHERE inc.assignedTeam.id IN :tids")
+                            .setParameter("tcTeam", fallbackTCTeam)
+                            .setParameter("tids", oldTeamIds)
+                            .executeUpdate();
+                }
+
+                entityManager.createNativeQuery("UPDATE users SET team_id = NULL WHERE team_id IN (:tids)")
+                        .setParameter("tids", oldTeamIds)
+                        .executeUpdate();
+
+                entityManager.createNativeQuery("DELETE FROM teams WHERE id IN (:tids)")
+                        .setParameter("tids", oldTeamIds)
+                        .executeUpdate();
+
+                log.info("Đã xóa hoàn toàn {} tổ đội cũ không thuộc quy chuẩn 34 tỉnh.", oldTeamIds.size());
+            }
+
+            entityManager.createNativeQuery("SET FOREIGN_KEY_CHECKS = 1").executeUpdate();
+            log.info("Dọn dẹp tài khoản & tổ đội cũ hoàn tất an toàn!");
+        } catch (Exception ex) {
+            log.warn("Lưu ý trong quá trình dọn dẹp dữ liệu cũ: {}", ex.getMessage());
+            try {
+                entityManager.createNativeQuery("SET FOREIGN_KEY_CHECKS = 1").executeUpdate();
+            } catch (Exception ignored) {}
+        }
     }
 
     private Team createOrUpdateTeam(
@@ -666,17 +461,7 @@ public class DataInitializer implements CommandLineRunner {
             String description, Double lat, Double lng, String baseAddress, User leader
     ) {
         Team team = teamRepository.findAll().stream()
-                .filter(t -> t.getName().equalsIgnoreCase(name)
-                        || (t.getTeamType() == teamType && t.getName().contains("Phía Bắc") && name.contains("Phía Bắc"))
-                        || (t.getTeamType() == teamType && t.getName().contains("Phía Nam") && name.contains("Phía Nam"))
-                        || (t.getTeamType() == teamType && t.getName().contains("Phía Đông") && name.contains("Phía Đông"))
-                        || (t.getTeamType() == teamType && t.getName().contains("Phía Tây") && name.contains("Phía Tây"))
-                        || (t.getZoneName() != null && t.getZoneName().equalsIgnoreCase(zoneName) && t.getTeamType() == teamType)
-                        || (t.getName().contains("Cầu Giấy") && name.contains("Cầu Giấy") && t.getTeamType() == teamType)
-                        || (t.getName().contains("Đống Đa") && name.contains("Đống Đa") && t.getTeamType() == teamType)
-                        || (t.getName().contains("Thanh Xuân") && name.contains("Thanh Xuân") && t.getTeamType() == teamType)
-                        || (t.getName().contains("Ba Đình") && name.contains("Ba Đình") && t.getTeamType() == teamType)
-                        || (t.getName().toLowerCase().contains("khẩn cấp") && name.toLowerCase().contains("khẩn cấp")))
+                .filter(t -> t.getName().equalsIgnoreCase(name))
                 .findFirst()
                 .orElseGet(() -> Team.builder().name(name).build());
 
@@ -709,7 +494,17 @@ public class DataInitializer implements CommandLineRunner {
         }
     }
 
-    private User createOrUpdateUser(String email, String fullName, String phone, Role role, String specialization, Team team, boolean isTeamLeader) {
+    private User createOrUpdateCitizen(String email, String fullName, String phone, int reputationScore) {
+        User citizen = createOrUpdateUser(email, fullName, phone, Role.ROLE_CITIZEN, null, null, false, null, null);
+        citizen.setReputationScore(reputationScore);
+        return userRepository.save(citizen);
+    }
+
+    private User createOrUpdateUser(
+            String email, String fullName, String phone, Role role,
+            String specialization, Team team, boolean isTeamLeader,
+            String corridor, String zoneName
+    ) {
         Optional<User> existing = userRepository.findByEmail(email);
         User user;
         if (existing.isPresent()) {
@@ -721,6 +516,9 @@ public class DataInitializer implements CommandLineRunner {
             if (specialization != null) user.setSpecialization(specialization);
             if (team != null) user.setTeam(team);
             user.setIsTeamLeader(isTeamLeader);
+            user.setIsActive(true);
+            if (corridor != null) user.setCorridor(corridor);
+            if (zoneName != null) user.setZoneName(zoneName);
         } else {
             user = User.builder()
                     .email(email)
@@ -732,8 +530,487 @@ public class DataInitializer implements CommandLineRunner {
                     .team(team)
                     .isTeamLeader(isTeamLeader)
                     .isActive(true)
+                    .corridor(corridor)
+                    .zoneName(zoneName)
                     .build();
         }
         return userRepository.save(user);
+    }
+
+    private void seedStandardHanoiIncidents(User admin, User citizenAn, User citizenHung, User citizenLinh) {
+        log.info("Tiến hành dọn dẹp và khởi tạo bộ 12 sự cố chuẩn 100% tại Hà Nội (Full 7 giai đoạn vòng đời)...");
+
+        try {
+            entityManager.createNativeQuery("SET FOREIGN_KEY_CHECKS = 0").executeUpdate();
+            entityManager.createNativeQuery("TRUNCATE TABLE ai_detections").executeUpdate();
+            entityManager.createNativeQuery("TRUNCATE TABLE assignments").executeUpdate();
+            entityManager.createNativeQuery("TRUNCATE TABLE feedbacks").executeUpdate();
+            entityManager.createNativeQuery("TRUNCATE TABLE incident_evidences").executeUpdate();
+            entityManager.createNativeQuery("TRUNCATE TABLE incident_inspections").executeUpdate();
+            entityManager.createNativeQuery("TRUNCATE TABLE incident_upvotes").executeUpdate();
+            entityManager.createNativeQuery("TRUNCATE TABLE resolutions").executeUpdate();
+            entityManager.createNativeQuery("TRUNCATE TABLE patrol_sessions").executeUpdate();
+            entityManager.createNativeQuery("TRUNCATE TABLE notifications").executeUpdate();
+            entityManager.createNativeQuery("TRUNCATE TABLE incidents").executeUpdate();
+            entityManager.createNativeQuery("SET FOREIGN_KEY_CHECKS = 1").executeUpdate();
+            entityManager.flush();
+        } catch (Exception ex) {
+            log.warn("Lưu ý khi dọn dẹp bảng sự cố: {}", ex.getMessage());
+            try {
+                entityManager.createNativeQuery("SET FOREIGN_KEY_CHECKS = 1").executeUpdate();
+            } catch (Exception ignored) {}
+        }
+
+        Team ksHanoi1 = teamRepository.findAll().stream()
+                .filter(t -> t.getName().contains("Đội Khảo Sát 1") && t.getName().contains("Hà Nội"))
+                .findFirst().orElse(null);
+
+        Team tcHanoi1 = teamRepository.findAll().stream()
+                .filter(t -> t.getName().contains("Đội Thi Công 1") && t.getName().contains("Hà Nội"))
+                .findFirst().orElse(null);
+
+        User ksLeaderHanoi1 = userRepository.findByEmail("ks.hanoi.1@roadcare.gov.vn").orElse(admin);
+        User tcLeaderHanoi1 = userRepository.findByEmail("tc.hanoi.1@roadcare.gov.vn").orElse(admin);
+
+        LocalDateTime now = LocalDateTime.now();
+
+        // ---------------------------------------------------------------------
+        // #1: SUBMITTED - Thái Hà
+        // ---------------------------------------------------------------------
+        Incident inc1 = saveIncident(Incident.builder()
+                .ticketCode("#RC-1011")
+                .citizen(citizenAn)
+                .title("Ổ gà đọng nước ngập sâu giữa làn xe cơ giới Phố Thái Hà")
+                .description("Ổ gà kích thước khoảng 80cm x 60cm sâu 7cm, sau trận mưa bị nước che lấp khiến nhiều người đi xe máy bị té ngã.")
+                .imageUrl("/uploads/incidents/large_pothole_crater.jpg")
+                .category(Category.POTHOLE)
+                .status(IncidentStatus.SUBMITTED)
+                .severity(Severity.MEDIUM)
+                .latitude(BigDecimal.valueOf(21.01230000))
+                .longitude(BigDecimal.valueOf(105.81950000))
+                .originalLatitude(BigDecimal.valueOf(21.01230000))
+                .originalLongitude(BigDecimal.valueOf(105.81950000))
+                .address("Số 168 Phố Thái Hà, Phường Trung Liệt, Quận Đống Đa, Hà Nội")
+                .routeCorridor("HANOI")
+                .zoneName("Khu vực Phía Bắc & Trung tâm - Hà Nội")
+                .upvoteCount(3)
+                .reworkCount(0)
+                .build());
+
+        // ---------------------------------------------------------------------
+        // #2: AI_ANALYZED - Mai Dịch
+        // ---------------------------------------------------------------------
+        Incident inc2 = saveIncident(Incident.builder()
+                .ticketCode("#RC-2022")
+                .citizen(citizenHung)
+                .title("Nứt mai rùa diện rộng trên mặt cầu vượt Mai Dịch")
+                .description("Mặt đường bê tông nhựa xuất hiện vệt nứt ngang kèm chân chim kéo dài hơn 5m, nguy cơ bong bật ổ gà khi xe tải trọng lớn đi qua.")
+                .imageUrl("/uploads/incidents/alligator_crack_bridge.png")
+                .category(Category.ROAD_CRACK)
+                .status(IncidentStatus.AI_ANALYZED)
+                .severity(Severity.MEDIUM)
+                .latitude(BigDecimal.valueOf(21.03670000))
+                .longitude(BigDecimal.valueOf(105.77890000))
+                .originalLatitude(BigDecimal.valueOf(21.03670000))
+                .originalLongitude(BigDecimal.valueOf(105.77890000))
+                .address("Mặt cầu vượt Mai Dịch, Đường Phạm Hùng, Quận Cầu Giấy, Hà Nội")
+                .routeCorridor("HANOI")
+                .zoneName("Khu vực Phía Bắc & Trung tâm - Hà Nội")
+                .upvoteCount(5)
+                .reworkCount(0)
+                .build());
+        saveAiDetection(inc2, "ROAD_CRACK", 0.8900, 95, 32, 140, 188, 42);
+
+        // ---------------------------------------------------------------------
+        // #3: VERIFIED - Ga Giáp Bát (+50đ uy tín công dân)
+        // ---------------------------------------------------------------------
+        Incident inc3 = saveIncident(Incident.builder()
+                .ticketCode("#RC-2530")
+                .citizen(citizenAn)
+                .title("Hố ga mất nắp nguy hiểm trước cổng Ga Giáp Bát")
+                .description("Miệng hố ga sâu khoảng 1.5m bị mất nắp sắt, các phương tiện đi lại qua đoạn Giải Phóng dễ bị lọt bánh xe vào ban đêm.")
+                .imageUrl("/uploads/incidents/manhole_hazard.jpg")
+                .category(Category.POTHOLE)
+                .status(IncidentStatus.VERIFIED)
+                .severity(Severity.HIGH)
+                .latitude(BigDecimal.valueOf(20.98223400))
+                .longitude(BigDecimal.valueOf(105.84234500))
+                .originalLatitude(BigDecimal.valueOf(20.98223400))
+                .originalLongitude(BigDecimal.valueOf(105.84234500))
+                .address("Km 188+300 Quốc lộ 1A (Trước Ga Giáp Bát), Phường Giáp Bát, Quận Hoàng Mai, Hà Nội")
+                .routeCorridor("HANOI")
+                .zoneName("Khu vực Phía Nam - Hà Nội")
+                .upvoteCount(8)
+                .reworkCount(0)
+                .build());
+        saveAiDetection(inc3, "POTHOLE", 0.9350, 100, 180, 520, 480, 45);
+
+        // ---------------------------------------------------------------------
+        // #4: INSPECTION_ASSIGNED - Hầm chui Đại lộ Thăng Long
+        // ---------------------------------------------------------------------
+        Incident inc4 = saveIncident(Incident.builder()
+                .ticketCode("#RC-3033")
+                .citizen(citizenAn)
+                .title("Nước ngập cục bộ 40cm dưới hầm chui dân sinh Đại lộ Thăng Long")
+                .description("Sau cơn mưa to, cống thoát nước bị nghẹt rác khiến ngập sâu, xe máy và ô tô nhỏ không thể lưu thông.")
+                .imageUrl("/uploads/incidents/urban_flood_underpass.jpg")
+                .category(Category.ROAD_FLOODING)
+                .status(IncidentStatus.INSPECTION_ASSIGNED)
+                .severity(Severity.HIGH)
+                .inspectionTeam(ksHanoi1)
+                .latitude(BigDecimal.valueOf(20.99870000))
+                .longitude(BigDecimal.valueOf(105.74560000))
+                .originalLatitude(BigDecimal.valueOf(20.99870000))
+                .originalLongitude(BigDecimal.valueOf(105.74560000))
+                .address("Hầm chui số 3, Km 8+500 Đại lộ Thăng Long, Huyện Hoài Đức, Hà Nội")
+                .routeCorridor("HANOI")
+                .zoneName("Khu vực Phía Bắc & Trung tâm - Hà Nội")
+                .upvoteCount(6)
+                .reworkCount(0)
+                .build());
+        saveAiDetection(inc4, "ROAD_FLOODING", 0.9400, 100, 180, 720, 480, 50);
+
+        // ---------------------------------------------------------------------
+        // #5: INSPECTING - Cầu Giấy
+        // ---------------------------------------------------------------------
+        Incident inc5 = saveIncident(Incident.builder()
+                .ticketCode("#RC-4044")
+                .citizen(citizenAn)
+                .title("Ổ gà sâu mép đường ngã tư Cầu Giấy - Trần Thái Tông")
+                .description("Ổ gà kích thước xấp xỉ 1.2m x 0.9m, sâu 8cm, đọng đá dăm cạnh làn rẽ phải nguy hiểm cho xe máy.")
+                .imageUrl("/uploads/incidents/large_pothole_crater.jpg")
+                .category(Category.POTHOLE)
+                .status(IncidentStatus.INSPECTING)
+                .severity(Severity.CRITICAL)
+                .inspectionTeam(ksHanoi1)
+                .latitude(BigDecimal.valueOf(21.03450000))
+                .longitude(BigDecimal.valueOf(105.79230000))
+                .originalLatitude(BigDecimal.valueOf(21.03450000))
+                .originalLongitude(BigDecimal.valueOf(105.79230000))
+                .address("Ngã tư Cầu Giấy - Trần Thái Tông, Phường Dịch Vọng Hậu, Quận Cầu Giấy, Hà Nội")
+                .routeCorridor("HANOI")
+                .zoneName("Khu vực Phía Bắc & Trung tâm - Hà Nội")
+                .upvoteCount(11)
+                .reworkCount(0)
+                .build());
+        saveAiDetection(inc5, "POTHOLE", 0.9120, 230, 430, 460, 320, 48);
+
+        // ---------------------------------------------------------------------
+        // #6: INSPECTED - Khuất Duy Tiến (Đã lập biên bản khảo sát 3D)
+        // ---------------------------------------------------------------------
+        Incident inc6 = saveIncident(Incident.builder()
+                .ticketCode("#RC-5055")
+                .citizen(citizenAn)
+                .title("Hố sụt lún nguy hiểm ngã tư Khuất Duy Tiến - Nguyễn Trãi")
+                .description("Hố sụt kích thước 2.5m x 1.8m sâu 8cm trên làn xe tải rẽ lên Vành Đai 3, đã hoàn tất khảo sát trắc địa hiện trường.")
+                .imageUrl("/uploads/incidents/large_pothole_crater.jpg")
+                .category(Category.POTHOLE)
+                .status(IncidentStatus.INSPECTED)
+                .severity(Severity.HIGH)
+                .inspectionTeam(ksHanoi1)
+                .latitude(BigDecimal.valueOf(20.99870000))
+                .longitude(BigDecimal.valueOf(105.79890000))
+                .originalLatitude(BigDecimal.valueOf(20.99870000))
+                .originalLongitude(BigDecimal.valueOf(105.79890000))
+                .address("Ngã tư Khuất Duy Tiến - Nguyễn Trãi, Phường Thanh Xuân Bắc, Quận Thanh Xuân, Hà Nội")
+                .routeCorridor("HANOI")
+                .zoneName("Khu vực Phía Bắc & Trung tâm - Hà Nội")
+                .upvoteCount(15)
+                .reworkCount(0)
+                .build());
+        saveAiDetection(inc6, "POTHOLE", 0.9500, 90, 170, 700, 500, 52);
+        saveInspection(inc6, ksLeaderHanoi1, ksHanoi1, 20.99875000, 105.79895000, Category.POTHOLE, Severity.HIGH,
+                "2.5m x 1.8m x 8.0cm (S = 4.50 m², V = 0.36 m³ ~ 0.86 tấn BTN)",
+                "Chiếm 1/2 làn rẽ xe tải, nguy cơ ùn ứ kéo dài giờ cao điểm",
+                "Cào bóc sâu 8cm, tưới nhựa dính bám 0.5kg/m2, thảm bù BTNC 12.5 đầm lèn K98",
+                "Bố trí cọc tiêu rào chắn từ xa 100m và đèn xoay cảnh báo ban đêm");
+
+        // ---------------------------------------------------------------------
+        // #7: ASSIGNED - Vành Đai 3 trên cao
+        // ---------------------------------------------------------------------
+        Incident inc7 = saveIncident(Incident.builder()
+                .ticketCode("#RC-6066")
+                .citizen(citizenAn)
+                .title("Rạn nứt kéo dài bề mặt đường Vành Đai 3 trên cao")
+                .description("Vết nứt dọc nối dài dọc tim đường nhánh rẽ gây ngấm nước vào móng đường, đã được Admin duyệt phương án thi công.")
+                .imageUrl("/uploads/incidents/longitudinal_crack_highway.jpg")
+                .category(Category.ROAD_CRACK)
+                .status(IncidentStatus.ASSIGNED)
+                .severity(Severity.HIGH)
+                .inspectionTeam(ksHanoi1)
+                .assignedTeam(tcHanoi1)
+                .plannedDeadline(now.plusHours(48))
+                .workPlan("Cắt rãnh theo vết nứt, làm sạch bằng máy nén khí, rót matit chèn khe chuyên dụng Polyurethane")
+                .safetyNotes("Đặt cọc tiêu phân luồng và đèn xoay cảnh báo trong suốt quá trình trám vá ban đêm")
+                .latitude(BigDecimal.valueOf(20.97120000))
+                .longitude(BigDecimal.valueOf(105.82340000))
+                .originalLatitude(BigDecimal.valueOf(20.97120000))
+                .originalLongitude(BigDecimal.valueOf(105.82340000))
+                .address("Km 24+300 Đường Vành Đai 3 trên cao, Phường Hoàng Liệt, Quận Hoàng Mai, Hà Nội")
+                .routeCorridor("HANOI")
+                .zoneName("Khu vực Phía Nam - Hà Nội")
+                .upvoteCount(7)
+                .reworkCount(0)
+                .build());
+        saveAiDetection(inc7, "ROAD_CRACK", 0.9080, 93, 51, 143, 115, 45);
+        saveAssignment(inc7, admin, tcLeaderHanoi1, "ROAD_CRACK", Priority.HIGH, "Tập kết máy nén khí và hoàn thành thi công trước 05h sáng.");
+
+        // ---------------------------------------------------------------------
+        // #8: IN_PROGRESS - ĐH Hà Nội (Đường Nguyễn Trãi)
+        // ---------------------------------------------------------------------
+        Incident inc8 = saveIncident(Incident.builder()
+                .ticketCode("#RC-7077")
+                .citizen(citizenAn)
+                .title("Ổ voi sụt lún trước cổng Trường Đại học Hà Nội (Đường Nguyễn Trãi)")
+                .description("Ổ voi kích thước lớn đường kính 1.8m, sâu 10cm, Đội Thi Công 1 Hà Nội đang cào bóc lu lèn tại hiện trường.")
+                .imageUrl("/uploads/incidents/large_pothole_crater.jpg")
+                .category(Category.POTHOLE)
+                .status(IncidentStatus.IN_PROGRESS)
+                .severity(Severity.CRITICAL)
+                .assignedTeam(tcHanoi1)
+                .plannedDeadline(now.plusHours(8))
+                .plannedStartDate(now.minusHours(2))
+                .workPlan("Dùng máy cào bóc vuông vắn 2.2m x 2.2m, lu lèn móng cấp phối đá dăm loại 1, tưới nhựa thấm bám 1.0kg/m2, thảm bê tông nhựa nóng C19 dày 7cm đầm chặt K98")
+                .safetyNotes("Bố trí 2 nhân viên cầm cờ hiệu điều tiết giao thông và rào chắn phản quang")
+                .latitude(BigDecimal.valueOf(20.98920000))
+                .longitude(BigDecimal.valueOf(105.79150000))
+                .originalLatitude(BigDecimal.valueOf(20.98920000))
+                .originalLongitude(BigDecimal.valueOf(105.79150000))
+                .address("Km 9+100 Đường Nguyễn Trãi (Trước cổng ĐH Hà Nội), Phường Trung Văn, Quận Nam Từ Liêm, Hà Nội")
+                .routeCorridor("HANOI")
+                .zoneName("Khu vực Phía Bắc & Trung tâm - Hà Nội")
+                .upvoteCount(18)
+                .reworkCount(0)
+                .build());
+        saveAiDetection(inc8, "POTHOLE", 0.9500, 90, 170, 700, 500, 52);
+        saveAssignment(inc8, admin, tcLeaderHanoi1, "POTHOLE", Priority.CRITICAL, "Ưu tiên thi công khẩn cấp xử lý ổ voi hoàn trả mặt đường trước 6h sáng.");
+        saveEvidence(inc8, EvidenceStage.PROGRESS, "/uploads/incidents/fresh_asphalt_patch.jpg", tcLeaderHanoi1, "Đang lu lèn lớp đá dăm móng K98 và chuẩn bị tưới nhựa dính bám");
+
+        // ---------------------------------------------------------------------
+        // #9: PENDING_ACCEPTANCE - Cầu Nhật Tân (Chờ Admin nghiệm thu)
+        // ---------------------------------------------------------------------
+        Incident inc9 = saveIncident(Incident.builder()
+                .ticketCode("#RC-8088")
+                .citizen(citizenAn)
+                .title("Ổ gà sâu đoạn dốc Cầu Nhật Tân hướng về Tây Hồ")
+                .description("Mặt cầu đoạn khe chuyển tiếp mố bị bong bật, tổ thi công đã hoàn tất thảm bù nhựa phẳng đẹp và nộp ảnh nghiệm thu.")
+                .imageUrl("/uploads/incidents/pothole_mountain.jpg")
+                .category(Category.POTHOLE)
+                .status(IncidentStatus.PENDING_ACCEPTANCE)
+                .severity(Severity.HIGH)
+                .assignedTeam(tcHanoi1)
+                .latitude(BigDecimal.valueOf(21.08900000))
+                .longitude(BigDecimal.valueOf(105.81780000))
+                .originalLatitude(BigDecimal.valueOf(21.08900000))
+                .originalLongitude(BigDecimal.valueOf(105.81780000))
+                .address("Mố Bắc Cầu Nhật Tân, Phường Phú Thượng, Quận Tây Hồ, Hà Nội")
+                .routeCorridor("HANOI")
+                .zoneName("Khu vực Phía Nam - Hà Nội")
+                .upvoteCount(12)
+                .reworkCount(0)
+                .build());
+        saveAiDetection(inc9, "POTHOLE", 0.9200, 230, 430, 460, 320, 48);
+        saveAssignment(inc9, admin, tcLeaderHanoi1, "POTHOLE", Priority.HIGH, "Sửa chữa dứt điểm khe chuyển tiếp mố cầu.");
+        saveResolution(inc9, tcLeaderHanoi1, "/uploads/incidents/fresh_asphalt_patch.jpg",
+                "Đã cào bóc xử lý bù phụ mặt đường 2m x 1.5m bằng bê tông nhựa nóng C12.5 đầm lèn K98, bằng phẳng êm thuận đạt chuẩn.");
+        saveEvidence(inc9, EvidenceStage.AFTER_WORK, "/uploads/incidents/fresh_asphalt_patch.jpg", tcLeaderHanoi1, "Mặt vá sau khi lu lèn hoàn thiện bằng phẳng đạt chuẩn K98");
+
+        // ---------------------------------------------------------------------
+        // #10: CLOSED - Pháp Vân (Đã nghiệm thu 5 sao)
+        // ---------------------------------------------------------------------
+        Incident inc10 = saveIncident(Incident.builder()
+                .ticketCode("#RC-1010")
+                .citizen(citizenAn)
+                .title("Ổ voi sụt lún mặt đường gom cao tốc Pháp Vân - Cầu Giẽ")
+                .description("Ổ voi kích thước lớn gây nguy cơ mất ATGT, tổ đội đã hoàn tất cào bóc thảm nhựa bù phụ và nhận đánh giá 5 sao từ công dân.")
+                .imageUrl("/uploads/incidents/large_pothole_crater.jpg")
+                .category(Category.POTHOLE)
+                .status(IncidentStatus.CLOSED)
+                .severity(Severity.HIGH)
+                .assignedTeam(tcHanoi1)
+                .latitude(BigDecimal.valueOf(20.89540000))
+                .longitude(BigDecimal.valueOf(105.86780000))
+                .originalLatitude(BigDecimal.valueOf(20.89540000))
+                .originalLongitude(BigDecimal.valueOf(105.86780000))
+                .address("Km 192+400 Đường gom Cao tốc Pháp Vân - Cầu Giẽ, Huyện Thường Tín, Hà Nội")
+                .routeCorridor("HANOI")
+                .zoneName("Khu vực Phía Bắc & Trung tâm - Hà Nội")
+                .upvoteCount(20)
+                .reworkCount(0)
+                .resolvedAt(now.minusHours(8))
+                .closedAt(now.minusHours(2))
+                .build());
+        saveAiDetection(inc10, "POTHOLE", 0.9500, 90, 170, 700, 500, 40);
+        saveAssignment(inc10, admin, tcLeaderHanoi1, "POTHOLE", Priority.HIGH, "Khẩn trương xử lý ổ voi hoàn trả mặt đường an toàn.");
+        saveResolution(inc10, tcLeaderHanoi1, "/uploads/incidents/fresh_asphalt_patch.jpg",
+                "Đã xử lý cào bóc bù phụ mặt đường 2.2m x 1.8m bằng bê tông nhựa nóng C12.5 đầm lèn K98, hoàn trả mặt đường sạch sẽ bằng phẳng an toàn.");
+        saveFeedback(inc10, citizenAn, 5, "Lực lượng phản ứng rất nhanh! Cảm ơn các cán bộ đã hoàn trả mặt đường êm thuận cho người dân.");
+
+        // ---------------------------------------------------------------------
+        // #11: REWORK_REQUIRED - Quốc lộ 1A Ngọc Hồi (Bắt làm lại)
+        // ---------------------------------------------------------------------
+        Incident inc11 = saveIncident(Incident.builder()
+                .ticketCode("#RC-9099")
+                .citizen(citizenAn)
+                .title("Vết rạn nứt kết cấu mặt đường Quốc lộ 1A Ngọc Hồi")
+                .description("Vết nứt chân rết nguy cơ ảnh hưởng lớp móng, công trình bị Admin từ chối nghiệm thu do mặt vá chênh cao > 2cm.")
+                .imageUrl("/uploads/incidents/alligator_crack_bridge.png")
+                .category(Category.ROAD_CRACK)
+                .status(IncidentStatus.REWORK_REQUIRED)
+                .severity(Severity.HIGH)
+                .assignedTeam(tcHanoi1)
+                .reworkReason("Vết vá chưa phẳng, chênh cao > 2cm so với mặt đường cũ gây xóc xe, mép vá chưa được quét nhũ tương chống thấm mép. Yêu cầu cào phẳng và thảm lại bù mép.")
+                .reworkCount(1)
+                .latitude(BigDecimal.valueOf(20.92340000))
+                .longitude(BigDecimal.valueOf(105.84560000))
+                .originalLatitude(BigDecimal.valueOf(20.92340000))
+                .originalLongitude(BigDecimal.valueOf(105.84560000))
+                .address("Km 190+200 Quốc lộ 1A, Xã Ngọc Hồi, Huyện Thanh Trì, Hà Nội")
+                .routeCorridor("HANOI")
+                .zoneName("Khu vực Phía Bắc & Trung tâm - Hà Nội")
+                .upvoteCount(7)
+                .build());
+        saveAiDetection(inc11, "ROAD_CRACK", 0.8900, 95, 32, 140, 188, 42);
+        saveAssignment(inc11, admin, tcLeaderHanoi1, "ROAD_CRACK", Priority.HIGH, "Yêu cầu lu lèn và cào phẳng lại bề mặt bảo đảm độ êm thuận.");
+
+        // ---------------------------------------------------------------------
+        // #12: AI_ANALYZED (POTENTIAL_DUPLICATE) - Cảnh báo trùng lặp không gian
+        // ---------------------------------------------------------------------
+        Incident inc12 = saveIncident(Incident.builder()
+                .ticketCode("#RC-1313")
+                .citizen(citizenLinh)
+                .title("Hố sâu nguy hiểm ngã tư Giải Phóng - Kim Đồng (Cảnh báo trùng lặp)")
+                .description("Hệ thống AI Spatial Deduplication phát hiện trùng lặp vị trí trong bán kính 15m với phản ánh #RC-2530 gửi trước đó.")
+                .imageUrl("/uploads/incidents/large_pothole_crater.jpg")
+                .category(Category.POTHOLE)
+                .status(IncidentStatus.AI_ANALYZED)
+                .severity(Severity.CRITICAL)
+                .flag("POTENTIAL_DUPLICATE")
+                .latitude(BigDecimal.valueOf(20.98210000))
+                .longitude(BigDecimal.valueOf(105.84150000))
+                .originalLatitude(BigDecimal.valueOf(20.98210000))
+                .originalLongitude(BigDecimal.valueOf(105.84150000))
+                .address("Ngã tư Giải Phóng - Kim Đồng, Quận Hoàng Mai, Hà Nội")
+                .routeCorridor("HANOI")
+                .zoneName("Khu vực Phía Nam - Hà Nội")
+                .upvoteCount(9)
+                .reworkCount(0)
+                .build());
+        saveAiDetection(inc12, "POTHOLE", 0.9250, 212, 410, 520, 310, 46);
+
+        // ---------------------------------------------------------------------
+        // THÔNG BÁO HỆ THỐNG MẪU (NOTIFICATIONS)
+        // ---------------------------------------------------------------------
+        saveNotification("Sự cố mới tiếp nhận", "Công dân Lê Hoàng An vừa gửi phản ánh ổ gà tại Phố Thái Hà (#RC-1011)", "WARNING", "ROLE_ADMIN", inc1.getId(), "#RC-1011");
+        saveNotification("Nhiệm vụ khảo sát mới", "Đội Khảo Sát 1 được phân công khảo sát hiện trường hầm chui Đại lộ Thăng Long (#RC-3033)", "INFO", "ROLE_STAFF", inc4.getId(), "#RC-3033");
+        saveNotification("Lệnh thi công khẩn cấp", "Đội Thi Công 1 tiếp nhận nhiệm vụ khắc phục ổ voi trước ĐH Hà Nội (#RC-7077)", "URGENT", "ROLE_STAFF", inc8.getId(), "#RC-7077");
+        saveNotification("Yêu cầu thi công lại", "Admin yêu cầu thi công lại vết nứt QL1A Ngọc Hồi (#RC-9099) do chưa đạt độ phẳng", "URGENT", "ROLE_STAFF", inc11.getId(), "#RC-9099");
+        saveNotification("Nghiệm thu hoàn tất", "Sự cố cây đổ tại đường gom Pháp Vân (#RC-1010) đã hoàn tất và nhận đánh giá 5 sao", "SUCCESS", "ROLE_ADMIN", inc10.getId(), "#RC-1010");
+
+        log.info("Khởi tạo thành công 12 sự cố chuẩn Hà Nội phủ trọn vẹn chu trình 7 giai đoạn!");
+    }
+
+    private Incident saveIncident(Incident incident) {
+        return incidentRepository.save(incident);
+    }
+
+    private void saveAiDetection(Incident incident, String className, double conf, int x, int y, int w, int h, int ms) {
+        AiDetection d = AiDetection.builder()
+                .incident(incident)
+                .className(className)
+                .confidence(BigDecimal.valueOf(conf))
+                .bboxX(x)
+                .bboxY(y)
+                .bboxWidth(w)
+                .bboxHeight(h)
+                .inferenceMs(ms)
+                .rawPredictionsJson(String.format("[{\"className\":\"%s\",\"confidence\":%.3f,\"x\":%d,\"y\":%d,\"width\":%d,\"height\":%d}]", className, conf, x, y, w, h))
+                .build();
+        entityManager.persist(d);
+    }
+
+    private void saveAssignment(Incident incident, User admin, User staff, String verifiedCategory, Priority priority, String notes) {
+        Assignment a = Assignment.builder()
+                .incident(incident)
+                .assignedByAdmin(admin)
+                .assignedToStaff(staff)
+                .verifiedCategory(verifiedCategory)
+                .priority(priority)
+                .notes(notes)
+                .assignedAt(LocalDateTime.now().minusHours(4))
+                .build();
+        entityManager.persist(a);
+    }
+
+    private void saveInspection(Incident incident, User inspector, Team team, double lat, double lng, Category cat, Severity sev, String size, String impact, String solution, String notes) {
+        IncidentInspection insp = IncidentInspection.builder()
+                .incident(incident)
+                .inspector(inspector)
+                .inspectionTeam(team)
+                .actualLatitude(BigDecimal.valueOf(lat))
+                .actualLongitude(BigDecimal.valueOf(lng))
+                .confirmedCategory(cat)
+                .actualSeverity(sev)
+                .estimatedSize(size)
+                .trafficImpact(impact)
+                .proposedSolution(solution)
+                .notes(notes)
+                .inspectionStatus("SUBMITTED")
+                .gpsAccuracy(BigDecimal.valueOf(2.5))
+                .inspectedAt(LocalDateTime.now().minusHours(3))
+                .build();
+        entityManager.persist(insp);
+    }
+
+    private void saveResolution(Incident incident, User staff, String proofImg, String notes) {
+        Resolution r = Resolution.builder()
+                .incident(incident)
+                .staff(staff)
+                .proofImageUrl(proofImg)
+                .notes(notes)
+                .aiVerificationStatus("AI_VERIFIED_CLEAN")
+                .aiVerificationConfidence(BigDecimal.valueOf(0.9650))
+                .aiVerificationNotes("Thẩm định nghiệm thu AI: Đạt chuẩn hoàn trả mặt đường, không còn hư hỏng sót lại.")
+                .resolvedAt(LocalDateTime.now().minusHours(1))
+                .build();
+        entityManager.persist(r);
+    }
+
+    private void saveFeedback(Incident incident, User citizen, int rating, String comments) {
+        Feedback f = Feedback.builder()
+                .incident(incident)
+                .citizen(citizen)
+                .rating((short) rating)
+                .comments(comments)
+                .createdAt(LocalDateTime.now().minusHours(4))
+                .build();
+        entityManager.persist(f);
+    }
+
+    private void saveEvidence(Incident incident, EvidenceStage stage, String imgUrl, User uploader, String notes) {
+        IncidentEvidence e = IncidentEvidence.builder()
+                .incident(incident)
+                .stage(stage)
+                .imageUrl(imgUrl)
+                .uploader(uploader)
+                .notes(notes)
+                .latitude(incident.getLatitude())
+                .longitude(incident.getLongitude())
+                .reworkIteration(0)
+                .build();
+        entityManager.persist(e);
+    }
+
+    private void saveNotification(String title, String message, String type, String targetRole, Long incId, String ticketCode) {
+        Notification n = Notification.builder()
+                .title(title)
+                .message(message)
+                .type(type)
+                .targetRole(targetRole)
+                .incidentId(incId)
+                .ticketCode(ticketCode)
+                .isRead(false)
+                .build();
+        entityManager.persist(n);
     }
 }

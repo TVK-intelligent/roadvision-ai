@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { incidentApi } from '../services/incidentApi';
+import { getApiErrorMessage } from '../services/axiosClient';
 import { Incident, IncidentStatus, Category, Severity, EvidenceStage } from '../types';
 import { StatusBadge } from '../components/StatusBadge';
 import { Pagination } from '../components/Pagination';
@@ -101,7 +102,8 @@ export const StaffTasksPage: React.FC = () => {
       .getAssignedToMe(targetPage, targetSize)
       .then((res) => {
         if (res.data?.content) {
-          setTasks(res.data.content);
+          const sorted = [...res.data.content].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+          setTasks(sorted);
           setTotalPages(res.data.totalPages || 0);
           setTotalElements(res.data.totalElements || 0);
         }
@@ -125,7 +127,7 @@ export const StaffTasksPage: React.FC = () => {
         prev.map((t) => (t.id === taskId ? { ...t, status: 'INSPECTING' as IncidentStatus } : t))
       );
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Không thể bắt đầu khảo sát', 'Lỗi');
+      toast.error(getApiErrorMessage(err, 'Không thể bắt đầu khảo sát'), 'Thông báo');
     }
   };
 
@@ -208,7 +210,7 @@ export const StaffTasksPage: React.FC = () => {
             card2Val: `~ ${Math.max(1, Math.round(estimatedLengthM * estimatedWidthM * 1.5))} chiếc`,
             card2Sub: 'Ước tính theo phạm vi',
             card3Title: 'Phương tiện huy động',
-            card3Val: 'Xe tuần tra + Xe tải thu gom',
+            card3Val: 'Xe cơ giới + Xe tải thu gom',
             card3Sub: 'Thu gom giải phóng lòng đường',
             formula: '* Phương án cứu hộ: Phân luồng khẩn cấp, bốc dỡ toàn bộ vỏ lốp xe nổ/rơi vãi lên thùng xe tải chở về bãi tập kết an toàn'
           };
@@ -383,7 +385,7 @@ export const StaffTasksPage: React.FC = () => {
       fetchTasks(page, pageSize);
       setSelectedSurveyTask(null);
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Không thể gửi báo cáo khảo sát', 'Lỗi');
+      toast.error(getApiErrorMessage(err, 'Không thể gửi báo cáo khảo sát'), 'Thông báo');
     } finally {
       setIsSubmittingSurvey(false);
     }
@@ -398,7 +400,7 @@ export const StaffTasksPage: React.FC = () => {
         prev.map((t) => (t.id === taskId ? { ...t, status: 'IN_PROGRESS' as IncidentStatus } : t))
       );
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Không thể bắt đầu thi công', 'Lỗi');
+      toast.error(getApiErrorMessage(err, 'Không thể bắt đầu thi công'), 'Thông báo');
     }
   };
 
@@ -425,7 +427,7 @@ export const StaffTasksPage: React.FC = () => {
       setEvidenceFile(null);
       setEvidenceNotes('');
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Không thể tải lên ảnh bằng chứng', 'Lỗi');
+      toast.error(getApiErrorMessage(err, 'Không thể tải lên ảnh bằng chứng'), 'Thông báo');
     } finally {
       setIsSubmittingEvidence(false);
     }
@@ -443,7 +445,7 @@ export const StaffTasksPage: React.FC = () => {
       fetchTasks(page, pageSize);
       setSelectedAcceptanceTask(null);
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Không thể gửi hồ sơ nghiệm thu', 'Lỗi');
+      toast.error(getApiErrorMessage(err, 'Không thể gửi hồ sơ nghiệm thu'), 'Thông báo');
     } finally {
       setIsSubmittingAcceptance(false);
     }
@@ -919,7 +921,7 @@ export const StaffTasksPage: React.FC = () => {
                   <div className="mt-3 p-2.5 bg-blue-50/80 rounded-md border border-blue-200 text-xs">
                     <div className="flex items-center gap-1.5 font-semibold text-blue-900 mb-1.5">
                       <Calculator className="w-3.5 h-3.5 text-blue-600" />
-                      <span>Dự toán diện tích, khối lượng & phương án (BoQ Real-time):</span>
+                      <span>Dự toán diện tích, khối lượng & phương án thi công:</span>
                     </div>
                     <div className="grid grid-cols-3 gap-2 text-center">
                       <div className="bg-white p-2.5 rounded-lg border border-blue-100 shadow-2xs">

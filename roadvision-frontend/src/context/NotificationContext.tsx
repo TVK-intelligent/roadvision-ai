@@ -87,6 +87,9 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const { user, isAuthenticated } = useAuth();
   const toast = useToast();
 
+  const userId = user?.id;
+  const userRole = user?.role;
+
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const [isConnected, setIsConnected] = useState<boolean>(false);
@@ -108,7 +111,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   // 2. Tải danh sách thông báo và số lượng chưa đọc ban đầu
   const refreshNotifications = useCallback(async () => {
-    if (!isAuthenticated || !user) return;
+    if (!isAuthenticated || !userId) return;
     try {
       setIsLoading(true);
       const [listRes, countRes] = await Promise.all([
@@ -122,25 +125,26 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     } finally {
       setIsLoading(false);
     }
-  }, [isAuthenticated, user]);
+  }, [isAuthenticated, userId]);
 
   useEffect(() => {
-    if (isAuthenticated && user) {
+    if (isAuthenticated && userId) {
       refreshNotifications();
     } else {
       setNotifications([]);
       setUnreadCount(0);
       setIsConnected(false);
     }
-  }, [isAuthenticated, user, refreshNotifications]);
+  }, [isAuthenticated, userId, refreshNotifications]);
 
   // 3. Khởi tạo kết nối STOMP WebSocket Real-time
   useEffect(() => {
-    if (!isAuthenticated || !user) {
+    if (!isAuthenticated || !userId) {
       if (stompClientRef.current) {
         stompClientRef.current.deactivate();
         stompClientRef.current = null;
       }
+      setIsConnected(false);
       return;
     }
 
@@ -148,99 +152,115 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     const host = window.location.hostname || 'localhost';
     const wsUrl = `${protocol}//${host}:8080/ws`;
 
-    const client = new Client({
-      brokerURL: wsUrl,
-      reconnectDelay: 5000,
-      heartbeatIncoming: 4000,
-      heartbeatOutgoing: 4000,
-      onConnect: () => {
-        setIsConnected(true);
+    let isDisposed = false;
+    let client: Client | null = null;
 
-        const handleNewNotification = (body: string) => {
-          try {
-            const noti: NotificationItem = JSON.parse(body);
-            setNotifications((prev) => {
-              if (prev.some((n) => n.id === noti.id)) {
-                return prev;
-              }
-              return [noti, ...prev];
-            });
-            setUnreadCount((prev) => prev + 1);
+    // Trì hoãn 100ms để tránh việc React StrictMode unmount tức thời làm đóng socket
+    // khi đang bắt tay ("WebSocket is closed before the connection is established")
+    const timer = setTimeout(() => {
+      if (isDisposed) return;
 
-            // Bật âm thanh chuông báo và popup Toast (duy nhất 1 lần)
-            // Lệnh khẩn cấp (URGENT / Siren) chỉ kích hoạt cho Kỹ thuật viên (ROLE_STAFF)
-            if (noti.type === 'URGENT') {
-              if (user.role === 'ROLE_STAFF') {
-                playEmergencySiren();
-                toast.error(noti.message, noti.title);
+      client = new Client({
+        brokerURL: wsUrl,
+        reconnectDelay: 5000,
+        heartbeatIncoming: 4000,
+        heartbeatOutgoing: 4000,
+        onConnect: () => {
+          if (isDisposed) {
+            client?.deactivate();
+            return;
+          }
+          setIsConnected(true);
+
+          const handleNewNotification = (body: string) => {
+            try {
+              const noti: NotificationItem = JSON.parse(body);
+              setNotifications((prev) => {
+                if (prev.some((n) => n.id === noti.id)) {
+                  return prev;
+                }
+                return [noti, ...prev];
+              });
+              setUnreadCount((prev) => prev + 1);
+
+              // Bật âm thanh chuông báo và popup Toast (duy nhất 1 lần)
+              // Lệnh khẩn cấp (URGENT / Siren) chỉ kích hoạt cho Kỹ thuật viên (ROLE_STAFF)
+              if (noti.type === 'URGENT') {
+                if (userRole === 'ROLE_STAFF') {
+                  playEmergencySiren();
+                  toast.error(noti.message, noti.title);
+                }
+              } else if (noti.type === 'SUCCESS') {
+                playNotificationChime();
+                toast.success(noti.message, noti.title);
+              } else if (noti.type === 'WARNING') {
+                playNotificationChime();
+                toast.warning(noti.message, noti.title);
+              } else {
+                playNotificationChime();
+                toast.info(noti.message, noti.title);
               }
-            } else if (noti.type === 'SUCCESS') {
-              playNotificationChime();
-              toast.success(noti.message, noti.title);
-            } else if (noti.type === 'WARNING') {
-              playNotificationChime();
-              toast.warning(noti.message, noti.title);
-            } else {
-              playNotificationChime();
-              toast.info(noti.message, noti.title);
+            } catch {
+              // parse error
             }
-          } catch {
-            // parse error
+          };
+
+          // Kênh thông báo theo vai trò
+          if (userRole === 'ROLE_ADMIN') {
+            client?.subscribe('/topic/notifications/admin', (msg) => {
+              handleNewNotification(msg.body);
+            });
           }
-        };
 
-        // Kênh thông báo theo vai trò
-        if (user.role === 'ROLE_ADMIN') {
-          client.subscribe('/topic/notifications/admin', (msg) => {
-            handleNewNotification(msg.body);
-          });
-        }
-
-        if (user.role === 'ROLE_STAFF') {
-          client.subscribe('/topic/notifications/staff', (msg) => {
-            handleNewNotification(msg.body);
-          });
-        }
-
-        // Kênh thông báo cá nhân người dùng
-        if (user.id) {
-          client.subscribe(`/topic/notifications/user/${user.id}`, (msg) => {
-            handleNewNotification(msg.body);
-          });
-        }
-
-        // Kênh thông báo chung toàn hệ thống
-        client.subscribe('/topic/notifications/all', (msg) => {
-          handleNewNotification(msg.body);
-        });
-
-        // Kênh đồng bộ trạng thái dải banner báo động khẩn cấp
-        client.subscribe('/topic/emergency-broadcast', (msg) => {
-          try {
-            const data: EmergencyBroadcastState = JSON.parse(msg.body);
-            setEmergencyBroadcast(data);
-          } catch {
-            // parse error
+          if (userRole === 'ROLE_STAFF') {
+            client?.subscribe('/topic/notifications/staff', (msg) => {
+              handleNewNotification(msg.body);
+            });
           }
-        });
-      },
-      onDisconnect: () => {
-        setIsConnected(false);
-      },
-      onStompError: () => {
-        setIsConnected(false);
-      },
-    });
 
-    client.activate();
-    stompClientRef.current = client;
+          // Kênh thông báo cá nhân người dùng
+          if (userId) {
+            client?.subscribe(`/topic/notifications/user/${userId}`, (msg) => {
+              handleNewNotification(msg.body);
+            });
+          }
+
+          // Kênh thông báo chung toàn hệ thống
+          client?.subscribe('/topic/notifications/all', (msg) => {
+            handleNewNotification(msg.body);
+          });
+
+          // Kênh đồng bộ trạng thái dải banner báo động khẩn cấp
+          client?.subscribe('/topic/emergency-broadcast', (msg) => {
+            try {
+              const data: EmergencyBroadcastState = JSON.parse(msg.body);
+              setEmergencyBroadcast(data);
+            } catch {
+              // parse error
+            }
+          });
+        },
+        onDisconnect: () => {
+          setIsConnected(false);
+        },
+        onStompError: () => {
+          setIsConnected(false);
+        },
+      });
+
+      client.activate();
+      stompClientRef.current = client;
+    }, 100);
 
     return () => {
+      isDisposed = true;
+      clearTimeout(timer);
       if (client) {
         client.deactivate();
+        stompClientRef.current = null;
       }
     };
-  }, [isAuthenticated, user]);
+  }, [isAuthenticated, userId, userRole]);
 
   // 4. Phát lệnh khẩn cấp từ Admin
   const triggerEmergencyBroadcast = async (active: boolean, title?: string, message?: string) => {

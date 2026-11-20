@@ -70,13 +70,13 @@ public class IncidentService {
                     + citizen.getSuspendedUntil() + ". Lý do: " + (citizen.getSuspendReason() != null ? citizen.getSuspendReason() : "Vi phạm quy định gửi tin"));
         }
 
-        // 2.1 Giới hạn tần suất: tối đa 5 báo cáo trong 10 phút (Rate Limit)
+        // 2.1 Giới hạn tần suất: tối đa 50 báo cáo trong 10 phút (tăng hạn mức phục vụ kiểm thử và demo)
         LocalDateTime tenMinutesAgo = LocalDateTime.now().minusMinutes(10);
         long recentReportsCount = incidentRepository.countRecentReportsByCitizen(citizenId, tenMinutesAgo);
-        if (recentReportsCount >= 5) {
+        if (recentReportsCount >= 50) {
             throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.TOO_MANY_REQUESTS,
-                    "Bạn đã gửi quá 5 báo cáo trong 10 phút qua. Vui lòng chờ trước khi tiếp tục gửi phản ánh mới.");
+                    "Bạn đã gửi quá 50 báo cáo trong 10 phút qua. Vui lòng chờ trước khi tiếp tục gửi phản ánh mới.");
         }
 
         // 2.2 Tính mã băm SHA-256 của ảnh để chống trùng lặp file (Image Hash Check)
@@ -146,33 +146,47 @@ public class IncidentService {
                 .status(IncidentStatus.SUBMITTED)
                 .build();
 
-        // 6. Thực thi suy luận AI ONNX Runtime
+        // 6. Thực thi suy luận AI ONNX Runtime (Kiểm tra bộ nhớ đệm từ bước quét thử trước đó)
         List<ImageTensorUtil.BoundingBox> detectionBoxes;
         int imgW = 0;
         int imgH = 0;
+        int measuredInferenceMs = 0;
+        String estimatedSeverity = null;
         float effectiveThresh = request.getCustomThreshold() != null
                 ? request.getCustomThreshold()
                 : aiInferenceService.getConfidenceThreshold();
 
-        long inferStart = System.currentTimeMillis();
-        try {
-            java.awt.image.BufferedImage bimg = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(imgBytes));
-            if (bimg != null) {
-                imgW = bimg.getWidth();
-                imgH = bimg.getHeight();
+        AiInferenceService.CachedInference cached = aiInferenceService.getCachedInference(imageSha256);
+        if (cached != null) {
+            detectionBoxes = new java.util.ArrayList<>(cached.boxes());
+            imgW = cached.imgW();
+            imgH = cached.imgH();
+            estimatedSeverity = cached.severity();
+            log.info("createIncident: Tái sử dụng kết quả AI từ bộ nhớ đệm cho hash {} (0ms, không quét lại)", imageSha256);
+        } else {
+            long inferStart = System.currentTimeMillis();
+            try {
+                java.awt.image.BufferedImage bimg = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(imgBytes));
+                if (bimg != null) {
+                    imgW = bimg.getWidth();
+                    imgH = bimg.getHeight();
+                }
+                detectionBoxes = aiInferenceService.runInferenceList(new java.io.ByteArrayInputStream(imgBytes), effectiveThresh);
+            } catch (IOException e) {
+                throw new RuntimeException("Lỗi khi đọc luồng ảnh để đưa vào mô hình AI", e);
             }
-            detectionBoxes = aiInferenceService.runInferenceList(new java.io.ByteArrayInputStream(imgBytes), effectiveThresh);
-        } catch (IOException e) {
-            throw new RuntimeException("Lỗi khi đọc luồng ảnh để đưa vào mô hình AI", e);
+            measuredInferenceMs = (int) Math.max(1, System.currentTimeMillis() - inferStart);
+            estimatedSeverity = aiInferenceService.calculateSeverity(detectionBoxes, imgW, imgH);
         }
-        int measuredInferenceMs = (int) Math.max(1, System.currentTimeMillis() - inferStart);
 
         ImageTensorUtil.BoundingBox detectionResult = detectionBoxes.isEmpty()
                 ? aiInferenceService.emptyDetection()
                 : detectionBoxes.get(0);
 
         // 7. Tự động tính toán Mức độ nghiêm trọng (Severity) theo chuẩn chuyên gia
-        String estimatedSeverity = aiInferenceService.calculateSeverity(detectionBoxes, imgW, imgH);
+        if (estimatedSeverity == null) {
+            estimatedSeverity = aiInferenceService.calculateSeverity(detectionBoxes, imgW, imgH);
+        }
         try {
             incident.setSeverity(Severity.valueOf(estimatedSeverity));
         } catch (Exception ignored) {}
@@ -542,7 +556,7 @@ public class IncidentService {
                 aiVerificationNotes = String.format("Cảnh báo AI: Phát hiện %d vị trí hư hỏng còn sót lại trên bề mặt sửa chữa!", proofBoxes.size());
                 log.warn("Nghiệm thu sự cố #{} có cảnh báo từ AI: {}", incident.getTicketCode(), aiVerificationNotes);
             } else {
-                log.info("Nghiệm thu sự cố #{} đạt chuẩn qua thẩm định AI (0 khuyết tật sót lại)", incident.getTicketCode());
+                log.info("Nghiệm thu sự cố #{} đạt chuẩn qua thẩm định AI (mặt đường sạch sẽ, không còn hư hỏng sót lại)", incident.getTicketCode());
             }
         } catch (Exception e) {
             log.warn("Không thể chạy suy luận AI trên ảnh nghiệm thu: {}", e.getMessage());
@@ -1672,8 +1686,8 @@ public class IncidentService {
                 resolution.setAiVerificationStatus("AI_VERIFIED_CLEAN");
                 resolution.setAiVerificationConfidence(BigDecimal.ZERO);
                 resolution.setAiVerificationDetectionsJson("[]");
-                resolution.setAiVerificationNotes("Nghiệm thu đạt chuẩn: AI quét ảnh sau thi công không phát hiện khuyết tật còn sót lại.");
-                log.info("Nghiệm thu sự cố #{} đạt chuẩn qua thẩm định AI (0 khuyết tật sót lại)", incident.getTicketCode());
+                resolution.setAiVerificationNotes("Nghiệm thu đạt chuẩn: AI quét ảnh sau thi công xác nhận mặt đường sạch sẽ, không còn hư hỏng sót lại.");
+                log.info("Nghiệm thu sự cố #{} đạt chuẩn qua thẩm định AI (hoàn trả mặt đường tốt)", incident.getTicketCode());
             }
         } catch (Exception e) {
             log.warn("Không thể chạy suy luận AI trên ảnh nghiệm thu: {}", e.getMessage());

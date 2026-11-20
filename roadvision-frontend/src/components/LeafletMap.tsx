@@ -79,6 +79,7 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
         center={position}
         zoom={15}
         scrollWheelZoom={false}
+        attributionControl={false}
         style={{ height: '100%', width: '100%', minHeight: '100%' }}
       >
         <MapController center={position} routePolyline={routePolyline} />

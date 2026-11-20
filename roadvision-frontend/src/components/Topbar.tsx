@@ -615,10 +615,10 @@ export const Topbar: React.FC<TopbarProps> = ({
                           type="button"
                           onClick={() => {
                             setIsUserMenuOpen(false);
-                            switchRoleWithCredentials('staff.khu1@roadcare.gov.vn');
+                            switchRoleWithCredentials('ks.hanoi.1@roadcare.gov.vn');
                           }}
                           className={`px-2 py-1.5 rounded-md text-left font-medium transition-colors cursor-pointer flex items-center gap-1 ${
-                            user.email === 'staff.khu1@roadcare.gov.vn' || user.teamType === 'INSPECTION'
+                            user.email?.includes('ks.') || user.teamType === 'INSPECTION'
                               ? 'bg-sky-100 text-sky-800 font-bold border border-sky-200'
                               : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200/60'
                           }`}
@@ -630,10 +630,10 @@ export const Topbar: React.FC<TopbarProps> = ({
                           type="button"
                           onClick={() => {
                             setIsUserMenuOpen(false);
-                            switchRoleWithCredentials('staff.khu4@roadcare.gov.vn');
+                            switchRoleWithCredentials('tc.hanoi.1@roadcare.gov.vn');
                           }}
                           className={`px-2 py-1.5 rounded-md text-left font-medium transition-colors cursor-pointer flex items-center gap-1 ${
-                            user.email === 'staff.khu4@roadcare.gov.vn' || user.teamType === 'CONSTRUCTION'
+                            user.email?.includes('tc.') || user.teamType === 'CONSTRUCTION'
                               ? 'bg-amber-100 text-amber-800 font-bold border border-amber-200'
                               : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200/60'
                           }`}

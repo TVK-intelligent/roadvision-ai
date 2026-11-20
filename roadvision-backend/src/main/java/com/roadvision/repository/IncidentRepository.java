@@ -52,7 +52,8 @@ public interface IncidentRepository extends JpaRepository<Incident, Long> {
            "WHERE a.assignedToStaff.id = :staffId " +
            "   OR insp.inspector.id = :staffId " +
            "   OR (it.id IS NOT NULL AND it.id = (SELECT u.team.id FROM User u WHERE u.id = :staffId)) " +
-           "   OR (at.id IS NOT NULL AND at.id = (SELECT u.team.id FROM User u WHERE u.id = :staffId))")
+           "   OR (at.id IS NOT NULL AND at.id = (SELECT u.team.id FROM User u WHERE u.id = :staffId)) " +
+           "ORDER BY i.createdAt DESC")
     Page<Incident> findByAssignedStaffId(@Param("staffId") Long staffId, Pageable pageable);
 
     @Query("SELECT COUNT(DISTINCT i) FROM Incident i " +
@@ -84,7 +85,8 @@ public interface IncidentRepository extends JpaRepository<Incident, Long> {
            "OR LOWER(i.title) LIKE LOWER(CONCAT('%', :search, '%')) " +
            "OR LOWER(i.address) LIKE LOWER(CONCAT('%', :search, '%')) " +
            "OR (i.flag IS NOT NULL AND LOWER(i.flag) LIKE LOWER(CONCAT('%', :search, '%'))) " +
-           "OR (i.reworkReason IS NOT NULL AND LOWER(i.reworkReason) LIKE LOWER(CONCAT('%', :search, '%'))))")
+           "OR (i.reworkReason IS NOT NULL AND LOWER(i.reworkReason) LIKE LOWER(CONCAT('%', :search, '%')))) " +
+           "ORDER BY i.createdAt DESC")
     Page<Incident> findWithStatuses(@Param("statuses") List<IncidentStatus> statuses,
                                    @Param("category") Category category,
                                    @Param("search") String search,
@@ -97,7 +99,8 @@ public interface IncidentRepository extends JpaRepository<Incident, Long> {
            "OR LOWER(i.title) LIKE LOWER(CONCAT('%', :search, '%')) " +
            "OR LOWER(i.address) LIKE LOWER(CONCAT('%', :search, '%')) " +
            "OR (i.flag IS NOT NULL AND LOWER(i.flag) LIKE LOWER(CONCAT('%', :search, '%'))) " +
-           "OR (i.reworkReason IS NOT NULL AND LOWER(i.reworkReason) LIKE LOWER(CONCAT('%', :search, '%'))))")
+           "OR (i.reworkReason IS NOT NULL AND LOWER(i.reworkReason) LIKE LOWER(CONCAT('%', :search, '%')))) " +
+           "ORDER BY i.createdAt DESC")
     Page<Incident> findWithFilters(@Param("status") IncidentStatus status,
                                   @Param("category") Category category,
                                   @Param("search") String search,
@@ -113,4 +116,16 @@ public interface IncidentRepository extends JpaRepository<Incident, Long> {
                                       @Param("maxLat") java.math.BigDecimal maxLat,
                                       @Param("minLng") java.math.BigDecimal minLng,
                                       @Param("maxLng") java.math.BigDecimal maxLng);
+
+    @Query("SELECT i.category, COUNT(i) FROM Incident i GROUP BY i.category ORDER BY COUNT(i) DESC")
+    List<Object[]> countGroupedByCategory();
+
+    @Query("SELECT i FROM Incident i WHERE i.status = 'REWORK_REQUIRED' OR i.reworkCount > 0 ORDER BY i.updatedAt DESC")
+    List<Incident> findReworkIncidents(Pageable pageable);
+
+    @Query("SELECT i FROM Incident i WHERE i.status NOT IN ('RESOLVED', 'CLOSED', 'REJECTED') ORDER BY i.createdAt DESC")
+    List<Incident> findAllActiveIncidents();
+
+    @Query("SELECT COUNT(i) FROM Incident i WHERE i.citizen.id = :citizenId AND i.status NOT IN ('RESOLVED', 'CLOSED', 'REJECTED')")
+    long countActiveByCitizen(@Param("citizenId") Long citizenId);
 }

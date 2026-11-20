@@ -162,8 +162,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <div className="border-t border-[#243048] my-2" />
               )}
               <nav className="space-y-1">
-                {/* 1. Khảo sát hiện trường: Nhân viên thuộc Tổ Khảo sát (INSPECTION) / Khẩn cấp */}
-                {(user?.teamType === 'INSPECTION' || user?.teamType === 'EMERGENCY' || (!user?.teamType && !user?.email?.includes('khu4'))) && (
+                {/* 1. Khảo sát hiện trường: Nhân viên thuộc Tổ Khảo sát (INSPECTION) */}
+                {(user?.teamType === 'INSPECTION' || user?.teamType === 'EMERGENCY' || (!user?.teamType && !user?.email?.includes('tc.'))) && (
                   <Link
                     to="/inspection-tasks"
                     onClick={closeMobile}
@@ -175,8 +175,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </Link>
                 )}
 
-                {/* 3. Thi công sửa chữa: Nhân viên thuộc Tổ Thi công (CONSTRUCTION) / Khẩn cấp */}
-                {(user?.teamType === 'CONSTRUCTION' || user?.teamType === 'EMERGENCY' || (!user?.teamType && (user?.email?.includes('khu4') || user?.email?.includes('construct')))) && (
+                {/* 3. Thi công sửa chữa: Nhân viên thuộc Tổ Thi công (CONSTRUCTION) */}
+                {(user?.teamType === 'CONSTRUCTION' || user?.teamType === 'EMERGENCY' || (!user?.teamType && (user?.email?.includes('tc.') || user?.email?.includes('construct')))) && (
                   <Link
                     to="/construction-tasks"
                     onClick={closeMobile}
@@ -206,7 +206,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   to="/reports"
                   onClick={closeMobile}
                   className={navItemClass('/reports')}
-                  title="Danh sách báo cáo sự cố từ Người dân & Camera AI"
+                  title="Danh sách báo cáo sự cố mặt đường toàn quốc"
                 >
                   <FileText className="w-4 h-4 shrink-0 text-blue-400" />
                   {!isCollapsed && <span>Báo cáo sự cố</span>}
@@ -216,7 +216,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   to="/inspection-tasks"
                   onClick={closeMobile}
                   className={navItemClass('/inspection-tasks')}
-                  title="Khảo sát đo đạc hiện trường (4 Tổ Khảo sát)"
+                  title="Khảo sát đo đạc hiện trường"
                 >
                   <Compass className="w-4 h-4 shrink-0 text-teal-400" />
                   {!isCollapsed && <span>Khảo sát hiện trường</span>}
@@ -226,7 +226,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   to="/construction-tasks"
                   onClick={closeMobile}
                   className={navItemClass('/construction-tasks')}
-                  title="Thi công sửa chữa & Nghiệm thu (4 Tổ Thi công)"
+                  title="Thi công sửa chữa & Nghiệm thu"
                 >
                   <HardHat className="w-4 h-4 shrink-0 text-amber-400" />
                   {!isCollapsed && <span>Thi công sửa chữa</span>}
@@ -260,7 +260,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   to="/admin/teams"
                   onClick={closeMobile}
                   className={navItemClass('/admin/teams')}
-                  title="Quản lý 13 tổ đội chuyên trách & nhân lực"
+                  title="Quản lý mạng lưới tổ đội chuyên trách & nhân sự toàn quốc"
                 >
                   <Users className="w-4 h-4 shrink-0 text-sky-400" />
                   {!isCollapsed && <span>Tổ đội & Nhân sự</span>}
@@ -517,11 +517,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      switchRoleWithCredentials('staff.khu4@roadcare.gov.vn');
+                      switchRoleWithCredentials('ks.hanoi.1@roadcare.gov.vn');
                       setIsProfileModalOpen(false);
                     }}
                     className={`p-2 rounded-xl text-left border font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
-                      user.email?.includes('khu4')
+                      user.email?.includes('ks.') || user.teamType === 'INSPECTION'
+                        ? 'bg-sky-50 border-sky-300 text-sky-800 font-bold'
+                        : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
+                    }`}
+                  >
+                    <span>🧭 Khảo sát</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      switchRoleWithCredentials('tc.hanoi.1@roadcare.gov.vn');
+                      setIsProfileModalOpen(false);
+                    }}
+                    className={`p-2 rounded-xl text-left border font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
+                      user.email?.includes('tc.') || user.teamType === 'CONSTRUCTION'
                         ? 'bg-amber-50 border-amber-300 text-amber-800 font-bold'
                         : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
                     }`}

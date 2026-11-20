@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { incidentApi } from '../services/incidentApi';
+import { getApiErrorMessage } from '../services/axiosClient';
 import { Incident, IncidentStatus, EvidenceStage } from '../types';
 import { StatusBadge } from '../components/StatusBadge';
 import { Pagination } from '../components/Pagination';
@@ -88,16 +89,16 @@ export const ConstructionTasksPage: React.FC = () => {
       });
 
       if (adminDecision === 'APPROVE') {
-        toast.success('Đã nghiệm thu đạt chuẩn! Hồ sơ sự cố được đóng hoàn tất (CLOSED).', 'Nghiệm thu thành công');
+        toast.success('Đã nghiệm thu đạt chuẩn! Hồ sơ sự cố được đóng hoàn tất.', 'Nghiệm thu thành công');
       } else {
-        toast.info('Đã ban hành lệnh yêu cầu thi công lại (REWORK_REQUIRED) cho Đội thi công.', 'Yêu cầu làm lại');
+        toast.info('Đã ban hành lệnh yêu cầu thi công lại cho Đội thi công.', 'Yêu cầu làm lại');
       }
 
       setReviewAcceptanceTask(null);
       setReworkInstructions('');
       fetchTasks(page, pageSize);
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Lỗi khi thẩm định nghiệm thu', 'Lỗi thẩm định');
+      toast.error(getApiErrorMessage(err, 'Lỗi khi thẩm định nghiệm thu'), 'Thông báo');
     } finally {
       setIsSubmittingAdminReview(false);
     }
@@ -118,7 +119,7 @@ export const ConstructionTasksPage: React.FC = () => {
       setDelayReasonText('');
       fetchTasks(page, pageSize);
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Lỗi khi gửi giải trình', 'Lỗi');
+      toast.error(getApiErrorMessage(err, 'Lỗi khi gửi giải trình'), 'Thông báo');
     } finally {
       setIsSubmittingDelay(false);
     }
@@ -193,7 +194,7 @@ export const ConstructionTasksPage: React.FC = () => {
         prev.map((t) => (t.id === taskId ? { ...t, status: 'IN_PROGRESS' as IncidentStatus } : t))
       );
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Không thể bắt đầu thi công', 'Lỗi');
+      toast.error(getApiErrorMessage(err, 'Không thể bắt đầu thi công'), 'Thông báo');
     }
   };
 
@@ -229,7 +230,7 @@ export const ConstructionTasksPage: React.FC = () => {
       setEvidenceFile(null);
       setEvidenceNotes('');
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Không thể tải lên ảnh bằng chứng', 'Lỗi');
+      toast.error(getApiErrorMessage(err, 'Không thể tải lên ảnh bằng chứng'), 'Thông báo');
     } finally {
       setIsSubmittingEvidence(false);
     }
@@ -241,7 +242,7 @@ export const ConstructionTasksPage: React.FC = () => {
     if (!selectedAcceptanceTask) return;
 
     if (!acceptanceFile) {
-      toast.warning('Bắt buộc phải tải lên ảnh chụp hiện trường sau khi hoàn thành để AI quét nghiệm thu!', 'Thiếu ảnh nghiệm thu');
+      toast.warning('Bắt buộc phải tải lên ảnh chụp hiện trường sau khi hoàn thành để thẩm định chất lượng!', 'Thiếu ảnh nghiệm thu');
       return;
     }
     if (acceptanceFile.size > 15 * 1024 * 1024) {
@@ -264,18 +265,18 @@ export const ConstructionTasksPage: React.FC = () => {
       const res = await incidentApi.submitAcceptance(selectedAcceptanceTask.id, fd);
       const updated = res.data;
 
-      if (updated.resolution?.aiVerificationStatus === 'AI_VERIFIED_CLEAN') {
-        toast.success('✨ AI Thẩm định: Bề mặt hoàn thiện đạt chuẩn! Không phát hiện khuyết tật nào còn sót lại.', 'AI Thẩm định Đạt Chuẩn');
+      if (updated.resolution?.aiVerificationStatus === 'AI_VERIFIED_CLEAN' || updated.resolution?.aiVerificationStatus === 'VERIFIED_CLEAN') {
+        toast.success('Bề mặt hoàn thiện đạt chuẩn! Không còn dấu hiệu hư hỏng sót lại.', 'Đạt chuẩn nghiệm thu');
       } else if (updated.resolution?.aiVerificationStatus === 'AI_WARNING_DEFECT_REMAINS') {
-        toast.warning(updated.resolution.aiVerificationNotes || '⚠️ Cảnh báo AI: Phát hiện dấu hiệu khuyết tật chưa được khắc phục triệt để!', 'Cảnh Báo Kiểm Định AI');
+        toast.warning(updated.resolution.aiVerificationNotes || 'Cảnh báo: Phát hiện dấu hiệu hư hại chưa được khắc phục triệt để!', 'Cảnh báo kiểm định');
       } else {
-        toast.success('Đã nộp hồ sơ nghiệm thu thành công! Chờ Quản trị viên duyệt đóng phiếu.', 'Nộp Nghiệm Thu Thành Công');
+        toast.success('Đã nộp hồ sơ nghiệm thu thành công! Chờ Quản trị viên duyệt đóng phiếu.', 'Nộp nghiệm thu thành công');
       }
 
       fetchTasks(page, pageSize);
       handleCloseAcceptanceModal();
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Không thể gửi hồ sơ nghiệm thu', 'Lỗi');
+      toast.error(getApiErrorMessage(err, 'Không thể gửi hồ sơ nghiệm thu'), 'Thông báo');
     } finally {
       setIsSubmittingAcceptance(false);
     }
@@ -741,7 +742,7 @@ export const ConstructionTasksPage: React.FC = () => {
               <div className="p-3 bg-emerald-50/80 rounded-md border border-emerald-200 flex items-start gap-2.5 text-emerald-950">
                 <Sparkles className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" />
                 <div className="leading-relaxed">
-                  <strong>Thẩm định tự động bằng AI YOLOv8:</strong> Khi nộp, mô hình AI sẽ quét lập tức ảnh chụp hiện trường để kiểm tra xem vết nứt hoặc ổ gà đã được khắc phục triệt để chưa (0 khuyết tật sót lại) trước khi chuyển Quản trị viên duyệt.
+                  <strong>Thẩm định tự động bằng AI YOLOv8:</strong> Khi nộp, mô hình AI sẽ quét lập tức ảnh chụp hiện trường để kiểm tra xem vết nứt hoặc ổ gà đã được khắc phục triệt để chưa (không còn hư hỏng sót lại) trước khi chuyển Quản trị viên duyệt.
                 </div>
               </div>
 
@@ -936,12 +937,12 @@ export const ConstructionTasksPage: React.FC = () => {
                 </div>
                 {reviewAcceptanceTask.resolution?.aiVerificationStatus && (
                   <div className={`p-2 rounded font-medium flex items-center gap-1.5 ${
-                    reviewAcceptanceTask.resolution.aiVerificationStatus === 'AI_VERIFIED_CLEAN'
+                    reviewAcceptanceTask.resolution.aiVerificationStatus === 'AI_VERIFIED_CLEAN' || reviewAcceptanceTask.resolution.aiVerificationStatus === 'VERIFIED_CLEAN'
                       ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                       : 'bg-amber-50 text-amber-800 border border-amber-200'
                   }`}>
                     <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                    <span>Kiểm định AI YOLOv8: {reviewAcceptanceTask.resolution.aiVerificationNotes || reviewAcceptanceTask.resolution.aiVerificationStatus}</span>
+                    <span>Kiểm định AI YOLOv8: {reviewAcceptanceTask.resolution.aiVerificationNotes || (reviewAcceptanceTask.resolution.aiVerificationStatus === 'AI_VERIFIED_CLEAN' || reviewAcceptanceTask.resolution.aiVerificationStatus === 'VERIFIED_CLEAN' ? 'Đạt chuẩn hoàn trả mặt đường' : 'Cảnh báo hư hại chưa khắc phục')}</span>
                   </div>
                 )}
                 <div className="text-slate-700 mt-1">
@@ -968,7 +969,7 @@ export const ConstructionTasksPage: React.FC = () => {
                     </div>
                     <div>
                       <span className="font-bold block text-xs">Đạt nghiệm thu</span>
-                      <span className="text-[10px] text-slate-500">Đóng hồ sơ hoàn tất (CLOSED)</span>
+                      <span className="text-[10px] text-slate-500">Đóng hồ sơ hoàn tất</span>
                     </div>
                   </button>
 

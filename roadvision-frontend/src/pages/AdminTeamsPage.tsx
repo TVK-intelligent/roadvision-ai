@@ -138,9 +138,12 @@ export const AdminTeamsPage: React.FC = () => {
   // Nhân sự tự do thuộc cùng Tỉnh / Thành phố của tổ đội đang quản lý thành viên
   const unassignedStaffInManagingTeamProvince = useMemo(() => {
     if (!managingMembersTeam) return [];
-    const prov = NATIONAL_34_PROVINCES.find((p) => p.id === managingMembersTeam.corridor);
+    let prov = NATIONAL_34_PROVINCES.find((p) => p.id === managingMembersTeam.corridor);
+    if (!prov) {
+      prov = NATIONAL_34_PROVINCES.find((p) => checkTeamBelongsToProvince(managingMembersTeam, p));
+    }
     return unassignedStaff.filter((s) => {
-      if (s.corridor && s.corridor === managingMembersTeam.corridor) return true;
+      if (prov && s.corridor === prov.id) return true;
       if (prov && s.zoneName && s.zoneName.toLowerCase().includes(prov.shortName.toLowerCase())) return true;
       if (prov && s.fullName && s.fullName.toLowerCase().includes(prov.shortName.toLowerCase())) return true;
       return false;
@@ -724,8 +727,18 @@ export const AdminTeamsPage: React.FC = () => {
   const handleOpenEditStaff = (staff: Staff) => {
     setEditingStaff(staff);
     const staffTeam = staff.teamId ? teams.find((t) => t.id === staff.teamId) : null;
-    const provId = staff.corridor || staffTeam?.corridor || 'HANOI';
-    const provObj = NATIONAL_34_PROVINCES.find((p) => p.id === provId);
+    let provObj = staff.corridor ? NATIONAL_34_PROVINCES.find((p) => p.id === staff.corridor) : null;
+    if (!provObj && staffTeam) {
+      provObj = NATIONAL_34_PROVINCES.find((p) => p.id === staffTeam.corridor)
+        || NATIONAL_34_PROVINCES.find((p) => checkTeamBelongsToProvince(staffTeam, p));
+    }
+    if (!provObj && staff.zoneName) {
+      provObj = NATIONAL_34_PROVINCES.find((p) => staff.zoneName?.toLowerCase().includes(p.shortName.toLowerCase()));
+    }
+    if (!provObj) {
+      provObj = NATIONAL_34_PROVINCES.find((p) => p.id === 'HANOI') || NATIONAL_34_PROVINCES[0];
+    }
+    const provId = provObj.id;
     setStaffFormData({
       fullName: staff.fullName,
       email: staff.email,
@@ -733,7 +746,7 @@ export const AdminTeamsPage: React.FC = () => {
       password: '',
       specialization: staff.specialization || '',
       corridor: provId,
-      zoneName: staff.zoneName || staffTeam?.zoneName || provObj?.name || 'TP. Hà Nội',
+      zoneName: provObj.name,
       teamId: staff.teamId,
       isTeamLeader: staff.isTeamLeader,
     });
@@ -876,15 +889,15 @@ export const AdminTeamsPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Card 2: Đội Tuần tra */}
+        {/* Card 2: Độ phủ địa bàn toàn quốc */}
         <div className="p-4 rounded-lg bg-white border border-slate-200 shadow-xs flex items-center justify-between">
           <div>
-            <div className="text-[11px] font-medium text-slate-500">Tổ Tuần tra Tuyến (AI)</div>
-            <div className="text-xl font-bold text-cyan-600 mt-0.5">{kpiStats.patrolTeams} đội</div>
-            <div className="text-[11px] text-slate-500 mt-0.5">Quét Camera AI hành trình</div>
+            <div className="text-[11px] font-medium text-slate-500">Độ phủ địa bàn toàn quốc</div>
+            <div className="text-xl font-bold text-emerald-600 mt-0.5">34 / 34 Tỉnh/Thành</div>
+            <div className="text-[11px] text-slate-500 mt-0.5">Mỗi tỉnh 4 Khảo sát + 4 Thi công</div>
           </div>
-          <div className="w-9 h-9 rounded-md bg-cyan-50 text-cyan-600 border border-cyan-100 flex items-center justify-center">
-            <Video className="w-5 h-5" />
+          <div className="w-9 h-9 rounded-md bg-emerald-50 text-emerald-600 border border-emerald-100 flex items-center justify-center">
+            <MapPin className="w-5 h-5" />
           </div>
         </div>
 
@@ -1830,7 +1843,7 @@ export const AdminTeamsPage: React.FC = () => {
                     Tỉnh / Thành phố trực thuộc <span className="text-rose-600">*</span>
                   </label>
                   <select
-                    value={teamFormData.corridor || selectedProvinceId}
+                    value={teamFormData.corridor || (selectedProvinceId !== 'ALL' ? selectedProvinceId : 'HANOI')}
                     onChange={(e) => {
                       const provId = e.target.value;
                       const prov = NATIONAL_34_PROVINCES.find((p) => p.id === provId);
@@ -2533,8 +2546,7 @@ export const AdminTeamsPage: React.FC = () => {
                         ...staffFormData,
                         teamId: tId,
                         isTeamLeader: tId ? staffFormData.isTeamLeader : false,
-                        corridor: selectedTeam ? selectedTeam.corridor : staffFormData.corridor,
-                        zoneName: selectedTeam ? selectedTeam.zoneName : staffFormData.zoneName,
+                        zoneName: selectedTeam?.zoneName || staffFormData.zoneName,
                       });
                     }}
                     className="w-full px-3 py-2 bg-white border border-slate-300 rounded-md text-slate-800 focus:outline-none focus:border-blue-500 font-medium"

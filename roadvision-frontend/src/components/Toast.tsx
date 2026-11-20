@@ -37,7 +37,19 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, []);
 
   const showToast = useCallback(
-    (type: ToastType, message: string, title?: string, duration = 3500) => {
+    (type: ToastType, rawMessage: string, title?: string, duration = 3500) => {
+      let message = String(rawMessage || '').trim();
+      // Loại bỏ tiền tố lỗi kỹ thuật hoặc mã trạng thái nếu có
+      message = message.replace(/^Đã xảy ra lỗi hệ thống:\s*/gi, '');
+      message = message.replace(/^\d{3}\s+[A-Z_]+[:\s]*/gi, '');
+      if ((message.startsWith('"') && message.endsWith('"')) || (message.startsWith("'") && message.endsWith("'"))) {
+        message = message.slice(1, -1).trim();
+      }
+      message = message.replace(/^\d{3}\s+[A-Z_]+[:\s]*/gi, '').trim();
+      if ((message.startsWith('"') && message.endsWith('"')) || (message.startsWith("'") && message.endsWith("'"))) {
+        message = message.slice(1, -1).trim();
+      }
+
       const id = `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
       const newToast: Toast = { id, type, title, message, duration };
       setToasts((prev) => [...prev, newToast]);

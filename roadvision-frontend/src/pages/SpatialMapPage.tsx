@@ -317,6 +317,7 @@ export const SpatialMapPage: React.FC = () => {
             center={defaultPosition}
             zoom={14}
             scrollWheelZoom={true}
+            attributionControl={false}
             style={{ height: '100%', width: '100%' }}
           >
             <TileLayer

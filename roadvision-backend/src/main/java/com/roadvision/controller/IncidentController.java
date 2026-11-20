@@ -120,8 +120,21 @@ public class IncidentController {
         int imgWidth = 0;
         int imgHeight = 0;
         java.awt.image.BufferedImage bimg = null;
+        String imageSha256 = null;
         try {
             byte[] bytes = image.getBytes();
+            try {
+                java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+                byte[] hash = digest.digest(bytes);
+                StringBuilder hexString = new StringBuilder();
+                for (byte b : hash) {
+                    String hex = Integer.toHexString(0xff & b);
+                    if (hex.length() == 1) hexString.append('0');
+                    hexString.append(hex);
+                }
+                imageSha256 = hexString.toString();
+            } catch (Exception ignored) {}
+
             bimg = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(bytes));
             if (bimg != null) {
                 imgWidth = bimg.getWidth();
@@ -150,6 +163,11 @@ public class IncidentController {
         }
 
         String estimatedSeverity = aiInferenceService.calculateSeverity(boxes, imgWidth, imgHeight);
+
+        // Lưu vào bộ nhớ đệm nhanh để bước nộp phản ánh (createIncident) không phải chạy lại mô hình
+        if (imageSha256 != null && !boxes.isEmpty()) {
+            aiInferenceService.cacheInference(imageSha256, boxes, imgWidth, imgHeight, estimatedSeverity);
+        }
 
         // Tính tổng diện tích hư hại % trên ảnh & đếm theo từng loại (classCounts)
         long totalArea = 0;
