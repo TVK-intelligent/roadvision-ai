@@ -164,8 +164,8 @@ public class IncidentController {
 
         String estimatedSeverity = aiInferenceService.calculateSeverity(boxes, imgWidth, imgHeight);
 
-        // Lưu vào bộ nhớ đệm nhanh để bước nộp phản ánh (createIncident) không phải chạy lại mô hình
-        if (imageSha256 != null && !boxes.isEmpty()) {
+        // Chỉ lưu bộ nhớ đệm khi threshold nằm trong vùng chuẩn mặc định để chống cache poisoning
+        if (imageSha256 != null && !boxes.isEmpty() && threshold >= 0.20f && threshold <= 0.30f) {
             aiInferenceService.cacheInference(imageSha256, boxes, imgWidth, imgHeight, estimatedSeverity);
         }
 
@@ -378,11 +378,12 @@ public class IncidentController {
     @Operation(summary = "Pha 5: Đóng hồ sơ sự cố sau khi đã nghiệm thu đạt chuẩn (RESOLVED -> CLOSED)")
     public ResponseEntity<IncidentResponse> closeIncident(
             @RequestHeader("Authorization") String authHeader,
+            org.springframework.security.core.Authentication authentication,
             @PathVariable("id") Long id,
-            @RequestBody(required = false) FeedbackRequest request) {
+            @Valid @RequestBody(required = false) FeedbackRequest request) {
 
         Long userId = getUserIdFromHeader(authHeader);
-        Role userRole = Role.valueOf(jwtTokenProvider.extractRole(authHeader.substring(7)));
+        Role userRole = resolveRoleFromAuthentication(authentication);
         return ResponseEntity.ok(incidentService.closeIncident(id, request, userId, userRole));
     }
 
@@ -410,12 +411,52 @@ public class IncidentController {
     @Operation(summary = "Pha 5: Người dân khiếu nại mặt đường chưa đạt chuẩn hoặc AI cảnh báo lỗi sót lại")
     public ResponseEntity<IncidentResponse> disputeIncident(
             @RequestHeader("Authorization") String authHeader,
+            org.springframework.security.core.Authentication authentication,
             @PathVariable("id") Long id,
             @Valid @RequestBody DisputeRequest request) {
 
         Long userId = getUserIdFromHeader(authHeader);
-        Role userRole = Role.valueOf(jwtTokenProvider.extractRole(authHeader.substring(7)));
+        Role userRole = resolveRoleFromAuthentication(authentication);
         return ResponseEntity.ok(incidentService.disputeIncident(id, request, userId, userRole));
+    }
+
+    private Role resolveRoleFromAuthentication(org.springframework.security.core.Authentication authentication) {
+        if (authentication != null && authentication.getAuthorities() != null) {
+            return authentication.getAuthorities().stream()
+                    .map(a -> a.getAuthority())
+                    .filter(auth -> auth != null && auth.startsWith("ROLE_"))
+                    .map(Role::valueOf)
+                    .findFirst()
+                    .orElse(Role.ROLE_CITIZEN);
+        }
+        return Role.ROLE_CITIZEN;
+    }
+
+    /**
+     * Công dân cập nhật thông tin phản ánh khi còn ở trạng thái PENDING
+     */
+    @PutMapping("/{id}")
+    @PreAuthorize("hasRole('CITIZEN')")
+    @Operation(summary = "Công dân sửa thông tin phản ánh khi phản ánh đang chờ tiếp nhận (chưa điều phối)")
+    public ResponseEntity<IncidentResponse> updateCitizenIncident(
+            @RequestHeader("Authorization") String authHeader,
+            @PathVariable("id") Long id,
+            @Valid @RequestBody CitizenIncidentUpdateRequest request) {
+        Long citizenId = getUserIdFromHeader(authHeader);
+        return ResponseEntity.ok(incidentService.updateCitizenIncident(id, request, citizenId));
+    }
+
+    /**
+     * Công dân tự thu hồi phản ánh khi còn ở trạng thái chờ tiếp nhận
+     */
+    @PostMapping("/{id}/withdraw")
+    @PreAuthorize("hasRole('CITIZEN')")
+    @Operation(summary = "Công dân thu hồi phản ánh khi phản ánh đang chờ tiếp nhận (chưa điều phối)")
+    public ResponseEntity<IncidentResponse> withdrawCitizenIncident(
+            @RequestHeader("Authorization") String authHeader,
+            @PathVariable("id") Long id) {
+        Long citizenId = getUserIdFromHeader(authHeader);
+        return ResponseEntity.ok(incidentService.withdrawCitizenIncident(id, citizenId));
     }
 
     /**
@@ -456,9 +497,12 @@ public class IncidentController {
      * API Công khai: Lấy danh sách toàn bộ sự cố có tọa độ để vẽ bản đồ số hóa GIS
      */
     @GetMapping("/public-map")
-    @Operation(summary = "API công khai cung cấp danh sách sự cố kèm tọa độ hiển thị trên bản đồ số GIS")
+    @Operation(summary = "API công khai cung cấp danh sách sự cố hợp lệ kèm tọa độ hiển thị trên bản đồ số GIS (loại bỏ REJECTED)")
     public ResponseEntity<List<IncidentResponse>> getPublicMapIncidents() {
-        return ResponseEntity.ok(incidentService.getAllIncidentsForMap());
+        List<IncidentResponse> visible = incidentService.getAllIncidentsForMap().stream()
+                .filter(i -> i.getStatus() != IncidentStatus.REJECTED)
+                .toList();
+        return ResponseEntity.ok(visible);
     }
 
     /**
@@ -593,9 +637,10 @@ public class IncidentController {
             @RequestParam(value = "file", required = false) MultipartFile file,
             @RequestParam(value = "notes", required = false) String notes,
             @RequestParam(value = "latitude", required = false) BigDecimal latitude,
-            @RequestParam(value = "longitude", required = false) BigDecimal longitude) {
+            @RequestParam(value = "longitude", required = false) BigDecimal longitude,
+            @RequestParam(value = "actualMaterialsJson", required = false) String actualMaterialsJson) {
         Long staffId = getUserIdFromHeader(authHeader);
-        return ResponseEntity.ok(incidentService.submitForAcceptance(id, file, notes, latitude, longitude, staffId));
+        return ResponseEntity.ok(incidentService.submitForAcceptance(id, file, notes, latitude, longitude, actualMaterialsJson, staffId));
     }
 
     @PostMapping(value = "/{id}/submit-acceptance")
@@ -619,6 +664,13 @@ public class IncidentController {
             @Valid @RequestBody AcceptanceReviewRequest request) {
         Long adminId = getUserIdFromHeader(authHeader);
         return ResponseEntity.ok(incidentService.reviewAcceptance(id, request, adminId));
+    }
+
+    @GetMapping("/{id}/audit-logs")
+    @PreAuthorize("hasAnyRole('CITIZEN', 'ADMIN', 'STAFF')")
+    @Operation(summary = "Lấy lịch sử luân chuyển trạng thái và ghi chú thẩm định của hồ sơ sự cố")
+    public ResponseEntity<List<IncidentAuditLogResponse>> getAuditLogs(@PathVariable("id") Long id) {
+        return ResponseEntity.ok(incidentService.getAuditLogs(id));
     }
 
     @GetMapping("/leaderboard/citizens")

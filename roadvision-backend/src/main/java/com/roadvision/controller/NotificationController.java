@@ -60,8 +60,12 @@ public class NotificationController {
 
     @PutMapping("/{id}/read")
     @Operation(summary = "Đánh dấu một thông báo là đã đọc")
-    public ResponseEntity<Void> markAsRead(@PathVariable Long id) {
-        notificationService.markAsRead(id);
+    public ResponseEntity<Void> markAsRead(@PathVariable Long id, Authentication auth) {
+        User user = getAuthenticatedUser(auth);
+        if (user == null) {
+            return ResponseEntity.status(401).build();
+        }
+        notificationService.markAsRead(id, user.getId(), user.getRole().name());
         return ResponseEntity.ok().build();
     }
 

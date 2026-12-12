@@ -11,6 +11,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -18,6 +19,8 @@ import java.util.Optional;
 public interface IncidentRepository extends JpaRepository<Incident, Long> {
 
     Optional<Incident> findByTicketCode(String ticketCode);
+
+    boolean existsByTicketCode(String ticketCode);
 
     @Query("SELECT COUNT(i) FROM Incident i WHERE i.createdAt >= :since")
     long countIncidentsSince(@Param("since") LocalDateTime since);
@@ -68,6 +71,18 @@ public interface IncidentRepository extends JpaRepository<Incident, Long> {
            "  AND i.status IN ('INSPECTION_ASSIGNED', 'INSPECTING', 'INSPECTED', 'ASSIGNED', 'IN_PROGRESS', 'PENDING_ACCEPTANCE', 'PENDING_INSPECTION', 'REWORK_REQUIRED')")
     long countActiveTasksByStaffId(@Param("staffId") Long staffId);
 
+    @Query("SELECT i.citizen.id, COUNT(i) FROM Incident i GROUP BY i.citizen.id")
+    List<Object[]> countReportsGroupedByCitizen();
+
+    @Query("SELECT i.citizen.id, COUNT(i) FROM Incident i WHERE i.status IN ('RESOLVED', 'CLOSED') GROUP BY i.citizen.id")
+    List<Object[]> countResolvedReportsGroupedByCitizen();
+
+    @Query("SELECT i FROM Incident i " +
+           "WHERE (i.inspectionTeam.id IN :teamIds AND i.status IN ('INSPECTION_ASSIGNED', 'INSPECTING')) " +
+           "   OR (i.assignedTeam.id IN :teamIds AND i.status IN ('ASSIGNED', 'IN_PROGRESS', 'REWORK_REQUIRED')) " +
+           "ORDER BY i.updatedAt DESC")
+    List<Incident> findActiveIncidentsByTeamIds(@Param("teamIds") Collection<Long> teamIds);
+
     @Query("SELECT i FROM Incident i " +
            "WHERE (i.inspectionTeam.id = :teamId AND i.status IN ('INSPECTION_ASSIGNED', 'INSPECTING')) " +
            "   OR (i.assignedTeam.id = :teamId AND i.status IN ('ASSIGNED', 'IN_PROGRESS', 'REWORK_REQUIRED')) " +
@@ -111,7 +126,7 @@ public interface IncidentRepository extends JpaRepository<Incident, Long> {
     @Query("SELECT i FROM Incident i WHERE " +
            "i.latitude BETWEEN :minLat AND :maxLat AND " +
            "i.longitude BETWEEN :minLng AND :maxLng AND " +
-           "i.status IN ('SUBMITTED', 'AI_ANALYZED', 'ASSIGNED', 'IN_PROGRESS')")
+           "i.status IN ('SUBMITTED', 'AI_ANALYZED', 'VERIFIED', 'INSPECTION_ASSIGNED', 'INSPECTING', 'INSPECTED', 'ASSIGNED', 'IN_PROGRESS', 'PENDING_ACCEPTANCE', 'PENDING_INSPECTION', 'REWORK_REQUIRED')")
     List<Incident> findActiveInGeoBox(@Param("minLat") java.math.BigDecimal minLat,
                                       @Param("maxLat") java.math.BigDecimal maxLat,
                                       @Param("minLng") java.math.BigDecimal minLng,
@@ -125,6 +140,9 @@ public interface IncidentRepository extends JpaRepository<Incident, Long> {
 
     @Query("SELECT i FROM Incident i WHERE i.status NOT IN ('RESOLVED', 'CLOSED', 'REJECTED') ORDER BY i.createdAt DESC")
     List<Incident> findAllActiveIncidents();
+
+    @Query("SELECT i FROM Incident i WHERE i.plannedDeadline IS NOT NULL AND i.status NOT IN ('RESOLVED', 'CLOSED', 'REJECTED')")
+    List<Incident> findActiveIncidentsWithDeadline();
 
     @Query("SELECT COUNT(i) FROM Incident i WHERE i.citizen.id = :citizenId AND i.status NOT IN ('RESOLVED', 'CLOSED', 'REJECTED')")
     long countActiveByCitizen(@Param("citizenId") Long citizenId);

@@ -72,6 +72,9 @@ public class IncidentInspection {
     @Column(name = "inspection_photos", columnDefinition = "TEXT")
     private String inspectionPhotos; // Danh sách URLs ảnh hiện trạng khảo sát (ngăn cách bởi dấu phẩy)
 
+    @Column(name = "boq_materials_json", columnDefinition = "TEXT")
+    private String boqMaterialsJson; // JSON định mức vật tư thực tế (nếu cán bộ ghi đè gợi ý hệ thống)
+
     @Column(name = "notes", length = 1000)
     private String notes;
 

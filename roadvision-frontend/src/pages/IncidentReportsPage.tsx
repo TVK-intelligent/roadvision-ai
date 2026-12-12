@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { incidentApi } from '../services/incidentApi';
 import { Incident, Category, Severity } from '../types';
@@ -7,6 +7,7 @@ import { StatusBadge } from '../components/StatusBadge';
 import { Pagination } from '../components/Pagination';
 import { SelectDropdown } from '../components/SelectDropdown';
 import { useToast } from '../components/Toast';
+import { PageHeader } from '../components/ui/PageHeader';
 import {
   FileText,
   Search,
@@ -41,12 +42,13 @@ const SEVERITY_BADGES: Record<Severity, { bg: string; text: string; label: strin
 export const IncidentReportsPage: React.FC = () => {
   const { user } = useAuth();
   const toast = useToast();
+  const [searchParams] = useSearchParams();
 
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
 
   // Bộ lọc
-  const [searchTerm, setSearchTerm] = useState<string>('');
+  const [searchTerm, setSearchTerm] = useState<string>(() => searchParams.get('search') || '');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
 
@@ -56,13 +58,29 @@ export const IncidentReportsPage: React.FC = () => {
   const [totalPages, setTotalPages] = useState<number>(0);
   const [totalElements, setTotalElements] = useState<number>(0);
 
-  const fetchIncidents = useCallback(async (targetPage = page) => {
+  const getStatusesParam = (filter: string): string | undefined => {
+    switch (filter) {
+      case 'NEW':
+        return 'SUBMITTED,AI_ANALYZED';
+      case 'VERIFIED':
+        return 'VERIFIED';
+      case 'IN_ACTION':
+        return 'INSPECTION_ASSIGNED,INSPECTING,INSPECTED,ASSIGNED,IN_PROGRESS';
+      case 'RESOLVED':
+        return 'PENDING_ACCEPTANCE,RESOLVED,CLOSED';
+      default:
+        return undefined;
+    }
+  };
+
+  const fetchIncidents = useCallback(async (targetPage = page, targetSize = pageSize) => {
     try {
       setLoading(true);
       const res = await incidentApi.getIncidents({
         page: targetPage,
-        size: pageSize,
+        size: targetSize,
         search: searchTerm.trim() || undefined,
+        statuses: getStatusesParam(statusFilter),
         category: categoryFilter !== 'ALL' ? (categoryFilter as Category) : undefined,
       });
 
@@ -78,33 +96,28 @@ export const IncidentReportsPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, searchTerm, categoryFilter, toast]);
+  }, [page, pageSize, searchTerm, statusFilter, categoryFilter, toast]);
 
   useEffect(() => {
-    fetchIncidents(page);
-  }, [page, categoryFilter]);
+    const q = searchParams.get('search') || '';
+    if (q !== searchTerm) {
+      setSearchTerm(q);
+      setPage(0);
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
+    fetchIncidents(page, pageSize);
+  }, [page, pageSize, categoryFilter, statusFilter]);
 
   // Handle Search submit
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setPage(0);
-    fetchIncidents(0);
+    fetchIncidents(0, pageSize);
   };
 
-  // Client-side filtering by Status
-  const filteredIncidents = useMemo(() => {
-    return incidents.filter((inc) => {
-      // Status filter
-      if (statusFilter !== 'ALL') {
-        if (statusFilter === 'NEW' && !['SUBMITTED', 'AI_ANALYZED'].includes(inc.status)) return false;
-        if (statusFilter === 'VERIFIED' && inc.status !== 'VERIFIED') return false;
-        if (statusFilter === 'IN_ACTION' && !['INSPECTION_ASSIGNED', 'INSPECTING', 'INSPECTED', 'ASSIGNED', 'IN_PROGRESS'].includes(inc.status)) return false;
-        if (statusFilter === 'RESOLVED' && !['PENDING_ACCEPTANCE', 'RESOLVED', 'CLOSED'].includes(inc.status)) return false;
-      }
-
-      return true;
-    }).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  }, [incidents, statusFilter]);
+  const filteredIncidents = incidents;
 
   // Thống kê nhanh
   const stats = useMemo(() => {
@@ -122,49 +135,44 @@ export const IncidentReportsPage: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col gap-6 py-4">
-      {/* 1. Header Banner Nghiệp vụ (Theme Sáng Chuẩn Giao Diện) */}
-      <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-blue-700 text-xs font-semibold uppercase tracking-wide">
-            <FileText className="w-4 h-4 text-blue-600" />
-            <span>Quản Lý Nghiệp Vụ • RoadVision AI</span>
-          </div>
-          <h1 className="text-xl md:text-2xl font-bold text-slate-900 mt-1">
-            Báo Cáo Sự Cố Mặt Đường
-          </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Giám sát toàn bộ phản ánh hiện trường sự cố mặt đường tiếp nhận từ Người dân và Công tác duy tu toàn quốc.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => fetchIncidents(page)}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-medium border border-slate-200 transition-colors cursor-pointer"
-            title="Làm mới dữ liệu"
-          >
-            <RotateCcw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-blue-600' : ''}`} />
-            <span>Làm mới</span>
-          </button>
-          <Link
-            to="/map"
-            className="flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition-colors"
-          >
-            <MapPin className="w-3.5 h-3.5" />
-            <span>Xem Bản Đồ GIS</span>
-          </Link>
-        </div>
-      </div>
+    <div className="flex flex-col gap-5">
+      {/* 1. Header Banner đồng bộ */}
+      <PageHeader
+        eyebrow="Thông tin cộng đồng • RoadVision"
+        eyebrowIcon={<FileText className="w-4 h-4 text-blue-600" />}
+        eyebrowClassName="text-blue-700"
+        title="Danh sách & Tra cứu sự cố đường bộ"
+        description="Theo dõi các phản ánh hư hỏng mặt đường từ người dân và tiến độ sửa chữa trên toàn tuyến."
+        rightContent={
+          <>
+            <button
+              type="button"
+              onClick={() => fetchIncidents(page)}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium border border-slate-200 transition-colors cursor-pointer"
+              title="Làm mới dữ liệu"
+            >
+              <RotateCcw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-blue-600' : ''}`} />
+              <span>Làm mới</span>
+            </button>
+            <Link
+              to="/map"
+              className="flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition-colors"
+            >
+              <MapPin className="w-3.5 h-3.5" />
+              <span>Xem bản đồ</span>
+            </Link>
+          </>
+        }
+      />
 
       {/* 2. Thẻ KPI Thống Kê Tổng Quan (Theme Sáng) */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex flex-col justify-between">
-          <span className="text-xs text-slate-500 font-medium">Tổng số sự cố ghi nhận</span>
+          <span className="text-xs text-slate-500 font-medium">Tổng số phản ánh</span>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-2xl font-bold text-slate-900 font-mono">{stats.total}</span>
             <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 font-mono font-medium">
-              Hồ sơ
+              Phản ánh
             </span>
           </div>
         </div>
@@ -176,14 +184,14 @@ export const IncidentReportsPage: React.FC = () => {
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-2xl font-bold text-blue-700 font-mono">{stats.citizenCount}</span>
             <span className="text-[11px] px-2 py-0.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200 font-mono font-medium">
-              Cộng đồng
+              Đã gửi
             </span>
           </div>
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex flex-col justify-between">
           <span className="text-xs text-amber-800 font-medium flex items-center gap-1.5">
-            <Clock className="w-3.5 h-3.5 text-amber-600" /> Đang triển khai xử lý
+            <Clock className="w-3.5 h-3.5 text-amber-600" /> Đang xử lý
           </span>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-2xl font-bold text-amber-700 font-mono">{stats.inActionCount}</span>
@@ -200,7 +208,7 @@ export const IncidentReportsPage: React.FC = () => {
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-2xl font-bold text-emerald-700 font-mono">{stats.resolvedCount}</span>
             <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-mono font-medium">
-              Nghiệm thu
+              Xong
             </span>
           </div>
         </div>
@@ -214,7 +222,7 @@ export const IncidentReportsPage: React.FC = () => {
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="Tìm theo mã phiếu (#RC-...), tuyến đường, địa chỉ hoặc người báo cáo..."
+              placeholder="Tìm theo mã phản ánh (#RC-...), tên đường, địa chỉ hoặc người gửi..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full bg-slate-50 border border-slate-200 text-xs md:text-sm rounded-lg pl-10 pr-24 py-2.5 text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-500 focus:bg-white transition-colors"
@@ -235,14 +243,17 @@ export const IncidentReportsPage: React.FC = () => {
           </span>
           {[
             { id: 'ALL', label: 'Tất cả trạng thái' },
-            { id: 'NEW', label: 'Mới tiếp nhận / AI phân tích' },
+            { id: 'NEW', label: 'Mới gửi / Đang kiểm tra' },
             { id: 'VERIFIED', label: 'Đã xác minh' },
-            { id: 'IN_ACTION', label: 'Đang khảo sát & thi công' },
-            { id: 'RESOLVED', label: 'Đã hoàn thành nghiệm thu' },
+            { id: 'IN_ACTION', label: 'Đang khảo sát & sửa chữa' },
+            { id: 'RESOLVED', label: 'Đã sửa xong' },
           ].map((st) => (
             <button
               key={st.id}
-              onClick={() => setStatusFilter(st.id)}
+              onClick={() => {
+                setStatusFilter(st.id);
+                setPage(0);
+              }}
               className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
                 statusFilter === st.id
                   ? 'bg-blue-50 text-blue-700 font-semibold border border-blue-200'
@@ -254,7 +265,7 @@ export const IncidentReportsPage: React.FC = () => {
           ))}
 
           <div className="ml-auto flex items-center gap-2">
-            <span className="text-slate-500 font-medium">Loại hư hại:</span>
+            <span className="text-slate-500 font-medium">Loại sự cố:</span>
             <div className="w-48">
               <SelectDropdown
                 value={categoryFilter}
@@ -282,14 +293,14 @@ export const IncidentReportsPage: React.FC = () => {
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
-                <th className="py-3 px-4">Mã Phiếu & ID</th>
-                <th className="py-3 px-4">Hình Ảnh Hiện Trường</th>
-                <th className="py-3 px-4">Vị Trí & Tuyến Đường</th>
-                <th className="py-3 px-4">Người Phản Ánh</th>
-                <th className="py-3 px-4">Loại Hư Hại & Mức Độ</th>
-                <th className="py-3 px-4">Độ Tin Cậy AI</th>
-                <th className="py-3 px-4">Trạng Thái Xử Lý</th>
-                <th className="py-3 px-4 text-right">Thao Tác</th>
+                <th className="py-3 px-4">Mã phản ánh</th>
+                <th className="py-3 px-4">Ảnh hiện trường</th>
+                <th className="py-3 px-4">Vị trí & tuyến đường</th>
+                <th className="py-3 px-4">Người gửi</th>
+                <th className="py-3 px-4">Loại sự cố & mức độ</th>
+                <th className="py-3 px-4">Độ tin cậy AI</th>
+                <th className="py-3 px-4">Trạng thái</th>
+                <th className="py-3 px-4 text-right">Chi tiết</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -298,7 +309,7 @@ export const IncidentReportsPage: React.FC = () => {
                   <td colSpan={8} className="py-12 text-center text-slate-500">
                     <div className="flex flex-col items-center justify-center gap-2">
                       <RotateCcw className="w-6 h-6 animate-spin text-blue-600" />
-                      <span>Đang tải danh sách báo cáo sự cố...</span>
+                      <span>Đang tải danh sách sự cố...</span>
                     </div>
                   </td>
                 </tr>
@@ -307,7 +318,7 @@ export const IncidentReportsPage: React.FC = () => {
                   <td colSpan={8} className="py-12 text-center text-slate-500">
                     <div className="flex flex-col items-center justify-center gap-2">
                       <FileText className="w-8 h-8 text-slate-400" />
-                      <span>Không tìm thấy sự cố nào phù hợp với bộ lọc hiện tại.</span>
+                      <span>Chưa có phản ánh nào phù hợp với tìm kiếm của bạn.</span>
                     </div>
                   </td>
                 </tr>
@@ -334,7 +345,7 @@ export const IncidentReportsPage: React.FC = () => {
                               type="button"
                               onClick={() => copyToClipboard(inc.ticketCode || `#RC-${inc.id}`)}
                               className="text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
-                              title="Sao chép mã phiếu"
+                              title="Sao chép mã phản ánh"
                             >
                               <Copy className="w-3 h-3" />
                             </button>
@@ -430,7 +441,7 @@ export const IncidentReportsPage: React.FC = () => {
                         <Link
                           to={`/incidents/${inc.id}`}
                           className="w-7.5 h-7.5 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-500 hover:text-blue-600 transition-colors shrink-0 shadow-2xs"
-                          title="Xem chi tiết hồ sơ sự cố"
+                          title="Xem chi tiết phản ánh"
                         >
                           <Eye className="w-4 h-4" />
                         </Link>
@@ -444,14 +455,18 @@ export const IncidentReportsPage: React.FC = () => {
         </div>
 
         {/* Phân trang */}
-        {totalPages > 1 && (
-          <div className="p-4 border-t border-slate-100 flex justify-end">
+        {totalElements > 0 && (
+          <div className="px-4 pb-4 border-t border-slate-100">
             <Pagination
               currentPage={page}
-              totalPages={totalPages}
+              totalPages={totalPages || 1}
               totalElements={totalElements}
               pageSize={pageSize}
               onPageChange={(p) => setPage(p)}
+              onPageSizeChange={(newSize) => {
+                setPageSize(newSize);
+                setPage(0);
+              }}
             />
           </div>
         )}

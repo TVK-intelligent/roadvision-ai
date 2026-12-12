@@ -50,40 +50,40 @@ interface ChatMessage {
 
 const getInitialWelcomeMessage = (user: User | null): string => {
   if (!user) {
-    return 'Xin chào bạn! Tôi là **Trợ lý AI RoadVision** — Cố vấn Giám sát Hạ tầng Đô thị.\n\nTôi có thể hỗ trợ bạn tức thì:\n- 🔍 **Tra cứu tiến độ sự cố** (ví dụ: gõ `#83` hoặc `#RC-9392`)\n- 📋 **Kiểm tra phản ánh của tôi** & tình trạng xử lý\n- 🏆 **Xem Điểm Uy Tín công dân** & cách tích điểm thăng hạng\n- 📸 **Cẩm nang 4 bước chụp ảnh hiện trường chuẩn AI**';
+    return 'Xin chào bạn! Mình là **Trợ lý RoadVision**.\n\nMình có thể giúp bạn nhanh các việc sau:\n- 🔍 **Tra cứu tiến độ sửa chữa** (ví dụ: gõ `#83` hoặc `#RC-9392`)\n- 📋 **Xem phản ánh bạn đã gửi** & trạng thái xử lý\n- 🏆 **Kiểm tra điểm uy tín** và cách tích điểm\n- 📸 **Hướng dẫn 4 bước chụp ảnh rõ nét** để dễ nhận diện';
   }
   if (user.role === 'ROLE_ADMIN') {
-    return `Xin chào Quản trị viên **${user.fullName}**! Tôi là **Trợ lý AI Điều Hành & Giám Sát RoadVision**.\n\nTôi sẵn sàng hỗ trợ công tác quản lý & giám sát toàn diện:\n- 🗺️ **Phân tích địa bàn:** Tỉnh nào đang có nhiều sự cố chưa xử lý nhất?\n- ⏱️ **Cảnh báo SLA:** Những sự cố nào sắp hoặc đã quá hạn xử lý?\n- ⚖️ **Đề xuất điều phối:** Cân bằng tải công việc giữa các tổ đội\n- 🤖 **Phân tích AI:** Lớp AI nhận diện loại hư hỏng nào nhiều nhất?\n- 🔄 **Phân tích khiếu nại:** Số lượng sự cố bị từ chối nghiệm thu\n\nQuản trị viên cần tra cứu hoặc xem báo cáo nào hôm nay?`;
+    return `Xin chào **${user.fullName}**! Mình là **Trợ lý RoadVision**.\n\nMình có thể hỗ trợ bạn nắm nhanh tình hình:\n- 🗺️ **Theo khu vực:** Tỉnh nào đang có nhiều sự cố chưa xử lý nhất?\n- ⏱️ **Cảnh báo trễ hạn:** Những sự cố nào sắp hoặc đã quá thời gian xử lý?\n- ⚖️ **Gợi ý phân công:** Cân đối công việc giữa các đội\n- 🤖 **Thống kê nhận diện:** Loại hư hỏng nào được ghi nhận nhiều nhất?\n- 🔄 **Theo dõi phản hồi:** Số lượng sự cố cần làm lại\n\nHôm nay bạn muốn xem thông tin nào?`;
   }
   if (user.role === 'ROLE_STAFF') {
-    return `Xin chào Kỹ thuật viên **${user.fullName}**! Tôi là **Trợ lý AI Tác Nghiệp Hiện Trường**.\n\nTôi sẵn sàng hỗ trợ ca trực của tổ đội bạn:\n- 👷 **Tra cứu nhiệm vụ:** Hôm nay tổ đội tôi có bao nhiêu nhiệm vụ?\n- 🎯 **Ưu tiên công việc:** Nhiệm vụ nào cần xử lý trước?\n- 📋 **Hướng dẫn quy trình khảo sát** một ổ gà theo chuẩn TCVN\n- 📸 **Tiêu chuẩn ảnh nghiệm thu 3 giai đoạn** (Trước - Trong - Sau thi công)\n- ⚠️ **Lý do làm lại:** Giải thích chi tiết sự cố bị yêu cầu làm lại\n\nBạn cần hỗ trợ nghiệp vụ nào cho hiện trường hôm nay?`;
+    return `Xin chào **${user.fullName}**! Mình là **Trợ lý RoadVision**.\n\nMình có thể hỗ trợ nhanh cho ca làm việc của đội bạn:\n- 👷 **Xem nhiệm vụ:** Hôm nay đội của tôi có bao nhiêu việc?\n- 🎯 **Việc ưu tiên:** Điểm nào cần xử lý trước?\n- 📋 **Hướng dẫn khảo sát** các bước đo đạc ổ gà ngoài hiện trường\n- 📸 **Hướng dẫn chụp ảnh hoàn thành** (Trước - Trong - Sau khi sửa)\n- ⚠️ **Xem lý do làm lại:** Chi tiết các điểm cần sửa bổ sung\n\nHôm nay bạn cần mình hỗ trợ thông tin gì?`;
   }
-  return `Xin chào **${user.fullName}**! Tôi là **Trợ lý AI RoadVision** — Cố vấn Giám sát Hạ tầng Đô thị.\n\nTôi có thể hỗ trợ bạn tức thì:\n- 📋 **Kiểm tra phản ánh của tôi** & tiến độ sửa chữa\n- 🔍 **Tra cứu tiến độ sự cố:** Gõ mã phiếu như **#RC-9392** hoặc **#83**\n- 🏆 **Xem Điểm Uy Tín công dân** & cách tích điểm thăng hạng\n- 📸 **Cẩm nang 4 bước chụp ảnh hiện trường chuẩn AI**\n- 🛡️ **Hỗ trợ khiếu nại** nếu chất lượng sửa chữa mặt đường chưa đạt\n\nBạn cần tôi hỗ trợ thông tin gì hôm nay?`;
+  return `Xin chào **${user.fullName}**! Mình là **Trợ lý RoadVision**.\n\nMình có thể hỗ trợ bạn nhanh:\n- 📋 **Xem lại phản ánh đã gửi** & tiến độ sửa chữa\n- 🔍 **Tra cứu nhanh sự cố:** Gõ mã như **#RC-9392** hoặc **#83**\n- 🏆 **Xem điểm uy tín** và cách tích điểm\n- 📸 **Hướng dẫn 4 bước chụp ảnh rõ nét** để dễ nhận diện\n- 🛡️ **Gửi góp ý hoặc báo sửa lại** nếu mặt đường sau sửa chưa ổn\n\nHôm nay bạn cần mình giúp gì nào?`;
 };
 
 const getInitialSuggestions = (user: User | null): string[] => {
   if (!user || user.role === 'ROLE_CITIZEN') {
     return [
       'Tôi đang có bao nhiêu phản ánh?',
-      'Trạng thái AI_ANALYZED có nghĩa là gì?',
-      'Điểm Uy Tín của tôi hiện tại',
+      'Trạng thái Đã phân tích ảnh nghĩa là gì?',
+      'Điểm uy tín của tôi hiện tại',
       'Làm thế nào để gửi phản ánh về ổ gà?',
     ];
   }
   if (user.role === 'ROLE_STAFF') {
     return [
-      'Hôm nay tổ đội tôi có bao nhiêu nhiệm vụ?',
-      'Nhiệm vụ nào cần xử lý trước?',
-      'Ảnh sau thi công cần đáp ứng những tiêu chí nào?',
-      'Quy trình khảo sát một ổ gà như thế nào?',
+      'Hôm nay đội của tôi có bao nhiêu việc?',
+      'Việc nào cần xử lý trước?',
+      'Ảnh sau khi sửa cần chụp như thế nào?',
+      'Các bước khảo sát một ổ gà gồm những gì?',
     ];
   }
   // ROLE_ADMIN
   return [
     'Tỉnh nào đang có nhiều sự cố chưa xử lý nhất?',
     'Những sự cố nào sắp quá hạn xử lý?',
-    'Có nên chuyển nhiệm vụ giữa các tổ đội?',
-    'Lớp AI đang nhận diện loại hư hỏng nào nhiều nhất?',
+    'Có cần điều chuyển việc giữa các đội không?',
+    'Loại hư hỏng nào đang xuất hiện nhiều nhất?',
   ];
 };
 
@@ -190,7 +190,7 @@ export const AiChatWidget: React.FC = () => {
         {
           id: 'bot-err-' + Date.now(),
           sender: 'assistant',
-          text: 'Xin lỗi bạn, máy chủ AI đang bận xử lý dữ liệu. Bạn vui lòng thử lại sau giây lát nhé!',
+          text: 'Xin lỗi bạn, hệ thống đang bận một chút. Bạn vui lòng thử lại sau giây lát nhé!',
           timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
         },
       ]);
@@ -337,10 +337,10 @@ export const AiChatWidget: React.FC = () => {
               </div>
               <div>
                 <div className="flex items-center space-x-1.5">
-                  <h3 className="text-sm font-bold text-white tracking-wide">Trợ Lý AI RoadVision</h3>
+                  <h3 className="text-sm font-bold text-white tracking-wide">Trợ lý RoadVision</h3>
                   <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse inline-block" title="Trực tuyến" />
                 </div>
-                <p className="text-[11px] text-blue-100/90 font-medium">Hỏi đáp quy chuẩn & Tra cứu sự cố 24/7</p>
+                <p className="text-[11px] text-blue-100/90 font-medium">Hỏi đáp & tra cứu sự cố 24/7</p>
               </div>
             </div>
 
@@ -445,7 +445,7 @@ export const AiChatWidget: React.FC = () => {
                     <div className="mt-3.5 space-y-2 border-t border-slate-100 pt-2.5">
                       <p className="text-[11px] font-bold text-blue-700 flex items-center gap-1">
                         <CheckCircle2 className="w-3.5 h-3.5 text-blue-600" />
-                        <span>Hồ sơ sự cố được trích dẫn:</span>
+                        <span>Sự cố liên quan:</span>
                       </p>
                       {m.referencedIncidents.map((inc) => (
                         <div
@@ -473,7 +473,7 @@ export const AiChatWidget: React.FC = () => {
                             className="inline-flex items-center gap-1 text-blue-600 hover:text-blue-800 font-semibold text-[11px] mt-1 pt-1 border-t border-slate-200/60"
                           >
                             <Eye className="w-3 h-3" />
-                            <span>Mở xem chi tiết hồ sơ sự cố</span>
+                            <span>Xem chi tiết sự cố</span>
                             <ExternalLink className="w-2.5 h-2.5 ml-0.5" />
                           </Link>
                         </div>
@@ -490,7 +490,7 @@ export const AiChatWidget: React.FC = () => {
             {isLoading && (
               <div className="flex items-center space-x-2 text-slate-500 bg-white w-fit px-3.5 py-2.5 rounded-2xl rounded-bl-none border border-slate-200 shadow-xs">
                 <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
-                <span className="text-xs font-medium">Trợ lý AI đang xử lý dữ liệu...</span>
+                <span className="text-xs font-medium">Đang tìm câu trả lời...</span>
               </div>
             )}
             <div ref={messagesEndRef} />
@@ -521,7 +521,7 @@ export const AiChatWidget: React.FC = () => {
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder="Hỏi về sự cố, tra cứu mã #83, quy chuẩn..."
+                placeholder="Hỏi về sự cố, nhập mã #83, cách chụp ảnh..."
                 disabled={isLoading}
                 className="flex-1 bg-slate-50 border border-slate-200 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none transition disabled:opacity-50"
               />
@@ -544,7 +544,7 @@ export const AiChatWidget: React.FC = () => {
         type="button"
         onClick={() => setIsOpen(!isOpen)}
         className="group relative flex items-center justify-center w-14 h-14 rounded-full bg-gradient-to-tr from-blue-700 to-blue-500 text-white shadow-xl hover:shadow-blue-500/40 hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer"
-        title="Trợ lý AI RoadVision"
+        title="Trợ lý RoadVision"
       >
         <div className="absolute -top-1 -right-1 flex h-4 w-4">
           <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />

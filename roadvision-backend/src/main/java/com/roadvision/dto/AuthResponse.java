@@ -7,6 +7,8 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.time.LocalDateTime;
+
 @Data
 @Builder
 @NoArgsConstructor
@@ -18,8 +20,12 @@ public class AuthResponse {
     private Long userId;
     private String email;
     private String fullName;
+    private String phone;
     private Role role;
     private Integer reputationScore;
+    private Integer spamStrikes;
+    private LocalDateTime suspendedUntil;
+    private String suspendReason;
     private Long teamId;
     private String teamName;
     private TeamType teamType;

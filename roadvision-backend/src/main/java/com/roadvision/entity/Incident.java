@@ -12,7 +12,13 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "incidents")
+@Table(name = "incidents", indexes = {
+    @Index(name = "idx_incidents_status", columnList = "status"),
+    @Index(name = "idx_incidents_category", columnList = "category"),
+    @Index(name = "idx_incidents_created_at", columnList = "created_at"),
+    @Index(name = "idx_incidents_image_sha256", columnList = "image_sha256"),
+    @Index(name = "idx_incidents_lat_lng", columnList = "latitude, longitude")
+})
 @Getter
 @Setter
 @Builder

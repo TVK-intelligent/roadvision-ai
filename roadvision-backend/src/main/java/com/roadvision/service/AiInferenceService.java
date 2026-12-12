@@ -26,26 +26,26 @@ import java.util.Objects;
 @Service
 public class AiInferenceService {
 
-    @Value("${roadvision.ai.model-path:classpath:models/yolov8_multiclass_roadcare.onnx}")
-    private String modelPath;
+    @Value("${roadvision.ai.model-path:classpath:models/yolo11_multiclass_roadcare.onnx}")
+    private String modelPath = "classpath:models/yolo11_multiclass_roadcare.onnx";
 
     @Value("${roadvision.ai.confidence-threshold:0.20}")
-    private float confidenceThreshold;
+    private float confidenceThreshold = 0.20f;
 
     @Value("${roadvision.ai.iou-threshold:0.45}")
-    private float iouThreshold;
+    private float iouThreshold = 0.45f;
 
-    @Value("${roadvision.ai.thresholds.pothole:0.42}")
-    private float potholeThreshold;
+    @Value("${roadvision.ai.thresholds.pothole:0.35}")
+    private float potholeThreshold = 0.35f;
 
     @Value("${roadvision.ai.thresholds.crack:0.22}")
-    private float crackThreshold;
+    private float crackThreshold = 0.22f;
 
-    @Value("${roadvision.ai.thresholds.flooding:0.38}")
-    private float floodingThreshold;
+    @Value("${roadvision.ai.thresholds.flooding:0.35}")
+    private float floodingThreshold = 0.35f;
 
     @Value("${roadvision.ai.thresholds.obstacle:0.32}")
-    private float obstacleThreshold;
+    private float obstacleThreshold = 0.32f;
 
     public record CachedInference(
             List<ImageTensorUtil.BoundingBox> boxes,
@@ -82,19 +82,23 @@ public class AiInferenceService {
     }
 
     public float getClassConfidenceThreshold(String className, float baseThreshold) {
-        float baseClassThresh;
+        float perClassThresh;
         if ("POTHOLE".equals(className)) {
-            baseClassThresh = Math.min(baseThreshold, potholeThreshold);
+            perClassThresh = potholeThreshold;
         } else if ("ROAD_CRACK".equals(className)) {
-            baseClassThresh = Math.min(baseThreshold, crackThreshold);
+            perClassThresh = crackThreshold;
         } else if ("ROAD_FLOODING".equals(className)) {
-            baseClassThresh = Math.min(baseThreshold, floodingThreshold);
+            perClassThresh = floodingThreshold;
         } else if ("ROAD_OBSTACLE".equals(className)) {
-            baseClassThresh = Math.min(baseThreshold, obstacleThreshold);
+            perClassThresh = obstacleThreshold;
         } else {
-            baseClassThresh = baseThreshold;
+            perClassThresh = baseThreshold;
         }
-        return Math.min(baseThreshold, Math.max(0.15f, baseClassThresh));
+        // Khi dùng ngưỡng mặc định (0.20), áp dụng đúng ngưỡng riêng từng class thay vì bị Math.min kéo tụt về 0.20.
+        if (baseThreshold <= this.confidenceThreshold + 1e-4f) {
+            return Math.max(0.15f, perClassThresh);
+        }
+        return Math.max(baseThreshold, Math.max(0.15f, perClassThresh));
     }
 
     public static final String[] CLASS_NAMES = {
@@ -125,9 +129,13 @@ public class AiInferenceService {
             opts.setIntraOpNumThreads(Math.max(2, cores));
             opts.setInterOpNumThreads(Math.max(1, cores / 2));
 
-            Resource modelResource = resourceLoader.getResource("classpath:models/yolov8_multiclass_roadcare.onnx");
+            Resource modelResource = resourceLoader.getResource(
+                    (modelPath != null && !modelPath.isBlank()) ? modelPath : "classpath:models/yolo11_multiclass_roadcare.onnx");
             if (!modelResource.exists()) {
-                modelResource = resourceLoader.getResource(modelPath);
+                modelResource = resourceLoader.getResource("classpath:models/yolo11_multiclass_roadcare.onnx");
+            }
+            if (!modelResource.exists()) {
+                modelResource = resourceLoader.getResource("classpath:models/yolov8_multiclass_roadcare.onnx");
             }
             if (modelResource.exists()) {
                 try (InputStream is = modelResource.getInputStream()) {
@@ -270,12 +278,12 @@ public class AiInferenceService {
                     // BƯỚC 3: GLOBAL NMS
                     List<ImageTensorUtil.BoundingBox> nmsBoxes = ImageTensorUtil.applyNms(allCandidates, iouThreshold);
 
-                    // Chuẩn hóa: Nếu là vũng lòng hốc chứa nước bùn -> POTHOLE (Ổ gà)
+                    // Chuẩn hóa: Nếu là vũng lòng hốc chứa nước bùn (hoặc ổ gà nước chụp cận cảnh có viền đường khô bao quanh) -> POTHOLE
                     List<ImageTensorUtil.BoundingBox> sanitizedBoxes = new ArrayList<>();
                     for (ImageTensorUtil.BoundingBox b : nmsBoxes) {
-                        float wRatio = (float) b.getWidth() / Math.max(1, origWidth);
-                        float aRatio = (float) (b.getWidth() * b.getHeight()) / Math.max(1, (origWidth * origHeight));
-                        if ("ROAD_FLOODING".equals(b.getClassName()) && wRatio < 0.55f && aRatio < 0.22f && isWaterCavity(image, b.getX(), b.getY(), b.getWidth(), b.getHeight())) {
+                        if ("ROAD_FLOODING".equals(b.getClassName()) && isIsolatedWaterPothole(image, b, origWidth, origHeight)) {
+                            log.debug("Chuyển ROAD_FLOODING cục bộ / chụp cận cảnh sang POTHOLE [x={}, y={}, w={}, h={}]",
+                                    b.getX(), b.getY(), b.getWidth(), b.getHeight());
                             sanitizedBoxes.add(ImageTensorUtil.BoundingBox.builder()
                                     .className("POTHOLE")
                                     .confidence(b.getConfidence())
@@ -307,19 +315,19 @@ public class AiInferenceService {
                     // BƯỚC 3.5: THU GỌN KHUNG + LOẠI BOX RÁC
                     List<ImageTensorUtil.BoundingBox> tightenedBoxes = tightenAndFilterBoundingBoxes(image, mergedBoxes);
 
-                    // BƯỚC 3.6: CHUẨN HÓA ĐỘ TIN CẬY HIỂN THỊ (CHỈ CHUẨN HÓA CÁC PHÁT HIỆN ĐẠT NGƯỠNG)
-                    List<ImageTensorUtil.BoundingBox> calibratedBoxesList = applyDisplayCalibration(tightenedBoxes, effectiveThreshold);
-
-                    // BƯỚC 3.7: LỌC THEO NGƯỠNG HIỂN THỊ CẤU HÌNH / SLIDER UI (TÍCH HỢP PER-CLASS THRESHOLD)
-                    List<ImageTensorUtil.BoundingBox> finalBoxes = new ArrayList<>();
-                    for (ImageTensorUtil.BoundingBox b : calibratedBoxesList) {
+                    // BƯỚC 3.6: LỌC RAW CONFIDENCE THEO NGƯỠNG RIÊNG TỪNG CLASS TRƯỚC KHI CHUẨN HÓA HIỂN THỊ
+                    List<ImageTensorUtil.BoundingBox> thresholdPassedBoxes = new ArrayList<>();
+                    for (ImageTensorUtil.BoundingBox b : tightenedBoxes) {
                         float classThresh = getClassConfidenceThreshold(b.getClassName(), effectiveThreshold);
                         if (b.getConfidence() >= classThresh) {
-                            finalBoxes.add(b);
+                            thresholdPassedBoxes.add(b);
                         } else {
-                            log.debug("Lọc bỏ box [{}]: confidence {} < ngưỡng lớp {}", b.getClassName(), b.getConfidence(), classThresh);
+                            log.debug("Lọc bỏ box [{}]: raw confidence {} < ngưỡng lớp {}", b.getClassName(), b.getConfidence(), classThresh);
                         }
                     }
+
+                    // BƯỚC 3.7: CHUẨN HÓA ĐỘ TIN CẬY HIỂN THỊ CHO CÁC PHÁT HIỆN ĐÃ ĐẠT NGƯỠNG
+                    List<ImageTensorUtil.BoundingBox> finalBoxes = applyDisplayCalibration(thresholdPassedBoxes, effectiveThreshold);
 
                     if (!finalBoxes.isEmpty()) {
                         StringBuilder details = new StringBuilder();
@@ -1231,6 +1239,56 @@ public class AiInferenceService {
         return (dryRatio >= 0.50f && waterRatio < 0.15f);
     }
 
+    /**
+     * Phân biệt ổ gà chứa nước (kể cả khi chụp cận cảnh chiếm 55-85% khung hình) với ngập úng diện rộng:
+     * ổ gà cục bộ vẫn còn lòng hố chứa nước và dải mặt đường khô bao quanh bên ngoài hai bên + trên/dưới.
+     */
+    boolean isIsolatedWaterPothole(BufferedImage img, ImageTensorUtil.BoundingBox b, int origW, int origH) {
+        if (img == null || b == null) return false;
+        float wRatio = (float) b.getWidth() / Math.max(1, origW);
+        float aRatio = (float) (b.getWidth() * b.getHeight()) / Math.max(1, (origW * origH));
+        if (!isWaterCavity(img, b.getX(), b.getY(), b.getWidth(), b.getHeight())) {
+            return false;
+        }
+        if (wRatio < 0.55f && aRatio < 0.22f) {
+            return true;
+        }
+        return wRatio < 0.88f && aRatio < 0.65f
+                && isEnclosedDryRoadPerimeter(img, b.getX(), b.getY(), b.getWidth(), b.getHeight(), origW, origH);
+    }
+
+    /**
+     * Kiểm tra vùng viền ngoài hộp bao có phải mặt đường khô bao bọc ổ gà cục bộ hay không.
+     * Yêu cầu khô ở cả hai mép trái/phải và ít nhất một mép trên/dưới để không nhầm ngập đường tràn mép.
+     */
+    boolean isEnclosedDryRoadPerimeter(BufferedImage img, int x, int y, int w, int h, int origW, int origH) {
+        if (img == null || w <= 0 || h <= 0) return false;
+        int minSideMargin = Math.max(12, Math.round(origW * 0.03f));
+        int minVertMargin = Math.max(12, Math.round(origH * 0.03f));
+        int rightSpace = origW - (x + w);
+        int bottomSpace = origH - (y + h);
+        if (x < minSideMargin || rightSpace < minSideMargin) {
+            return false;
+        }
+
+        int padX = Math.max(minSideMargin, Math.round(origW * 0.08f));
+        int padY = Math.max(minVertMargin, Math.round(origH * 0.08f));
+
+        int leftStripW = Math.min(padX, x);
+        int rightStripW = Math.min(padX, rightSpace);
+        boolean hasLeftDry = isDryAsphalt(img, Math.max(0, x - leftStripW), y, leftStripW, h);
+        boolean hasRightDry = isDryAsphalt(img, x + w, y, rightStripW, h);
+        if (!hasLeftDry || !hasRightDry) {
+            return false;
+        }
+
+        boolean hasTopDry = y >= minVertMargin
+                && isDryAsphalt(img, x, Math.max(0, y - Math.min(padY, y)), w, Math.min(padY, y));
+        boolean hasBottomDry = bottomSpace >= minVertMargin
+                && isDryAsphalt(img, x, y + h, w, Math.min(padY, bottomSpace));
+        return hasTopDry || hasBottomDry;
+    }
+
     private List<ImageTensorUtil.BoundingBox> filterPotholesInFlood(
             List<ImageTensorUtil.BoundingBox> boxes, int origW, int origH) {
         if (boxes == null || boxes.isEmpty()) return boxes;
@@ -1456,7 +1514,12 @@ public class AiInferenceService {
                             ImageTensorUtil.BoundingBox floodCandidate = "ROAD_FLOODING".equals(a.getClassName()) ? a : b;
                             float fWidthRatio = (float) floodCandidate.getWidth() / Math.max(1, origW);
                             float fAreaRatio = (float) (floodCandidate.getWidth() * floodCandidate.getHeight()) / Math.max(1, (origW * origH));
-                            String resolvedWaterClass = (fWidthRatio >= 0.50f || fAreaRatio >= 0.25f) ? "ROAD_FLOODING" : "POTHOLE";
+                            boolean enclosedPothole = isEnclosedDryRoadPerimeter(
+                                    img, floodCandidate.getX(), floodCandidate.getY(),
+                                    floodCandidate.getWidth(), floodCandidate.getHeight(), origW, origH);
+                            String resolvedWaterClass = (!enclosedPothole && (fWidthRatio >= 0.50f || fAreaRatio >= 0.25f))
+                                    ? "ROAD_FLOODING"
+                                    : "POTHOLE";
                             ImageTensorUtil.BoundingBox mergedPothole = ImageTensorUtil.BoundingBox.builder()
                                     .className(resolvedWaterClass)
                                     .confidence(maxConf)
@@ -2059,9 +2122,13 @@ public class AiInferenceService {
 
         int minX = rx + rw, maxX = rx, minY = ry + rh, maxY = ry;
         int cavityPixelCount = 0;
-        int step = Math.max(1, Math.min(rw, rh) / 30);
+        int step = Math.max(1, Math.min(rw, rh) / 36);
+        List<int[]> leftContour = new ArrayList<>();
+        List<int[]> rightContour = new ArrayList<>();
 
         for (int py = ry; py < ry + rh; py += step) {
+            int rowMinX = Integer.MAX_VALUE;
+            int rowMaxX = -1;
             for (int px = rx; px < rx + rw; px += step) {
                 int rgb = img.getRGB(px, py);
                 int r = (rgb >> 16) & 0xFF;
@@ -2073,15 +2140,21 @@ public class AiInferenceService {
                 boolean isMirrorWater = !isNeutralDryAsphalt && (luma > 220 && Math.abs(r - bVal) < 25);
                 boolean isSkyBlueWater = (bVal > r + 15 && bVal > g + 8 && luma > 110);
                 boolean isMuddyWater = (r > bVal + 18 && g > bVal + 10 && luma >= 65 && luma <= 215);
-                boolean isDarkDepression = (luma < 65);
+                boolean isDarkDepression = (luma < 72);
 
                 if (isMirrorWater || isSkyBlueWater || isMuddyWater || isDarkDepression) {
                     cavityPixelCount++;
+                    if (px < rowMinX) rowMinX = px;
+                    if (px > rowMaxX) rowMaxX = px;
                     if (px < minX) minX = px;
                     if (px > maxX) maxX = px;
                     if (py < minY) minY = py;
                     if (py > maxY) maxY = py;
                 }
+            }
+            if (rowMinX <= rowMaxX) {
+                leftContour.add(new int[]{rowMinX, py});
+                rightContour.add(new int[]{rowMaxX, py});
             }
         }
 
@@ -2089,20 +2162,24 @@ public class AiInferenceService {
             int detectedW = maxX - minX;
             int detectedH = maxY - minY;
 
-            int padX = Math.max(16, (int) (Math.max(rw, detectedW) * 0.22));
-            int padY = Math.max(16, (int) (Math.max(rh, detectedH) * 0.22));
+            // Co sát khung bao theo đúng vùng hố sụt thực tế (chỉ chừa viền mảnh 4%, tối đa 6px)
+            int padX = Math.min(6, Math.max(2, (int) (detectedW * 0.04f)));
+            int padY = Math.min(6, Math.max(2, (int) (detectedH * 0.04f)));
 
-            int expMinX = Math.min(rx, minX);
-            int expMaxX = Math.max(rx + rw, maxX);
-            int expMinY = Math.min(ry, minY);
-            int expMaxY = Math.max(ry + rh, maxY);
+            int tightX = Math.max(rx, minX - padX);
+            int tightY = Math.max(ry, minY - padY);
+            int tightRight = Math.min(rx + rw, maxX + padX);
+            int tightBottom = Math.min(ry + rh, maxY + padY);
+            int tightW = Math.max(12, tightRight - tightX);
+            int tightH = Math.max(12, tightBottom - tightY);
 
-            int tightX = Math.max(0, expMinX - padX);
-            int tightY = Math.max(0, expMinY - padY);
-            int tightRight = Math.min(imgW, expMaxX + padX);
-            int tightBottom = Math.min(imgH, expMaxY + padY);
-            int tightW = tightRight - tightX;
-            int tightH = tightBottom - tightY;
+            List<int[]> polygon = new ArrayList<>();
+            if (leftContour.size() >= 3) {
+                polygon.addAll(leftContour);
+                for (int i = rightContour.size() - 1; i >= 0; i--) {
+                    polygon.add(rightContour.get(i));
+                }
+            }
 
             return ImageTensorUtil.BoundingBox.builder()
                     .className("POTHOLE")
@@ -2111,24 +2188,19 @@ public class AiInferenceService {
                     .y(tightY)
                     .width(tightW)
                     .height(tightH)
+                    .polygon(polygon.size() >= 3 ? polygon : null)
                     .trackId(b.getTrackId())
                     .build();
         }
 
-        // Mở rộng đệm biên an toàn 14% để bao trọn mép nứt vỡ xung quanh miệng ổ gà
-        int padX = Math.max(8, (int) (rw * 0.14f));
-        int padY = Math.max(8, (int) (rh * 0.14f));
-        int newX = Math.max(0, rx - padX);
-        int newY = Math.max(0, ry - padY);
-        int newRight = Math.min(imgW, rx + rw + padX);
-        int newBottom = Math.min(imgH, ry + rh + padY);
+        // Giữ nguyên khung YOLO gốc bám sát (không phình rộng thêm 14% như trước)
         return ImageTensorUtil.BoundingBox.builder()
                 .className("POTHOLE")
                 .confidence(b.getConfidence())
-                .x(newX)
-                .y(newY)
-                .width(newRight - newX)
-                .height(newBottom - newY)
+                .x(rx)
+                .y(ry)
+                .width(rw)
+                .height(rh)
                 .trackId(b.getTrackId())
                 .build();
     }

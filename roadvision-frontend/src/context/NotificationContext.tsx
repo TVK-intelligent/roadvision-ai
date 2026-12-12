@@ -4,6 +4,7 @@ import { useAuth } from './AuthContext';
 import { useToast } from '../components/Toast';
 import { incidentApi } from '../services/incidentApi';
 import { NotificationItem } from '../types';
+import { notifyTasksUpdated } from '../utils/roleHelpers';
 
 export interface EmergencyBroadcastState {
   active: boolean;
@@ -148,12 +149,21 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       return;
     }
 
+    const token = localStorage.getItem('token');
+    if (!token) {
+      setIsConnected(false);
+      return;
+    }
+
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const host = window.location.hostname || 'localhost';
-    const wsUrl = `${protocol}//${host}:8080/ws`;
+    const wsUrl =
+      import.meta.env.VITE_WS_URL ||
+      (import.meta.env.DEV ? `${protocol}//${host}:8080/ws` : `${protocol}//${window.location.host}/ws`);
 
     let isDisposed = false;
     let client: Client | null = null;
+    const seenNotificationIds = new Set<number>();
 
     // Trì hoãn 100ms để tránh việc React StrictMode unmount tức thời làm đóng socket
     // khi đang bắt tay ("WebSocket is closed before the connection is established")
@@ -162,6 +172,9 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
       client = new Client({
         brokerURL: wsUrl,
+        connectHeaders: {
+          Authorization: `Bearer ${token}`,
+        },
         reconnectDelay: 5000,
         heartbeatIncoming: 4000,
         heartbeatOutgoing: 4000,
@@ -175,13 +188,24 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
           const handleNewNotification = (body: string) => {
             try {
               const noti: NotificationItem = JSON.parse(body);
+              if (noti.id != null && seenNotificationIds.has(noti.id)) {
+                return;
+              }
+              if (noti.id != null) {
+                seenNotificationIds.add(noti.id);
+              }
+              let isDuplicate = false;
               setNotifications((prev) => {
                 if (prev.some((n) => n.id === noti.id)) {
+                  isDuplicate = true;
                   return prev;
                 }
                 return [noti, ...prev];
               });
+              if (isDuplicate) return;
+
               setUnreadCount((prev) => prev + 1);
+              notifyTasksUpdated();
 
               // Bật âm thanh chuông báo và popup Toast (duy nhất 1 lần)
               // Lệnh khẩn cấp (URGENT / Siren) chỉ kích hoạt cho Kỹ thuật viên (ROLE_STAFF)
@@ -277,10 +301,19 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const markAsRead = async (id: number) => {
     try {
       await incidentApi.markNotificationRead(id);
+      let wasUnread = false;
       setNotifications((prev) =>
-        prev.map((n) => (n.id === id ? { ...n, read: true } : n))
+        prev.map((n) => {
+          if (n.id === id && !n.read) {
+            wasUnread = true;
+            return { ...n, read: true };
+          }
+          return n;
+        })
       );
-      setUnreadCount((prev) => Math.max(0, prev - 1));
+      if (wasUnread) {
+        setUnreadCount((prev) => Math.max(0, prev - 1));
+      }
     } catch {
       // ignore
     }

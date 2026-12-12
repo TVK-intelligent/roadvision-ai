@@ -17,7 +17,7 @@ export const PageLoader: React.FC = () => {
           Đang tải dữ liệu...
         </div>
         <div className="font-mono text-[11px] text-on-surface-variant">
-          Hệ thống giám sát giao thông thông minh
+          Nền tảng phản ánh & sửa chữa đường bộ
         </div>
       </div>
     </div>

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { incidentApi } from '../services/incidentApi';
 import { getApiErrorMessage } from '../services/axiosClient';
@@ -7,7 +7,27 @@ import { Incident, IncidentStatus, EvidenceStage } from '../types';
 import { StatusBadge } from '../components/StatusBadge';
 import { Pagination } from '../components/Pagination';
 import { useToast } from '../components/Toast';
+import { PageHeader } from '../components/ui/PageHeader';
+import { FilterBar } from '../components/ui/FilterBar';
+import { EmptyState } from '../components/ui/EmptyState';
+import { TaskMapView } from '../components/TaskMapView';
 import {
+  calculateBoQ,
+  resolveBoQMaterials,
+  serializeCustomBoQMaterials,
+  parseMaterialsJson,
+  BoQBreakdownItem,
+} from '../utils/boqCalculator';
+import {
+  buildGoogleMapsDirectionsUrl,
+  notifyTasksUpdated,
+  TASKS_UPDATED_EVENT,
+} from '../utils/roleHelpers';
+import {
+  Search,
+  Navigation,
+  LayoutGrid,
+  Map as MapIcon,
   Hammer,
   HardHat,
   CheckCircle2,
@@ -28,15 +48,31 @@ import {
   Layers,
   FileCheck,
   RefreshCw,
+  Package,
+  Plus,
+  Trash2,
 } from 'lucide-react';
 
 export const ConstructionTasksPage: React.FC = () => {
   const { user } = useAuth();
   const isAdmin = user?.role === 'ROLE_ADMIN';
   const toast = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [tasks, setTasks] = useState<Incident[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
-  const [filter, setFilter] = useState<string>('ALL');
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [filter, setFilter] = useState<string>(() => searchParams.get('filter') || 'ALL');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [severityFilter, setSeverityFilter] = useState<string>('ALL');
+  const [viewMode, setViewMode] = useState<'LIST' | 'MAP'>('LIST');
+
+  useEffect(() => {
+    const paramFilter = searchParams.get('filter') || 'ALL';
+    if (paramFilter !== filter) {
+      setFilter(paramFilter);
+      setPage(0);
+    }
+  }, [searchParams]);
 
   // Phân trang
   const [page, setPage] = useState<number>(0);
@@ -55,7 +91,11 @@ export const ConstructionTasksPage: React.FC = () => {
   const [selectedAcceptanceTask, setSelectedAcceptanceTask] = useState<Incident | null>(null);
   const [acceptanceFile, setAcceptanceFile] = useState<File | null>(null);
   const [acceptancePreview, setAcceptancePreview] = useState<string | null>(null);
-  const [acceptanceNotes, setAcceptanceNotes] = useState<string>('Đã thi công xong theo đúng hồ sơ thiết kế, bề mặt êm thuận và an toàn giao thông.');
+  const [acceptanceNotes, setAcceptanceNotes] = useState<string>('');
+  const [acceptanceLatitude, setAcceptanceLatitude] = useState<number | undefined>(undefined);
+  const [acceptanceLongitude, setAcceptanceLongitude] = useState<number | undefined>(undefined);
+  const [isGettingAcceptanceGps, setIsGettingAcceptanceGps] = useState<boolean>(false);
+  const [acceptanceMaterials, setAcceptanceMaterials] = useState<BoQBreakdownItem[]>([]);
   const [isSubmittingAcceptance, setIsSubmittingAcceptance] = useState<boolean>(false);
 
   // Modal Báo cáo chậm tiến độ (Giai đoạn 6)
@@ -67,16 +107,24 @@ export const ConstructionTasksPage: React.FC = () => {
   const [reviewAcceptanceTask, setReviewAcceptanceTask] = useState<Incident | null>(null);
   const [adminDecision, setAdminDecision] = useState<'APPROVE' | 'REWORK'>('APPROVE');
   const [reworkInstructions, setReworkInstructions] = useState<string>('');
-  const [acceptanceNotesAdmin, setAcceptanceNotesAdmin] = useState<string>('Nghiệm thu đạt yêu cầu kỹ thuật và an toàn giao thông.');
+  const [acceptanceNotesAdmin, setAcceptanceNotesAdmin] = useState<string>('');
   const [isSubmittingAdminReview, setIsSubmittingAdminReview] = useState<boolean>(false);
 
   // Modal Thư viện ảnh / Bằng chứng công trường (Gallery Modal)
   const [galleryTask, setGalleryTask] = useState<Incident | null>(null);
 
+  useEffect(() => {
+    return () => {
+      if (acceptancePreview && acceptancePreview.startsWith('blob:')) {
+        URL.revokeObjectURL(acceptancePreview);
+      }
+    };
+  }, [acceptancePreview]);
+
   const handleAdminReviewAcceptance = async () => {
     if (!reviewAcceptanceTask) return;
-    if (adminDecision === 'REWORK' && (!reworkInstructions || reworkInstructions.trim().length < 5)) {
-      toast.warning('Vui lòng chỉ rõ hạng mục cần thi công lại (tối thiểu 5 ký tự)!', 'Thiếu chỉ dẫn sửa chữa');
+    if (adminDecision === 'REWORK' && (!reworkInstructions || reworkInstructions.trim().length < 10)) {
+      toast.warning('Bạn hãy ghi rõ chỗ cần sửa lại tối thiểu 10 ký tự nhé.', 'Thiếu nội dung');
       return;
     }
 
@@ -89,16 +137,16 @@ export const ConstructionTasksPage: React.FC = () => {
       });
 
       if (adminDecision === 'APPROVE') {
-        toast.success('Đã nghiệm thu đạt chuẩn! Hồ sơ sự cố được đóng hoàn tất.', 'Nghiệm thu thành công');
+        toast.success('Đã xác nhận đạt yêu cầu! Hồ sơ sự cố đã được đóng.', 'Hoàn tất');
       } else {
-        toast.info('Đã ban hành lệnh yêu cầu thi công lại cho Đội thi công.', 'Yêu cầu làm lại');
+        toast.info('Đã gửi yêu cầu sửa lại tới đội thi công.', 'Yêu cầu sửa lại');
       }
 
       setReviewAcceptanceTask(null);
       setReworkInstructions('');
       fetchTasks(page, pageSize);
     } catch (err: any) {
-      toast.error(getApiErrorMessage(err, 'Lỗi khi thẩm định nghiệm thu'), 'Thông báo');
+      toast.error(getApiErrorMessage(err, 'Lỗi khi kiểm tra kết quả'), 'Thông báo');
     } finally {
       setIsSubmittingAdminReview(false);
     }
@@ -108,13 +156,13 @@ export const ConstructionTasksPage: React.FC = () => {
     e.preventDefault();
     if (!selectedDelayTask) return;
     if (!delayReasonText || delayReasonText.trim().length < 10) {
-      toast.warning('Lý do giải trình chậm tiến độ phải cụ thể tối thiểu 10 ký tự!');
+      toast.warning('Bạn hãy ghi rõ lý do chậm tiến độ tối thiểu 10 ký tự nhé.');
       return;
     }
     setIsSubmittingDelay(true);
     try {
       await incidentApi.reportDelayReason(selectedDelayTask.id, { delayReason: delayReasonText.trim() });
-      toast.success('Đã gửi báo cáo giải trình chậm tiến độ cho Ban Quản lý!', 'Báo cáo chậm tiến độ');
+      toast.success('Đã gửi lý do chậm tiến độ tới đội điều phối!', 'Đã gửi báo cáo');
       setSelectedDelayTask(null);
       setDelayReasonText('');
       fetchTasks(page, pageSize);
@@ -130,60 +178,108 @@ export const ConstructionTasksPage: React.FC = () => {
     setAcceptanceFile(null);
     if (acceptancePreview) URL.revokeObjectURL(acceptancePreview);
     setAcceptancePreview(null);
+    setAcceptanceMaterials([]);
+    setAcceptanceLatitude(undefined);
+    setAcceptanceLongitude(undefined);
   };
 
-  const fetchTasks = (targetPage = page, targetSize = pageSize) => {
+  const handleOpenAcceptanceModal = (task: Incident) => {
+    setSelectedAcceptanceTask(task);
+    setAcceptanceNotes('');
+    setAcceptanceLatitude(task.inspection?.actualLatitude ?? task.latitude);
+    setAcceptanceLongitude(task.inspection?.actualLongitude ?? task.longitude);
+
+    if (task.inspection && !task.inspection.noDamageFound && task.inspection.estimatedSize) {
+      const boq = calculateBoQ({
+        category: task.inspection.confirmedCategory || task.category,
+        sizeStr: task.inspection.estimatedSize,
+      });
+      const resolved = resolveBoQMaterials(boq, task.inspection.boqMaterialsJson);
+      setAcceptanceMaterials(resolved.items.map((m) => ({ ...m })));
+    } else {
+      setAcceptanceMaterials([]);
+    }
+  };
+
+  const handleGetAcceptanceGps = () => {
+    if (!navigator.geolocation) {
+      toast.warning('Trình duyệt không hỗ trợ định vị GPS.');
+      return;
+    }
+    setIsGettingAcceptanceGps(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setAcceptanceLatitude(Number(pos.coords.latitude.toFixed(6)));
+        setAcceptanceLongitude(Number(pos.coords.longitude.toFixed(6)));
+        setIsGettingAcceptanceGps(false);
+        toast.success(
+          `Đã cập nhật GPS thực tế tại công trường (±${Math.round(pos.coords.accuracy || 5)}m)!`,
+          'Định vị GPS'
+        );
+      },
+      () => {
+        setIsGettingAcceptanceGps(false);
+        toast.warning('Không thể lấy vị trí GPS trình duyệt. Đang giữ tọa độ hiện trường.');
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
+
+  const fetchTasks = (_targetPage = page, _targetSize = pageSize) => {
     setLoading(true);
+    setFetchError(null);
     if (isAdmin) {
       // Admin: Lấy toàn bộ các công trình thi công trên hệ thống
       incidentApi
-        .getIncidents({
-          size: 100,
-        })
-        .then((res) => {
-          if (res.data?.content) {
-            const constructionOnly = res.data.content.filter((i) =>
-              ['ASSIGNED', 'IN_PROGRESS', 'PENDING_ACCEPTANCE', 'PENDING_INSPECTION', 'REWORK_REQUIRED', 'RESOLVED', 'CLOSED'].includes(i.status)
-            );
-            setTasks(constructionOnly);
-            setTotalPages(Math.ceil(constructionOnly.length / pageSize) || 1);
-            setTotalElements(constructionOnly.length);
-          }
+        .fetchAllIncidents()
+        .then((allIncidents) => {
+          const constructionOnly = allIncidents.filter((i) =>
+            ['ASSIGNED', 'IN_PROGRESS', 'PENDING_ACCEPTANCE', 'PENDING_INSPECTION', 'REWORK_REQUIRED', 'RESOLVED', 'CLOSED'].includes(i.status)
+          );
+          setTasks(constructionOnly);
+          setTotalPages(Math.ceil(constructionOnly.length / pageSize) || 1);
+          setTotalElements(constructionOnly.length);
         })
         .catch((err) => {
           console.warn('Lỗi lấy danh sách thi công Admin:', err);
+          setFetchError(getApiErrorMessage(err, 'Không thể tải danh sách nhiệm vụ thi công lúc này.'));
         })
         .finally(() => setLoading(false));
     } else {
       // Staff: Chỉ lấy các nhiệm vụ thi công được giao cho chính mình hoặc tổ đội thi công của mình
       incidentApi
-        .getAssignedToMe(0, 100)
-        .then((res) => {
-          if (res.data?.content) {
-            const constructionOnly = res.data.content.filter((i) => {
-              const isConstructionStatus = ['ASSIGNED', 'IN_PROGRESS', 'PENDING_ACCEPTANCE', 'PENDING_INSPECTION', 'REWORK_REQUIRED', 'RESOLVED', 'CLOSED'].includes(i.status);
-              if (!isConstructionStatus) return false;
-              // Nếu là nhân viên tuần tra hoặc khảo sát, không nhận việc thi công
-              if (user?.teamType === 'PATROL' || user?.teamType === 'INSPECTION') return false;
-              // Nếu có teamId, kiểm tra xem có đúng tổ thi công được giao không
-              if (user?.teamId && i.assignedTeamId && i.assignedTeamId !== user.teamId) return false;
-              return true;
-            });
-            setTasks(constructionOnly);
-            setTotalPages(Math.ceil(constructionOnly.length / pageSize) || 1);
-            setTotalElements(constructionOnly.length);
-          }
+        .fetchAllAssignedToMe()
+        .then((allTasks) => {
+          const constructionOnly = allTasks.filter((i) => {
+            const isConstructionStatus = ['ASSIGNED', 'IN_PROGRESS', 'PENDING_ACCEPTANCE', 'PENDING_INSPECTION', 'REWORK_REQUIRED', 'RESOLVED', 'CLOSED'].includes(i.status);
+            if (!isConstructionStatus) return false;
+            // Nếu là nhân viên tuần tra hoặc khảo sát, không nhận việc thi công
+            if (user?.teamType === 'PATROL' || user?.teamType === 'INSPECTION') return false;
+            // Nếu có teamId, kiểm tra xem có đúng tổ thi công được giao không
+            if (user?.teamId && i.assignedTeamId && i.assignedTeamId !== user.teamId) return false;
+            return true;
+          });
+          setTasks(constructionOnly);
+          setTotalPages(Math.ceil(constructionOnly.length / pageSize) || 1);
+          setTotalElements(constructionOnly.length);
         })
         .catch((err) => {
           console.warn('Lỗi lấy danh sách thi công Staff:', err);
+          setFetchError(getApiErrorMessage(err, 'Không thể tải danh sách nhiệm vụ thi công lúc này.'));
         })
         .finally(() => setLoading(false));
     }
   };
 
   useEffect(() => {
-    fetchTasks(page, pageSize);
-  }, [page, pageSize, isAdmin]);
+    fetchTasks();
+  }, [isAdmin]);
+
+  useEffect(() => {
+    const handleSync = () => fetchTasks();
+    window.addEventListener(TASKS_UPDATED_EVENT, handleSync);
+    return () => window.removeEventListener(TASKS_UPDATED_EVENT, handleSync);
+  }, [isAdmin]);
 
   // Bắt đầu thi công
   const handleStartConstruction = async (taskId: number) => {
@@ -193,6 +289,7 @@ export const ConstructionTasksPage: React.FC = () => {
       setTasks((prev) =>
         prev.map((t) => (t.id === taskId ? { ...t, status: 'IN_PROGRESS' as IncidentStatus } : t))
       );
+      notifyTasksUpdated();
     } catch (err: any) {
       toast.error(getApiErrorMessage(err, 'Không thể bắt đầu thi công'), 'Thông báo');
     }
@@ -203,15 +300,15 @@ export const ConstructionTasksPage: React.FC = () => {
     e.preventDefault();
     if (!selectedEvidenceTask) return;
     if (!evidenceFile) {
-      toast.warning('Vui lòng chọn ảnh chụp hiện trường!', 'Thiếu tệp ảnh');
+      toast.warning('Bạn hãy chọn ảnh chụp hiện trường nhé.', 'Thiếu ảnh');
       return;
     }
     if (evidenceFile.size > 15 * 1024 * 1024) {
-      toast.warning('Dung lượng tệp ảnh không được vượt quá 15MB!', 'Tệp quá lớn');
+      toast.warning('Ảnh hơi nặng, bạn hãy chọn ảnh dưới 15MB nhé.', 'Ảnh quá lớn');
       return;
     }
     if (evidenceNotes && evidenceNotes.trim().length > 0 && evidenceNotes.trim().length < 5) {
-      toast.warning('Ghi chú mô tả công việc phải có ít nhất 5 ký tự!', 'Ghi chú quá ngắn');
+      toast.warning('Ghi chú công việc cần ít nhất 5 ký tự nhé.', 'Ghi chú hơi ngắn');
       return;
     }
 
@@ -242,15 +339,15 @@ export const ConstructionTasksPage: React.FC = () => {
     if (!selectedAcceptanceTask) return;
 
     if (!acceptanceFile) {
-      toast.warning('Bắt buộc phải tải lên ảnh chụp hiện trường sau khi hoàn thành để thẩm định chất lượng!', 'Thiếu ảnh nghiệm thu');
+      toast.warning('Bạn hãy tải lên ảnh chụp sau khi sửa xong nhé.', 'Thiếu ảnh hoàn thành');
       return;
     }
     if (acceptanceFile.size > 15 * 1024 * 1024) {
-      toast.warning('Dung lượng tệp ảnh không được vượt quá 15MB!', 'Tệp quá lớn');
+      toast.warning('Ảnh hơi nặng, bạn hãy chọn ảnh dưới 15MB nhé.', 'Ảnh quá lớn');
       return;
     }
     if (!acceptanceNotes || acceptanceNotes.trim().length < 15) {
-      toast.warning('Báo cáo hoàn thành & ghi chú nghiệm thu phải chi tiết tối thiểu 15 ký tự (mô tả kết quả xử lý, độ êm thuận...)!', 'Nội dung chưa đủ');
+      toast.warning('Bạn hãy ghi mô tả kết quả sửa chữa tối thiểu 15 ký tự nhé.', 'Mô tả hơi ngắn');
       return;
     }
 
@@ -259,21 +356,28 @@ export const ConstructionTasksPage: React.FC = () => {
       const fd = new FormData();
       fd.append('file', acceptanceFile);
       fd.append('notes', acceptanceNotes.trim());
-      if (selectedAcceptanceTask.latitude) fd.append('latitude', selectedAcceptanceTask.latitude.toString());
-      if (selectedAcceptanceTask.longitude) fd.append('longitude', selectedAcceptanceTask.longitude.toString());
+      const latToSend = acceptanceLatitude ?? selectedAcceptanceTask.latitude;
+      const lngToSend = acceptanceLongitude ?? selectedAcceptanceTask.longitude;
+      if (latToSend !== undefined && !isNaN(latToSend)) fd.append('latitude', latToSend.toString());
+      if (lngToSend !== undefined && !isNaN(lngToSend)) fd.append('longitude', lngToSend.toString());
+      const serializedActualMaterials = serializeCustomBoQMaterials(acceptanceMaterials);
+      if (serializedActualMaterials && serializedActualMaterials !== '[]') {
+        fd.append('actualMaterialsJson', serializedActualMaterials);
+      }
 
       const res = await incidentApi.submitAcceptance(selectedAcceptanceTask.id, fd);
       const updated = res.data;
 
       if (updated.resolution?.aiVerificationStatus === 'AI_VERIFIED_CLEAN' || updated.resolution?.aiVerificationStatus === 'VERIFIED_CLEAN') {
-        toast.success('Bề mặt hoàn thiện đạt chuẩn! Không còn dấu hiệu hư hỏng sót lại.', 'Đạt chuẩn nghiệm thu');
+        toast.success('Mặt đường đã được sửa phẳng đẹp, không còn dấu hiệu hư hỏng.', 'Đạt yêu cầu');
       } else if (updated.resolution?.aiVerificationStatus === 'AI_WARNING_DEFECT_REMAINS') {
-        toast.warning(updated.resolution.aiVerificationNotes || 'Cảnh báo: Phát hiện dấu hiệu hư hại chưa được khắc phục triệt để!', 'Cảnh báo kiểm định');
+        toast.warning(updated.resolution.aiVerificationNotes || 'Lưu ý: Hệ thống phát hiện vẫn còn dấu hiệu hư hỏng chưa xử lý hết.', 'Cần kiểm tra thêm');
       } else {
-        toast.success('Đã nộp hồ sơ nghiệm thu thành công! Chờ Quản trị viên duyệt đóng phiếu.', 'Nộp nghiệm thu thành công');
+        toast.success('Đã gửi kết quả hoàn thành! Đang chờ quản trị viên kiểm tra và đóng hồ sơ.', 'Đã gửi kết quả');
       }
 
       fetchTasks(page, pageSize);
+      notifyTasksUpdated();
       handleCloseAcceptanceModal();
     } catch (err: any) {
       toast.error(getApiErrorMessage(err, 'Không thể gửi hồ sơ nghiệm thu'), 'Thông báo');
@@ -283,91 +387,181 @@ export const ConstructionTasksPage: React.FC = () => {
   };
 
   const filteredTasks = tasks.filter((t) => {
-    if (filter === 'IN_PROGRESS') return ['ASSIGNED', 'IN_PROGRESS'].includes(t.status);
-    if (filter === 'OVERDUE') return Boolean(t.plannedDeadline && new Date() > new Date(t.plannedDeadline) && ['ASSIGNED', 'IN_PROGRESS', 'REWORK_REQUIRED'].includes(t.status));
-    if (filter === 'REWORK_REQUIRED') return t.status === 'REWORK_REQUIRED';
-    if (filter === 'PENDING_ACCEPTANCE') return ['PENDING_ACCEPTANCE', 'PENDING_INSPECTION'].includes(t.status);
-    if (filter === 'DONE') return ['RESOLVED', 'CLOSED'].includes(t.status);
+    if (filter === 'IN_PROGRESS' && !['ASSIGNED', 'IN_PROGRESS'].includes(t.status)) return false;
+    if (filter === 'OVERDUE' && !Boolean(t.plannedDeadline && new Date() > new Date(t.plannedDeadline) && ['ASSIGNED', 'IN_PROGRESS', 'REWORK_REQUIRED'].includes(t.status))) return false;
+    if (filter === 'REWORK_REQUIRED' && t.status !== 'REWORK_REQUIRED') return false;
+    if (filter === 'PENDING_ACCEPTANCE' && !['PENDING_ACCEPTANCE', 'PENDING_INSPECTION'].includes(t.status)) return false;
+    if (filter === 'DONE' && !['RESOLVED', 'CLOSED'].includes(t.status)) return false;
+
+    if (severityFilter !== 'ALL' && t.severity !== severityFilter) return false;
+
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase().trim();
+      const matchTicket = t.ticketCode?.toLowerCase().includes(q);
+      const matchTitle = t.title?.toLowerCase().includes(q);
+      const matchAddr = t.address?.toLowerCase().includes(q);
+      const matchTeam = t.assignedTeamName?.toLowerCase().includes(q);
+      if (!matchTicket && !matchTitle && !matchAddr && !matchTeam) return false;
+    }
+
     return true;
   });
 
   const paginatedTasks = filteredTasks.slice(page * pageSize, (page + 1) * pageSize);
 
   return (
-    <div className="flex flex-col gap-6 py-4">
-      {/* Header Banner */}
-      <div className="bg-white p-6 rounded-lg border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-amber-700 text-xs font-semibold uppercase tracking-wide">
-            <HardHat className="w-4 h-4 text-amber-600" />
-            <span>{isAdmin ? 'Chế độ Giám sát toàn diện • Quản trị viên (Admin)' : 'Giai đoạn 6 • Tổ Đội Thi Công Sửa Chữa'}</span>
+    <div className="flex flex-col gap-5">
+      {fetchError && (
+        <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-between gap-3 text-xs text-rose-800">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>{fetchError}</span>
           </div>
-          <h1 className="text-xl md:text-2xl font-bold text-slate-900 mt-1">
-            {isAdmin ? 'Giám sát Thi công sửa chữa & Tiến độ công trình' : 'Nhiệm vụ Thi công Hiện trường'}
-          </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            {isAdmin
-              ? 'Theo dõi toàn bộ các công trình sửa chữa đang thi công, kiểm soát tiến độ SLA, xử lý công trình quá hạn và thẩm định nghiệm thu hoàn công.'
-              : 'Tiếp nhận nhiệm vụ thi công, tuân thủ phương án kỹ thuật đã phê duyệt, đảm bảo an toàn giao thông, nộp bằng chứng đa mốc và gửi nghiệm thu.'}
-          </p>
+          <button
+            type="button"
+            onClick={() => fetchTasks()}
+            className="px-3 py-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white font-semibold shrink-0 cursor-pointer"
+          >
+            Thử lại
+          </button>
         </div>
-
-        <div className="flex items-center gap-3">
-          <div className="px-3.5 py-2 rounded-md bg-amber-50 border border-amber-200 flex items-center gap-2">
-            <span className="text-xs text-amber-800">{isAdmin ? 'Tổng số công trình:' : 'Công trình cần thực hiện:'}</span>
-            <span className="text-sm font-bold text-amber-900 leading-none">{totalElements}</span>
+      )}
+      {/* Header Banner đồng bộ */}
+      <PageHeader
+        eyebrow={isAdmin ? 'Theo dõi thi công • Quản trị viên' : `Đội thi công • ${user?.teamName || 'Tổ thi công'}`}
+        eyebrowIcon={<HardHat className="w-4 h-4 text-amber-600" />}
+        eyebrowClassName="text-amber-700"
+        title={isAdmin ? 'Theo dõi thi công & tiến độ' : 'Nhiệm vụ thi công hiện trường'}
+        description={
+          isAdmin
+            ? 'Theo dõi tiến độ sửa chữa của các công trình, xử lý trường hợp quá hạn và kiểm tra kết quả hoàn thành.'
+            : 'Nhận việc sửa chữa, làm theo phương án đã duyệt, giữ an toàn giao thông và gửi ảnh kết quả sau khi hoàn thành.'
+        }
+        rightContent={
+          <div className="px-3.5 py-2 rounded-lg bg-amber-50 border border-amber-200 flex items-center gap-2">
+            <span className="text-xs text-amber-800">{isAdmin ? 'Tổng số công trình:' : 'Công trình được giao:'}</span>
+            <span className="text-sm font-bold text-amber-900 font-mono leading-none">{totalElements}</span>
           </div>
-        </div>
-      </div>
+        }
+      />
 
       {/* Bộ Lọc Trạng Thái Thi Công */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1">
-        {[
+      <FilterBar
+        activeTab={filter}
+        onTabChange={(id) => {
+          setFilter(id);
+          setPage(0);
+          if (id === 'ALL') {
+            setSearchParams({});
+          } else {
+            setSearchParams({ filter: id });
+          }
+        }}
+        activeColorClass="bg-amber-600 text-white border-amber-600 shadow-xs"
+        tabs={[
           { id: 'ALL', label: 'Tất cả công trình', count: tasks.length },
           { id: 'IN_PROGRESS', label: 'Đang thi công', count: tasks.filter((t) => ['ASSIGNED', 'IN_PROGRESS'].includes(t.status)).length },
-          { id: 'OVERDUE', label: 'Quá hạn SLA', count: tasks.filter((t) => Boolean(t.plannedDeadline && new Date() > new Date(t.plannedDeadline) && ['ASSIGNED', 'IN_PROGRESS', 'REWORK_REQUIRED'].includes(t.status))).length },
+          { id: 'OVERDUE', label: 'Quá hạn dự kiến', count: tasks.filter((t) => Boolean(t.plannedDeadline && new Date() > new Date(t.plannedDeadline) && ['ASSIGNED', 'IN_PROGRESS', 'REWORK_REQUIRED'].includes(t.status))).length },
           { id: 'PENDING_ACCEPTANCE', label: 'Chờ nghiệm thu', count: tasks.filter((t) => ['PENDING_ACCEPTANCE', 'PENDING_INSPECTION'].includes(t.status)).length },
           { id: 'REWORK_REQUIRED', label: 'Yêu cầu làm lại', count: tasks.filter((t) => t.status === 'REWORK_REQUIRED').length },
           { id: 'DONE', label: 'Đã hoàn tất', count: tasks.filter((t) => ['RESOLVED', 'CLOSED'].includes(t.status)).length },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => {
-              setFilter(tab.id);
+        ]}
+      />
+
+      {/* Thanh tìm kiếm & lọc mức độ khẩn cấp */}
+      <div className="bg-white p-3 rounded-xl border border-slate-200/90 shadow-xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
               setPage(0);
             }}
-            className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap flex items-center gap-2 ${
-              filter === tab.id
-                ? 'bg-amber-600 text-white shadow-xs'
-                : 'bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-slate-200'
-            }`}
-          >
-            <span>{tab.label}</span>
-            <span
-              className={`px-1.5 py-0.2 rounded text-[10px] font-medium ${
-                filter === tab.id ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
+            placeholder="Tìm theo mã phiếu (#RC-...), tên đường, địa chỉ hoặc tổ thi công..."
+            className="w-full pl-9 pr-8 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white text-slate-800"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setPage(0);
+              }}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {[
+            { id: 'ALL', label: 'Mọi mức độ' },
+            { id: 'CRITICAL', label: 'Khẩn cấp' },
+            { id: 'HIGH', label: 'Nghiêm trọng' },
+            { id: 'MEDIUM', label: 'Trung bình' },
+            { id: 'LOW', label: 'Thấp' },
+          ].map((sev) => (
+            <button
+              key={sev.id}
+              type="button"
+              onClick={() => {
+                setSeverityFilter(sev.id);
+                setPage(0);
+              }}
+              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                severityFilter === sev.id
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-slate-50 text-slate-600 hover:bg-slate-100 border-slate-200'
               }`}
             >
-              {tab.count}
-            </span>
-          </button>
-        ))}
+              {sev.label}
+            </button>
+          ))}
+
+          <div className="h-5 w-px bg-slate-200 mx-1 hidden sm:block" />
+
+          <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200">
+            <button
+              type="button"
+              onClick={() => setViewMode('LIST')}
+              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                viewMode === 'LIST' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span>Danh sách</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('MAP')}
+              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                viewMode === 'MAP' ? 'bg-white text-amber-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <MapIcon className="w-3.5 h-3.5" />
+              <span>Bản đồ</span>
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* Danh Sách Thẻ Nhiệm Vụ Thi Công */}
       {loading ? (
-        <div className="py-16 text-center text-slate-500 bg-white rounded-lg border border-slate-200">
+        <div className="py-16 text-center text-slate-500 bg-white rounded-xl border border-slate-200">
           <div className="inline-block animate-spin rounded-full h-6 w-6 border-2 border-amber-600 border-t-transparent mb-2"></div>
           <div className="text-xs font-medium">Đang tải danh sách nhiệm vụ thi công...</div>
         </div>
       ) : filteredTasks.length === 0 ? (
-        <div className="py-16 px-4 text-center bg-white rounded-lg border border-slate-200 flex flex-col items-center gap-3">
-          <CheckCircle2 className="w-8 h-8 text-slate-400" />
-          <h3 className="font-semibold text-sm text-slate-900">Không có công trình nào trong mục này</h3>
-          <p className="text-xs text-slate-500 max-w-sm">
-            Tất cả công trình thi công đã hoàn thành hoặc chưa có nhiệm vụ mới được giao.
-          </p>
-        </div>
+        <EmptyState
+          icon={<CheckCircle2 className="w-6 h-6 text-amber-600" />}
+          title="Không có công trình nào trong mục này"
+          description="Tất cả công trình thi công đã hoàn thành hoặc chưa có nhiệm vụ mới được giao."
+        />
+      ) : viewMode === 'MAP' ? (
+        <TaskMapView tasks={filteredTasks} mode="CONSTRUCTION" />
       ) : (
         <>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -422,15 +616,40 @@ export const ConstructionTasksPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Kích thước đo đạc khảo sát thực địa */}
-                {task.inspection?.estimatedSize && (
-                  <div className="text-xs text-blue-900 bg-blue-50/70 p-2.5 rounded-md border border-blue-200 flex items-center justify-between flex-wrap gap-2">
-                    <span>Khối lượng khảo sát: <strong>{task.inspection.estimatedSize}</strong></span>
-                    {task.inspection.trafficImpact && (
-                      <span className="text-[11px] text-blue-700">Mức ảnh hưởng: {task.inspection.trafficImpact}</span>
-                    )}
-                  </div>
-                )}
+                {/* Kích thước đo đạc & Vật tư khảo sát thực địa */}
+                {task.inspection?.estimatedSize && (() => {
+                  const boq = calculateBoQ({
+                    category: task.inspection.confirmedCategory || task.category,
+                    sizeStr: task.inspection.estimatedSize,
+                  });
+                  const resolved = resolveBoQMaterials(boq, task.inspection.boqMaterialsJson);
+                  return (
+                    <div className="text-xs text-blue-900 bg-blue-50/70 p-2.5 rounded-md border border-blue-200 flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between flex-wrap gap-2">
+                        <span>Khối lượng khảo sát: <strong>{task.inspection.estimatedSize}</strong></span>
+                        {task.inspection.trafficImpact && (
+                          <span className="text-[11px] text-blue-700">Mức ảnh hưởng: {task.inspection.trafficImpact}</span>
+                        )}
+                      </div>
+                      {!task.inspection.noDamageFound && resolved.items.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-blue-200/60">
+                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-blue-800">
+                            <Package className="w-3 h-3" />
+                            {resolved.isCustom ? 'Vật tư đã chốt thực địa:' : 'Vật tư dự kiến:'}
+                          </span>
+                          {resolved.items.map((m, idx) => (
+                            <span
+                              key={idx}
+                              className="px-1.5 py-0.5 rounded bg-white border border-blue-200/80 text-[10px] font-medium text-slate-800"
+                            >
+                              {m.label}: <strong className="font-mono">{m.value}</strong>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Phương án thi công đã duyệt */}
                 {task.workPlan && (
@@ -455,7 +674,7 @@ export const ConstructionTasksPage: React.FC = () => {
                       <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
                       <span>Đã quá hạn thi công ({new Date(task.plannedDeadline).toLocaleDateString('vi-VN')})</span>
                     </div>
-                    {!task.delayReason && (
+                    {!isAdmin && !task.delayReason && (
                       <button
                         type="button"
                         onClick={() => {
@@ -464,7 +683,7 @@ export const ConstructionTasksPage: React.FC = () => {
                         }}
                         className="px-2 py-1 rounded bg-rose-600 text-white text-[11px] font-medium hover:bg-rose-700 transition-colors shadow-xs"
                       >
-                        Giải trình chậm
+                        Báo lý do chậm
                       </button>
                     )}
                   </div>
@@ -473,7 +692,7 @@ export const ConstructionTasksPage: React.FC = () => {
                 {/* Hiển thị lý do giải trình chậm tiến độ */}
                 {task.delayReason && (
                   <div className="bg-slate-50 border border-slate-200 p-2 rounded-md text-[11px] text-slate-700">
-                    <strong>Giải trình chậm tiến độ:</strong> "{task.delayReason}"
+                    <strong>Lý do chậm tiến độ:</strong> "{task.delayReason}"
                   </div>
                 )}
 
@@ -541,7 +760,7 @@ export const ConstructionTasksPage: React.FC = () => {
                         <button
                           onClick={() => setGalleryTask(task)}
                           className="p-1.5 rounded-md border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-700 transition-colors cursor-pointer"
-                          title="Xem nhanh ảnh bằng chứng hiện trường (Gallery)"
+                          title="Xem ảnh quá trình sửa chữa"
                         >
                           <Camera className="w-4 h-4 text-amber-600" />
                         </button>
@@ -580,21 +799,18 @@ export const ConstructionTasksPage: React.FC = () => {
                               <span>Ảnh tiến độ</span>
                             </button>
                             <button
-                              onClick={() => {
-                                setSelectedAcceptanceTask(task);
-                                setAcceptanceNotes('Đã thi công xong theo đúng hồ sơ thiết kế, bề mặt êm thuận và an toàn giao thông.');
-                              }}
+                              onClick={() => handleOpenAcceptanceModal(task)}
                               className="px-3.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-xs flex items-center gap-1.5 transition-colors shadow-xs"
                             >
                               <ShieldCheck className="w-3.5 h-3.5" />
-                              <span>Nộp nghiệm thu & Quét AI</span>
+                              <span>Gửi kết quả & kiểm tra AI</span>
                             </button>
                           </>
                         )}
 
                         {['PENDING_ACCEPTANCE', 'PENDING_INSPECTION'].includes(task.status) && (
                           <span className="text-[11px] font-medium text-purple-700 bg-purple-50 px-2 py-1 rounded border border-purple-200">
-                            Chờ Admin thẩm định
+                            Chờ quản trị viên kiểm tra
                           </span>
                         )}
 
@@ -605,6 +821,17 @@ export const ConstructionTasksPage: React.FC = () => {
                           </span>
                         )}
 
+                        {buildGoogleMapsDirectionsUrl(task.latitude, task.longitude) && (
+                          <a
+                            href={buildGoogleMapsDirectionsUrl(task.latitude, task.longitude)!}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="w-7.5 h-7.5 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-amber-50 text-slate-500 hover:text-amber-700 transition-colors shrink-0 shadow-2xs"
+                            title="Mở chỉ đường Google Maps tới công trường"
+                          >
+                            <Navigation className="w-3.5 h-3.5" />
+                          </a>
+                        )}
                         <Link
                           to={`/incidents/${task.id}`}
                           className="w-7.5 h-7.5 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-500 hover:text-blue-600 transition-colors shrink-0 shadow-2xs"
@@ -653,7 +880,7 @@ export const ConstructionTasksPage: React.FC = () => {
 
             <form onSubmit={handleSubmitEvidence} className="p-6 flex flex-col gap-3.5 text-xs">
               <div className="p-2.5 bg-slate-50 rounded-md border border-slate-200 text-slate-600">
-                Lưu vết hình ảnh phục vụ nhật ký công trường. Nếu đã hoàn thành toàn bộ và muốn nộp nghiệm thu, vui lòng dùng nút <strong>"Nộp nghiệm thu & Quét AI"</strong>.
+                Lưu lại ảnh trong quá trình sửa chữa. Khi đã làm xong và muốn gửi kết quả nghiệm thu, bạn hãy dùng nút <strong>"Gửi kết quả & kiểm tra AI"</strong>.
               </div>
 
               <div>
@@ -663,8 +890,8 @@ export const ConstructionTasksPage: React.FC = () => {
                   onChange={(e) => setEvidenceStage(e.target.value as EvidenceStage)}
                   className="w-full px-3 py-2 rounded-md bg-white border border-slate-300 font-medium text-slate-900"
                 >
-                  <option value="BEFORE_WORK">1. BEFORE_WORK - Trước thi công (Hiện trạng ban đầu, rào chắn)</option>
-                  <option value="PROGRESS">2. PROGRESS - Đang thi công (Cào bóc móng, lu lèn đá base, nhũ tương)</option>
+                  <option value="BEFORE_WORK">1. Trước khi sửa (Hiện trạng ban đầu, rào chắn)</option>
+                  <option value="PROGRESS">2. Đang sửa chữa (Cào bóc móng, lu lèn đá, tưới nhựa)</option>
                 </select>
               </div>
 
@@ -728,7 +955,7 @@ export const ConstructionTasksPage: React.FC = () => {
             <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
               <div className="flex items-center gap-2 text-slate-900 font-semibold text-sm">
                 <ShieldCheck className="w-5 h-5 text-emerald-600" />
-                <span>Nộp Nghiệm Thu Công Trình & Quét Thẩm Định AI</span>
+                <span>Gửi kết quả sửa chữa & kiểm tra ảnh</span>
               </div>
               <button
                 onClick={handleCloseAcceptanceModal}
@@ -742,7 +969,7 @@ export const ConstructionTasksPage: React.FC = () => {
               <div className="p-3 bg-emerald-50/80 rounded-md border border-emerald-200 flex items-start gap-2.5 text-emerald-950">
                 <Sparkles className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" />
                 <div className="leading-relaxed">
-                  <strong>Thẩm định tự động bằng AI YOLOv8:</strong> Khi nộp, mô hình AI sẽ quét lập tức ảnh chụp hiện trường để kiểm tra xem vết nứt hoặc ổ gà đã được khắc phục triệt để chưa (không còn hư hỏng sót lại) trước khi chuyển Quản trị viên duyệt.
+                  <strong>Kiểm tra tự động bằng AI:</strong> Khi gửi, hệ thống sẽ kiểm tra nhanh ảnh sau sửa chữa xem còn vết nứt hay ổ gà nào sót lại không trước khi chuyển quản trị viên duyệt.
                 </div>
               </div>
 
@@ -754,9 +981,129 @@ export const ConstructionTasksPage: React.FC = () => {
                 )}
               </div>
 
+              {/* Xác thực GPS thực tế tại công trường khi hoàn thành */}
+              <div className="p-3 bg-slate-50 rounded-md border border-slate-200 flex flex-col gap-2">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <span className="font-semibold text-slate-800 flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-emerald-600" />
+                    Tọa độ GPS nghiệm thu thực địa:
+                  </span>
+                  <button
+                    type="button"
+                    disabled={isGettingAcceptanceGps}
+                    onClick={handleGetAcceptanceGps}
+                    className="px-2.5 py-1 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 flex items-center gap-1 font-medium transition-colors disabled:opacity-50"
+                  >
+                    <Navigation className="w-3 h-3" />
+                    <span>{isGettingAcceptanceGps ? 'Đang định vị...' : 'Lấy GPS hiện tại'}</span>
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[11px] text-slate-500">Vĩ độ (Latitude)</label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={acceptanceLatitude ?? ''}
+                      onChange={(e) => setAcceptanceLatitude(parseFloat(e.target.value) || undefined)}
+                      className="w-full px-2.5 py-1.5 rounded bg-white border border-slate-300 font-mono text-slate-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] text-slate-500">Kinh độ (Longitude)</label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={acceptanceLongitude ?? ''}
+                      onChange={(e) => setAcceptanceLongitude(parseFloat(e.target.value) || undefined)}
+                      className="w-full px-2.5 py-1.5 rounded bg-white border border-slate-300 font-mono text-slate-900"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Xác nhận vật tư thực tế đã sử dụng so với dự toán khảo sát */}
+              <div className="p-3 bg-blue-50/70 rounded-md border border-blue-200 flex flex-col gap-2">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <span className="font-semibold text-blue-950 flex items-center gap-1.5">
+                    <Package className="w-3.5 h-3.5 text-blue-600" />
+                    <span>Vật tư thực tế đã dùng (so với dự kiến):</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setAcceptanceMaterials((prev) => [...prev, { label: '', value: '', note: '' }])
+                    }
+                    className="px-2 py-0.5 rounded bg-white text-blue-700 border border-blue-200 hover:bg-blue-50 text-[11px] font-semibold flex items-center gap-1"
+                  >
+                    <Plus className="w-3 h-3" />
+                    Thêm vật tư thực dùng
+                  </button>
+                </div>
+
+                {acceptanceMaterials.length > 0 ? (
+                  <div className="flex flex-col gap-1.5">
+                    {acceptanceMaterials.map((m, idx) => (
+                      <div key={idx} className="grid grid-cols-12 gap-1.5 items-center bg-white p-1.5 rounded border border-blue-100">
+                        <input
+                          type="text"
+                          value={m.label}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setAcceptanceMaterials((prev) =>
+                              prev.map((item, i) => (i === idx ? { ...item, label: val } : item))
+                            );
+                          }}
+                          placeholder="Tên vật tư / thiết bị..."
+                          className="col-span-6 px-2 py-1 rounded bg-slate-50 border border-slate-200 text-[11px] text-slate-900"
+                        />
+                        <input
+                          type="text"
+                          value={m.value}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setAcceptanceMaterials((prev) =>
+                              prev.map((item, i) => (i === idx ? { ...item, value: val } : item))
+                            );
+                          }}
+                          placeholder="Số lượng thực dùng"
+                          className="col-span-3 px-2 py-1 rounded bg-slate-50 border border-slate-200 font-mono text-[11px] text-slate-900"
+                        />
+                        <input
+                          type="text"
+                          value={m.note || ''}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setAcceptanceMaterials((prev) =>
+                              prev.map((item, i) => (i === idx ? { ...item, note: val } : item))
+                            );
+                          }}
+                          placeholder="Ghi chú"
+                          className="col-span-2 px-2 py-1 rounded bg-slate-50 border border-slate-200 text-[11px] text-slate-700"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAcceptanceMaterials((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="col-span-1 flex items-center justify-center p-1 rounded text-rose-600 hover:bg-rose-50"
+                          title="Xóa dòng"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-blue-800/80 italic">
+                    Chưa có danh mục vật tư định sẵn; bấm "Thêm vật tư thực dùng" nếu cần khai báo khối lượng đã sử dụng.
+                  </p>
+                )}
+              </div>
+
               <div>
                 <label className="block font-medium mb-1 text-slate-700">
-                  Ảnh hiện trường sau khi thi công hoàn thành * <span className="text-emerald-600 font-semibold">(Bắt buộc để AI quét)</span>
+                  Ảnh hiện trường sau khi sửa xong * <span className="text-emerald-600 font-semibold">(Cần có để kiểm tra)</span>
                 </label>
                 <input
                   type="file"
@@ -819,7 +1166,7 @@ export const ConstructionTasksPage: React.FC = () => {
                   className="px-4 py-2 rounded-md bg-emerald-600 text-white font-medium hover:bg-emerald-700 transition-colors shadow-xs disabled:opacity-50 flex items-center gap-1.5"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  <span>{isSubmittingAcceptance ? 'AI Đang quét & Nộp hồ sơ...' : 'Quét AI & Gửi Nghiệm Thu'}</span>
+                  <span>{isSubmittingAcceptance ? 'Đang kiểm tra & gửi...' : 'Kiểm tra & gửi kết quả'}</span>
                 </button>
               </div>
             </form>
@@ -845,11 +1192,11 @@ export const ConstructionTasksPage: React.FC = () => {
 
             <form onSubmit={handleDelaySubmit} className="flex flex-col gap-3.5 text-xs">
               <div className="p-3 bg-rose-50 rounded-md border border-rose-200 text-rose-900 text-xs">
-                Công trình đã vượt quá hạn chót hoàn thành theo kế hoạch đã duyệt. Vui lòng giải trình nguyên nhân khách quan để Ban Quản lý nắm bắt và hỗ trợ điều phối.
+                Công trình đã quá hạn dự kiến. Bạn hãy ghi ngắn gọn lý do để đội điều phối nắm thông tin và hỗ trợ xử lý nhé.
               </div>
 
               <div>
-                <label className="block font-medium mb-1 text-slate-700">Nguyên nhân chậm tiến độ * (Tối thiểu 10 ký tự)</label>
+                <label className="block font-medium mb-1 text-slate-700">Lý do chậm tiến độ * (Tối thiểu 10 ký tự)</label>
                 <textarea
                   value={delayReasonText}
                   onChange={(e) => setDelayReasonText(e.target.value)}
@@ -874,7 +1221,7 @@ export const ConstructionTasksPage: React.FC = () => {
                   className="px-4 py-1.5 rounded-md bg-rose-600 text-white font-medium hover:bg-rose-700 transition-colors shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <Send className="w-3.5 h-3.5" />
-                  <span>{isSubmittingDelay ? 'Đang gửi...' : 'Gửi báo cáo giải trình'}</span>
+                  <span>{isSubmittingDelay ? 'Đang gửi...' : 'Gửi lý do chậm'}</span>
                 </button>
               </div>
             </form>
@@ -893,10 +1240,10 @@ export const ConstructionTasksPage: React.FC = () => {
                 </div>
                 <div>
                   <h3 className="font-bold text-sm text-slate-900">
-                    Thẩm định Nghiệm thu Công trình #{reviewAcceptanceTask.ticketCode}
+                    Kiểm tra kết quả sửa chữa #{reviewAcceptanceTask.ticketCode}
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Đối chiếu hiện trạng Trước / Sau thi công & Quyết định đóng hồ sơ hoặc thi công lại
+                    So sánh ảnh Trước / Sau khi sửa để quyết định đóng hồ sơ hoặc yêu cầu sửa lại
                   </p>
                 </div>
               </div>
@@ -912,7 +1259,7 @@ export const ConstructionTasksPage: React.FC = () => {
               {/* So sánh ảnh Trước vs Sau */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="flex flex-col gap-1">
-                  <span className="font-semibold text-slate-700">Ảnh hiện trường ban đầu (Before):</span>
+                  <span className="font-semibold text-slate-700">Ảnh hiện trường ban đầu (Trước):</span>
                   <img
                     src={reviewAcceptanceTask.imageUrl}
                     alt="Hiện trường ban đầu"
@@ -920,7 +1267,7 @@ export const ConstructionTasksPage: React.FC = () => {
                   />
                 </div>
                 <div className="flex flex-col gap-1">
-                  <span className="font-semibold text-slate-700">Ảnh nghiệm thu hoàn thành (After):</span>
+                  <span className="font-semibold text-slate-700">Ảnh sau khi sửa xong (Sau):</span>
                   <img
                     src={reviewAcceptanceTask.resolution?.proofImageUrl || reviewAcceptanceTask.imageUrl}
                     alt="Nghiệm thu hoàn thành"
@@ -942,18 +1289,70 @@ export const ConstructionTasksPage: React.FC = () => {
                       : 'bg-amber-50 text-amber-800 border border-amber-200'
                   }`}>
                     <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                    <span>Kiểm định AI YOLOv8: {reviewAcceptanceTask.resolution.aiVerificationNotes || (reviewAcceptanceTask.resolution.aiVerificationStatus === 'AI_VERIFIED_CLEAN' || reviewAcceptanceTask.resolution.aiVerificationStatus === 'VERIFIED_CLEAN' ? 'Đạt chuẩn hoàn trả mặt đường' : 'Cảnh báo hư hại chưa khắc phục')}</span>
+                    <span>Kiểm tra ảnh bằng AI: {reviewAcceptanceTask.resolution.aiVerificationNotes || (reviewAcceptanceTask.resolution.aiVerificationStatus === 'AI_VERIFIED_CLEAN' || reviewAcceptanceTask.resolution.aiVerificationStatus === 'VERIFIED_CLEAN' ? 'Mặt đường đã sửa đạt yêu cầu' : 'Có thể vẫn còn hư hỏng sót lại')}</span>
                   </div>
                 )}
                 <div className="text-slate-700 mt-1">
                   <strong>Ghi chú hoàn thành từ đội thi công:</strong>
-                  <p className="italic mt-0.5">"{reviewAcceptanceTask.resolution?.notes || 'Đã thi công hoàn thành đạt chuẩn mặt đường.'}"</p>
+                  <p className="italic mt-0.5">"{reviewAcceptanceTask.resolution?.notes || 'Chưa có ghi chú thêm.'}"</p>
                 </div>
               </div>
 
+              {/* Đối chiếu Dự toán khảo sát vs Vật tư thực tế thi công */}
+              {(() => {
+                const actualItems = parseMaterialsJson(reviewAcceptanceTask.resolution?.actualMaterialsJson);
+                const plannedItems = reviewAcceptanceTask.inspection && !reviewAcceptanceTask.inspection.noDamageFound
+                  ? resolveBoQMaterials(
+                      calculateBoQ({
+                        category: reviewAcceptanceTask.inspection.confirmedCategory || reviewAcceptanceTask.category,
+                        sizeStr: reviewAcceptanceTask.inspection.estimatedSize,
+                      }),
+                      reviewAcceptanceTask.inspection.boqMaterialsJson
+                    ).items
+                  : [];
+                if (actualItems.length === 0 && plannedItems.length === 0) return null;
+
+                return (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {plannedItems.length > 0 && (
+                      <div className="p-3 rounded-lg bg-blue-50/70 border border-blue-200 flex flex-col gap-1.5">
+                        <span className="font-semibold text-blue-950 flex items-center gap-1.5">
+                          <Package className="w-3.5 h-3.5 text-blue-600" />
+                          <span>Dự toán khảo sát đã duyệt:</span>
+                        </span>
+                        <div className="flex flex-col gap-1">
+                          {plannedItems.map((m, idx) => (
+                            <div key={idx} className="flex items-center justify-between gap-2 text-[11px] bg-white px-2 py-1 rounded border border-blue-100">
+                              <span className="text-slate-600 truncate">{m.label}</span>
+                              <span className="font-mono font-semibold text-slate-900 shrink-0">{m.value}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {actualItems.length > 0 && (
+                      <div className="p-3 rounded-lg bg-emerald-50/70 border border-emerald-200 flex flex-col gap-1.5">
+                        <span className="font-semibold text-emerald-950 flex items-center gap-1.5">
+                          <Package className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>Thực tế đội thi công đã dùng:</span>
+                        </span>
+                        <div className="flex flex-col gap-1">
+                          {actualItems.map((m, idx) => (
+                            <div key={idx} className="flex items-center justify-between gap-2 text-[11px] bg-white px-2 py-1 rounded border border-emerald-100">
+                              <span className="text-slate-600 truncate">{m.label}</span>
+                              <span className="font-mono font-semibold text-emerald-800 shrink-0">{m.value}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
               {/* Lựa chọn quyết định của Admin */}
               <div className="flex flex-col gap-2">
-                <label className="font-bold text-slate-800">Quyết định thẩm định của Quản trị viên:</label>
+                <label className="font-bold text-slate-800">Quyết định của quản trị viên:</label>
                 <div className="grid grid-cols-2 gap-3">
                   <button
                     type="button"
@@ -968,7 +1367,7 @@ export const ConstructionTasksPage: React.FC = () => {
                       {adminDecision === 'APPROVE' && <Check className="w-3 h-3" />}
                     </div>
                     <div>
-                      <span className="font-bold block text-xs">Đạt nghiệm thu</span>
+                      <span className="font-bold block text-xs">Đạt yêu cầu</span>
                       <span className="text-[10px] text-slate-500">Đóng hồ sơ hoàn tất</span>
                     </div>
                   </button>
@@ -986,8 +1385,8 @@ export const ConstructionTasksPage: React.FC = () => {
                       {adminDecision === 'REWORK' && <Check className="w-3 h-3" />}
                     </div>
                     <div>
-                      <span className="font-bold block text-xs">Yêu cầu thi công lại</span>
-                      <span className="text-[10px] text-slate-500">Bắt buộc sửa chữa (REWORK)</span>
+                      <span className="font-bold block text-xs">Yêu cầu sửa lại</span>
+                      <span className="text-[10px] text-slate-500">Chuyển lại đội thi công sửa tiếp</span>
                     </div>
                   </button>
                 </div>
@@ -998,7 +1397,7 @@ export const ConstructionTasksPage: React.FC = () => {
                 <div className="p-3 bg-rose-50 rounded-lg border border-rose-300 flex flex-col gap-1.5">
                   <div className="flex items-center gap-1.5 font-semibold text-rose-900">
                     <AlertTriangle className="w-4 h-4 text-rose-600" />
-                    <span>Chỉ dẫn khắc phục & Lý do yêu cầu thi công lại *:</span>
+                    <span>Ghi chú những chỗ cần sửa lại *:</span>
                   </div>
                   <textarea
                     rows={2}
@@ -1012,11 +1411,12 @@ export const ConstructionTasksPage: React.FC = () => {
 
               {/* Ý kiến thẩm định */}
               <div>
-                <label className="font-medium text-slate-700 block mb-1">Ghi chú kết luận thẩm định:</label>
+                <label className="font-medium text-slate-700 block mb-1">Ghi chú kết quả kiểm tra:</label>
                 <input
                   type="text"
                   value={acceptanceNotesAdmin}
                   onChange={(e) => setAcceptanceNotesAdmin(e.target.value)}
+                  placeholder="Nhập nhận xét của bạn (nếu có)..."
                   className="w-full px-3 py-1.5 rounded-md border border-slate-300 text-xs"
                 />
               </div>
@@ -1047,7 +1447,7 @@ export const ConstructionTasksPage: React.FC = () => {
                     }`}
                   >
                     <ShieldCheck className="w-3.5 h-3.5" />
-                    <span>{isSubmittingAdminReview ? 'Đang xử lý...' : adminDecision === 'APPROVE' ? 'Xác nhận Nghiệm thu Đạt' : 'Xác nhận Bắt làm lại'}</span>
+                    <span>{isSubmittingAdminReview ? 'Đang xử lý...' : adminDecision === 'APPROVE' ? 'Xác nhận đạt' : 'Gửi yêu cầu sửa lại'}</span>
                   </button>
                 </div>
               </div>
@@ -1067,10 +1467,10 @@ export const ConstructionTasksPage: React.FC = () => {
                 </div>
                 <div>
                   <h3 className="font-bold text-sm text-slate-900">
-                    Thư viện Bằng chứng Hiện trường #{galleryTask.ticketCode}
+                    Ảnh hiện trường #{galleryTask.ticketCode}
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Theo dõi đầy đủ chuỗi ảnh hiện trạng Before, Progress, After và Rework
+                    Xem toàn bộ ảnh Trước, Đang sửa, Sau sửa và Sửa lại
                   </p>
                 </div>
               </div>
@@ -1110,7 +1510,7 @@ export const ConstructionTasksPage: React.FC = () => {
               {/* Ảnh hoàn thành nghiệm thu */}
               {galleryTask.resolution?.proofImageUrl && (
                 <div>
-                  <span className="font-semibold text-slate-800 block mb-1.5">3. Ảnh nghiệm thu hoàn thành (After):</span>
+                  <span className="font-semibold text-slate-800 block mb-1.5">3. Ảnh sau khi sửa xong:</span>
                   <a href={galleryTask.resolution.proofImageUrl} target="_blank" rel="noreferrer" className="inline-block">
                     <img
                       src={galleryTask.resolution.proofImageUrl}

@@ -1,16 +1,17 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { User, Role, AuthResponse } from '../types';
 import { authApi } from '../services/authApi';
+import { AUTH_EXPIRED_EVENT } from '../utils/roleHelpers';
 
 interface AuthContextType {
   user: User | null;
   token: string | null;
   isAuthenticated: boolean;
-  login: (authData: AuthResponse) => void;
+  login: (authData: AuthResponse) => User;
   logout: () => void;
   refreshUserProfile: () => Promise<void>;
   hasRole: (roles: Role | Role[]) => boolean;
-  switchRoleWithCredentials: (roleOrEmail: string, customPassword?: string) => Promise<void>;
+  switchRoleWithCredentials: (roleOrEmail: string, customPassword?: string) => Promise<User>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -18,7 +19,13 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(() => {
     const savedUser = localStorage.getItem('user');
-    return savedUser ? JSON.parse(savedUser) : null;
+    if (!savedUser) return null;
+    try {
+      return JSON.parse(savedUser);
+    } catch {
+      localStorage.removeItem('user');
+      return null;
+    }
   });
 
   const [token, setToken] = useState<string | null>(() => {
@@ -26,14 +33,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return savedToken && savedToken !== 'demo-token' ? savedToken : null;
   });
 
-  const login = (authData: AuthResponse) => {
+  const login = (authData: AuthResponse): User => {
     setToken(authData.token);
     const userData: User = {
       id: authData.userId,
       email: authData.email,
       fullName: authData.fullName,
+      phone: authData.phone,
       role: authData.role,
       reputationScore: authData.reputationScore ?? 50,
+      spamStrikes: authData.spamStrikes ?? 0,
+      suspendedUntil: authData.suspendedUntil ?? undefined,
+      suspendReason: authData.suspendReason ?? undefined,
       teamId: authData.teamId,
       teamName: authData.teamName,
       teamType: authData.teamType,
@@ -42,6 +53,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(userData);
     localStorage.setItem('token', authData.token);
     localStorage.setItem('user', JSON.stringify(userData));
+    return userData;
   };
 
   const logout = () => {
@@ -63,8 +75,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             fullName: res.data.fullName,
             role: res.data.role,
             reputationScore: res.data.reputationScore ?? 50,
+            spamStrikes: res.data.spamStrikes ?? 0,
+            suspendedUntil: res.data.suspendedUntil ?? undefined,
+            suspendReason: res.data.suspendReason ?? undefined,
             avatarUrl: prev?.avatarUrl,
-            phone: prev?.phone,
+            phone: res.data.phone ?? prev?.phone,
             teamId: res.data.teamId ?? prev?.teamId,
             teamName: res.data.teamName ?? prev?.teamName,
             teamType: res.data.teamType ?? prev?.teamType,
@@ -74,12 +89,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return updated;
         });
       }
-    } catch (err) {
-      console.warn('Làm mới thông tin người dùng thất bại:', err);
+    } catch (err: any) {
+      const status = err?.response?.status;
+      if (status === 401 || status === 403) {
+        logout();
+      } else {
+        console.warn('Làm mới thông tin người dùng thất bại:', err);
+      }
     }
   };
 
-  const switchRoleWithCredentials = async (roleOrEmail: string, customPassword = '12345678') => {
+  const switchRoleWithCredentials = async (roleOrEmail: string, customPassword = '12345678'): Promise<User> => {
     let targetEmail = 'admin@roadcare.gov.vn';
     if (roleOrEmail === 'ROLE_STAFF' || roleOrEmail === 'INSPECTION') {
       targetEmail = 'ks.hanoi.1@roadcare.gov.vn';
@@ -97,20 +117,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     try {
       const res = await authApi.login({ email: targetEmail, password: customPassword });
-      login(res.data);
+      return login(res.data);
     } catch (err) {
       console.error('Đăng nhập nhanh thất bại:', err);
       throw err;
     }
   };
 
-  // Giữ phiên đăng nhập từ localStorage và tự động đồng bộ hồ sơ mới nhất từ backend
+  // Giữ phiên đăng nhập từ localStorage, đồng bộ hồ sơ và lắng nghe hết hạn token
   useEffect(() => {
     const savedToken = localStorage.getItem('token');
     const savedUser = localStorage.getItem('user');
     if (savedToken && savedUser) {
       refreshUserProfile();
     }
+
+    const handleExpired = () => {
+      setToken(null);
+      setUser(null);
+    };
+    window.addEventListener(AUTH_EXPIRED_EVENT, handleExpired);
+    return () => window.removeEventListener(AUTH_EXPIRED_EVENT, handleExpired);
   }, []);
 
   const hasRole = (roles: Role | Role[]) => {

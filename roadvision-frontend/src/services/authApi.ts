@@ -11,4 +11,10 @@ export const authApi = {
   getCurrentUser: () => {
     return axiosClient.get<AuthResponse>('/auth/me');
   },
+  updateProfile: (data: { fullName: string; phone?: string }) => {
+    return axiosClient.put<AuthResponse>('/auth/profile', data);
+  },
+  changePassword: (data: { currentPassword: string; newPassword: string }) => {
+    return axiosClient.put<{ message: string }>('/auth/change-password', data);
+  },
 };

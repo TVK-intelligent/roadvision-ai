@@ -159,4 +159,37 @@ public class NewModelVerificationTest {
 
         service.destroy();
     }
+
+    @Test
+    public void testCloseUpWaterPotholeVsWidespreadFloodPerimeter() {
+        AiInferenceService service = new AiInferenceService(new DefaultResourceLoader());
+
+        // 1. Chụp cận cảnh ổ gà đọng nước (chiếm 65% chiều rộng ảnh, viền nhựa khô xung quanh) -> nhận diện là ổ gà cục bộ
+        java.awt.image.BufferedImage closeUpImg = new java.awt.image.BufferedImage(400, 400, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        java.awt.Graphics2D g1 = closeUpImg.createGraphics();
+        g1.setColor(new java.awt.Color(95, 95, 95)); // Mặt đường nhựa khô xung quanh
+        g1.fillRect(0, 0, 400, 400);
+        g1.setColor(new java.awt.Color(150, 185, 225)); // Lòng hố chứa nước phản chiếu sáng
+        g1.fillRect(70, 80, 260, 240);
+        g1.dispose();
+
+        ImageTensorUtil.BoundingBox closeUpWaterBox = ImageTensorUtil.BoundingBox.builder()
+                .className("ROAD_FLOODING").confidence(0.85f).x(70).y(80).width(260).height(240).build();
+        assertTrue(service.isIsolatedWaterPothole(closeUpImg, closeUpWaterBox, 400, 400),
+                "Ổ gà đọng nước chụp cận cảnh có viền nhựa khô bao quanh phải được nhận diện là ổ gà cục bộ");
+
+        // 2. Ngập úng tràn ra sát 2 bên mép đường -> giữ nguyên là ngập úng diện rộng
+        java.awt.image.BufferedImage floodImg = new java.awt.image.BufferedImage(400, 400, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        java.awt.Graphics2D g2 = floodImg.createGraphics();
+        g2.setColor(new java.awt.Color(95, 95, 95));
+        g2.fillRect(0, 0, 400, 120);
+        g2.setColor(new java.awt.Color(150, 185, 225)); // Biển nước tràn toàn bộ chiều ngang lòng đường
+        g2.fillRect(0, 120, 400, 280);
+        g2.dispose();
+
+        ImageTensorUtil.BoundingBox streetFloodBox = ImageTensorUtil.BoundingBox.builder()
+                .className("ROAD_FLOODING").confidence(0.85f).x(0).y(120).width(400).height(260).build();
+        assertFalse(service.isIsolatedWaterPothole(floodImg, streetFloodBox, 400, 400),
+                "Ngập úng tràn toàn bộ bề ngang mặt đường không được chuyển nhầm thành ổ gà");
+    }
 }

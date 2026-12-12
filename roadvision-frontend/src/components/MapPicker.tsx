@@ -2,15 +2,13 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, useMap, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { Crosshair, MapPin } from 'lucide-react';
-
-// Sửa lỗi icon marker Leaflet
-delete (L.Icon.Default.prototype as any)._getIconUrl;
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
-  iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
-  shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
-});
+import { MapPin } from 'lucide-react';
+import {
+  DEFAULT_INCIDENT_PIN,
+  MapAutoResize,
+  OSM_ATTRIBUTION,
+  OSM_TILE_URL,
+} from './map/mapHelpers';
 
 interface MapPickerProps {
   latitude: number;
@@ -81,24 +79,26 @@ export const MapPicker: React.FC<MapPickerProps> = ({
         attributionControl={false}
         style={{ height: '100%', width: '100%', minHeight: '100%' }}
       >
+        <MapAutoResize />
         <MapSyncer center={position} />
         <MapClickHandler onLocationChange={onLocationChange} />
         <TileLayer
-          attribution='&copy; Google Maps'
-          url="https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}"
-          maxZoom={20}
+          attribution={OSM_ATTRIBUTION}
+          url={OSM_TILE_URL}
+          maxZoom={19}
         />
         <Marker
           draggable={true}
           eventHandlers={eventHandlers}
           position={position}
+          icon={DEFAULT_INCIDENT_PIN}
           ref={markerRef}
         >
           <Popup minWidth={90}>
             <div className="text-xs font-sans">
               <span className="font-bold text-primary block">Tọa độ sự cố:</span>
               <span className="font-mono text-gray-600">{position[0].toFixed(6)}, {position[1].toFixed(6)}</span>
-              <p className="text-[10px] text-gray-500 mt-1 italic">Kéo thả ghim hoặc click trên bản đồ để đổi vị trí</p>
+              <p className="text-[10px] text-gray-500 mt-1 italic">Kéo ghim hoặc chạm vào bản đồ để đổi vị trí</p>
             </div>
           </Popup>
         </Marker>
@@ -107,7 +107,7 @@ export const MapPicker: React.FC<MapPickerProps> = ({
       {/* Chú thích nhanh trên góc bản đồ */}
       <div className="absolute bottom-2 left-2 z-[400] bg-surface-container-lowest/90 backdrop-blur-sm px-2.5 py-1 rounded-md text-[11px] font-medium text-on-surface shadow flex items-center gap-1.5 border border-outline-variant/30 pointer-events-none">
         <MapPin className="w-3.5 h-3.5 text-primary" />
-        <span>Click hoặc kéo ghim để chọn vị trí chính xác</span>
+        <span>Chạm bản đồ hoặc kéo ghim để chọn đúng vị trí</span>
       </div>
     </div>
   );

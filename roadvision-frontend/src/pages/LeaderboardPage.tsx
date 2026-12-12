@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { incidentApi } from '../services/incidentApi';
+import { PageHeader } from '../components/ui/PageHeader';
 
 export interface CitizenRank {
   rank: number;
@@ -39,34 +40,34 @@ const getReputationTier = (score: number) => {
   if (score >= 800) {
     return {
       tier: 'HẠNG VÀNG' as const,
-      title: 'Hiệp Sĩ Giao Thông',
+      title: 'Hiệp sĩ giao thông',
       badgeClass: 'bg-amber-100 text-amber-800 border-amber-300',
     };
   }
   if (score >= 600) {
     return {
       tier: 'HẠNG BẠC' as const,
-      title: 'Đôi Mắt Đô Thị',
+      title: 'Đôi mắt đô thị',
       badgeClass: 'bg-sky-100 text-sky-800 border-sky-300',
     };
   }
   if (score >= 400) {
     return {
       tier: 'HẠNG ĐỒNG' as const,
-      title: 'Công Dân Tích Cực',
+      title: 'Thành viên tích cực',
       badgeClass: 'bg-slate-100 text-slate-700 border-slate-300',
     };
   }
   if (score >= 100) {
     return {
       tier: 'TIÊU CHUẨN' as const,
-      title: 'Thành Viên Tiêu Chuẩn',
+      title: 'Thành viên tiêu chuẩn',
       badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-300',
     };
   }
   return {
     tier: 'CẦN LƯU Ý' as const,
-    title: 'Điểm Uy Tín Hạn Chế',
+    title: 'Cần lưu ý',
     badgeClass: 'bg-rose-100 text-rose-800 border-rose-300',
   };
 };
@@ -77,8 +78,8 @@ export const LeaderboardPage: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [apiData, setApiData] = useState<any[] | null>(null);
 
-  const currentUserName = user?.fullName || 'Lê Hoàng An';
-  const currentUserScore = Math.min(1000, Math.max(0, user?.reputationScore ?? 850));
+  const currentUserName = user?.fullName || '';
+  const currentUserScore = Math.min(1000, Math.max(0, user?.reputationScore ?? 50));
 
   useEffect(() => {
     incidentApi.getCitizenLeaderboard(period === 'all' ? 'all' : 'month')
@@ -94,186 +95,39 @@ export const LeaderboardPage: React.FC = () => {
 
   // Danh sách công dân tham gia giám sát giao thông đô thị (Điểm chuẩn từ 0 - 1.000)
   const leaderboardData: CitizenRank[] = useMemo(() => {
-    if (apiData && apiData.length > 0) {
-      const realList: CitizenRank[] = apiData.map((item, index) => {
-        const isCurrent = user?.id ? item.userId === user.id : item.fullName === currentUserName;
-        const pts = period === 'all' ? (item.reputationScore ?? 50) : (item.monthlyPoints ?? 0);
-        const rep = item.reputationScore ?? 50;
-        const tierInfo = getReputationTier(rep);
-        const nameParts = (item.fullName || 'Công dân').trim().split(' ');
-        const initials = nameParts.length > 1
-          ? (nameParts[0][0] + nameParts[nameParts.length - 1][0]).toUpperCase()
-          : (item.fullName || 'CD').slice(0, 2).toUpperCase();
-
-        return {
-          rank: index + 1,
-          name: item.fullName || 'Công dân số',
-          isCurrentUser: isCurrent,
-          avatarText: initials,
-          points: pts,
-          reputationScore: rep,
-          tier: tierInfo.tier,
-          tierBadgeColor: tierInfo.badgeClass,
-          reportsSent: item.reportsSent || 0,
-          resolvedHoles: item.resolvedReports || 0,
-          badgeTitle: item.badgeTitle || tierInfo.title,
-          accuracyPercent: 95,
-        };
-      });
-
-      // Nếu dữ liệu thực tế có ít hơn 3 người, bổ sung các công dân tiêu biểu để bục Top 3 luôn đầy đủ
-      if (realList.length < 3) {
-        const demoDefaults = [
-          {
-            name: 'Nguyễn Văn Hùng',
-            avatarText: 'NH',
-            points: period === 'all' ? 980 : 350,
-            reputationScore: 980,
-            tier: 'HẠNG VÀNG' as const,
-            tierBadgeColor: 'bg-amber-100 text-amber-800 border-amber-300',
-            reportsSent: 28,
-            resolvedHoles: 24,
-            badgeTitle: 'Hiệp Sĩ Giao Thông',
-            accuracyPercent: 98,
-          },
-          {
-            name: 'Trần Thị Mai Linh',
-            avatarText: 'TL',
-            points: period === 'all' ? 920 : 250,
-            reputationScore: 920,
-            tier: 'HẠNG VÀNG' as const,
-            tierBadgeColor: 'bg-amber-100 text-amber-800 border-amber-300',
-            reportsSent: 19,
-            resolvedHoles: 16,
-            badgeTitle: 'Đôi Mắt Đô Thị',
-            accuracyPercent: 95,
-          },
-          {
-            name: 'Phạm Quốc Bảo',
-            avatarText: 'PB',
-            points: period === 'all' ? 800 : 100,
-            reputationScore: 800,
-            tier: 'HẠNG VÀNG' as const,
-            tierBadgeColor: 'bg-amber-100 text-amber-800 border-amber-300',
-            reportsSent: 12,
-            resolvedHoles: 9,
-            badgeTitle: 'Công Dân Gương Mẫu',
-            accuracyPercent: 92,
-          },
-        ];
-        demoDefaults.forEach((d) => {
-          if (realList.length < 5 && !realList.some((r) => r.name === d.name)) {
-            realList.push({
-              rank: realList.length + 1,
-              name: d.name,
-              isCurrentUser: false,
-              avatarText: d.avatarText,
-              points: d.points,
-              reputationScore: d.reputationScore,
-              tier: d.tier,
-              tierBadgeColor: d.tierBadgeColor,
-              reportsSent: d.reportsSent,
-              resolvedHoles: d.resolvedHoles,
-              badgeTitle: d.badgeTitle,
-              accuracyPercent: d.accuracyPercent,
-            });
-          }
-        });
-        realList.sort((a, b) => b.points - a.points);
-        realList.forEach((item, idx) => {
-          item.rank = idx + 1;
-        });
-      }
-      return realList;
+    if (!apiData || apiData.length === 0) {
+      return [];
     }
 
-    const list = [
-      {
-        name: 'Nguyễn Văn Hùng',
-        avatarText: 'NH',
-        points: period === 'all' ? 980 : 350,
-        reputationScore: 980,
-        reportsSent: 28,
-        resolvedHoles: 24,
-        badgeTitle: 'Hiệp Sĩ Giao Thông',
-        accuracyPercent: 98,
-      },
-      {
-        name: 'Trần Thị Mai Linh',
-        avatarText: 'TL',
-        points: period === 'all' ? 920 : 250,
-        reputationScore: 920,
-        reportsSent: 19,
-        resolvedHoles: 16,
-        badgeTitle: 'Đôi Mắt Đô Thị',
-        accuracyPercent: 95,
-      },
-      {
-        name: currentUserName,
-        isCurrentUser: true,
-        avatarText: currentUserName.slice(0, 2).toUpperCase(),
-        points: period === 'all' ? currentUserScore : 150,
-        reputationScore: currentUserScore,
-        reportsSent: 8,
-        resolvedHoles: 6,
-        badgeTitle: getReputationTier(currentUserScore).title,
-        accuracyPercent: 94,
-      },
-      {
-        name: 'Phạm Quốc Bảo',
-        avatarText: 'PB',
-        points: period === 'all' ? 800 : 100,
-        reputationScore: 800,
-        reportsSent: 12,
-        resolvedHoles: 9,
-        badgeTitle: 'Công Dân Gương Mẫu',
-        accuracyPercent: 92,
-      },
-      {
-        name: 'Đặng Thu Trang',
-        avatarText: 'TT',
-        points: period === 'all' ? 650 : 50,
-        reputationScore: 650,
-        reportsSent: 7,
-        resolvedHoles: 5,
-        badgeTitle: 'Công Dân Tích Cực',
-        accuracyPercent: 88,
-      },
-      {
-        name: 'Vũ Đức Minh',
-        avatarText: 'VM',
-        points: period === 'all' ? 550 : 0,
-        reputationScore: 550,
-        reportsSent: 4,
-        resolvedHoles: 3,
-        badgeTitle: 'Thành Viên Tiêu Chuẩn',
-        accuracyPercent: 85,
-      },
-      {
-        name: 'Hoàng Lan Anh',
-        avatarText: 'LA',
-        points: period === 'all' ? 450 : 0,
-        reputationScore: 450,
-        reportsSent: 2,
-        resolvedHoles: 1,
-        badgeTitle: 'Thành Viên Tiêu Chuẩn',
-        accuracyPercent: 90,
-      },
-    ];
+    return apiData.map((item, index) => {
+      const isCurrent = Boolean(user?.id && item.userId === user.id);
+      const pts = period === 'all' ? (item.reputationScore ?? 50) : (item.monthlyPoints ?? 0);
+      const rep = item.reputationScore ?? 50;
+      const tierInfo = getReputationTier(rep);
+      const nameParts = (item.fullName || 'Thành viên').trim().split(' ');
+      const initials = nameParts.length > 1
+        ? (nameParts[0][0] + nameParts[nameParts.length - 1][0]).toUpperCase()
+        : (item.fullName || 'TV').slice(0, 2).toUpperCase();
+      const reportsSent = item.reportsSent || 0;
+      const resolvedReports = item.resolvedReports || 0;
+      const computedAccuracy = reportsSent > 0 ? Math.round((resolvedReports / reportsSent) * 100) : 0;
 
-    // Sắp xếp giảm dần theo điểm
-    list.sort((a, b) => b.points - a.points);
-
-    return list.map((item, index) => {
-      const tierInfo = getReputationTier(item.reputationScore);
       return {
-        ...item,
         rank: index + 1,
+        name: item.fullName || 'Thành viên',
+        isCurrentUser: isCurrent,
+        avatarText: initials,
+        points: pts,
+        reputationScore: rep,
         tier: tierInfo.tier,
         tierBadgeColor: tierInfo.badgeClass,
+        reportsSent,
+        resolvedHoles: resolvedReports,
+        badgeTitle: item.badgeTitle || tierInfo.title,
+        accuracyPercent: computedAccuracy,
       };
     });
-  }, [apiData, period, currentUserName, currentUserScore, user?.id]);
+  }, [apiData, period, user?.id]);
 
   const filteredLeaderboard = leaderboardData.filter(
     (item) =>
@@ -291,7 +145,7 @@ export const LeaderboardPage: React.FC = () => {
     tierBadgeColor: 'bg-slate-100 text-slate-800 border-slate-200',
     reportsSent: 0,
     resolvedHoles: 0,
-    badgeTitle: 'Thành Viên Tiêu Chuẩn',
+    badgeTitle: 'Thành viên tiêu chuẩn',
     accuracyPercent: 100,
   });
 
@@ -302,75 +156,49 @@ export const LeaderboardPage: React.FC = () => {
   const currentUserTier = getReputationTier(currentUserScore);
 
   return (
-    <div className="space-y-8 animate-fade-in pb-12">
-      {/* 1. Breadcrumb Navigation */}
-      <nav className="flex items-center gap-2 text-xs text-slate-500">
-        <Link to="/" className="hover:text-blue-600 transition-colors">
-          Trang chủ
-        </Link>
-        <ChevronRight className="w-3.5 h-3.5" />
-        <span className="text-slate-800 font-medium">Bảng vinh danh công dân</span>
-      </nav>
-
-      {/* 2. Hero Banner */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-950 border border-blue-500/20 text-white p-6 sm:p-8 shadow-xl">
-        <div className="absolute top-0 right-0 -mr-16 -mt-16 w-80 h-80 rounded-full bg-blue-500/10 blur-3xl pointer-events-none" />
-        <div className="absolute bottom-0 left-1/3 -mb-20 w-80 h-80 rounded-full bg-amber-500/10 blur-3xl pointer-events-none" />
-
-        <div className="relative z-10 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
-          <div className="max-w-2xl space-y-3">
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
-              Bảng Vinh Danh Đóng Góp Công Dân
-            </h1>
-            <p className="text-sm text-slate-300 leading-relaxed">
-              Vinh danh những công dân tích cực gửi ảnh phản ánh ổ gà, vết nứt, ngập úng giúp cơ quan quản lý sửa chữa kịp thời, bảo vệ an toàn cho cộng đồng. Thang điểm chuẩn tối đa 100 điểm.
-            </p>
-          </div>
-
-          {/* Card thành tích cá nhân của người đăng nhập */}
-          <div className="w-full lg:w-auto p-4 sm:p-5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 flex flex-col sm:flex-row lg:flex-col gap-4 shrink-0 min-w-[280px]">
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center font-bold text-lg text-white shadow-md">
+    <div className="flex flex-col gap-5 pb-6">
+      {/* 1. Header đồng bộ & Card thành tích cá nhân */}
+      <PageHeader
+        eyebrow="Cộng đồng cùng chung tay"
+        eyebrowIcon={<Trophy className="w-4 h-4 text-amber-500" />}
+        eyebrowClassName="text-amber-700"
+        title="Bảng vinh danh người đóng góp"
+        description="Ghi nhận những người bạn tích cực chụp ảnh báo ổ gà, vết nứt, điểm ngập giúp đường phố được sửa chữa kịp thời và an toàn hơn."
+        rightContent={
+          user ? (
+            <div className="px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center font-bold text-sm shrink-0">
                 {currentUserName.charAt(0)}
               </div>
-              <div>
+              <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <h3 className="font-bold text-sm text-white">{currentUserName}</h3>
-                  <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${currentUserTier.badgeClass}`}>
+                  <span className="font-bold text-xs text-slate-900 truncate max-w-[140px]">
+                    {currentUserName}
+                  </span>
+                  <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${currentUserTier.badgeClass}`}>
                     {currentUserTier.tier}
                   </span>
                 </div>
-                <p className="text-xs text-amber-300 font-mono font-bold mt-0.5">
-                  ⭐ {currentUserScore} / 100 Điểm uy tín
-                </p>
+                <div className="text-[11px] text-amber-700 font-mono font-bold mt-0.5">
+                  {currentUserScore} / 1.000 Điểm uy tín
+                </div>
               </div>
             </div>
-
-            <div className="border-t border-white/10 pt-3 grid grid-cols-2 gap-3 text-center">
-              <div>
-                <span className="text-[10px] text-slate-400 block uppercase">Đã gửi</span>
-                <span className="text-base font-bold text-white font-mono">8 phản ánh</span>
-              </div>
-              <div>
-                <span className="text-[10px] text-slate-400 block uppercase">Đã xử lý</span>
-                <span className="text-base font-bold text-emerald-400 font-mono">6 hố sụt</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
+          ) : undefined
+        }
+      />
 
       {/* Thông tin cơ chế tính điểm & làm mới thi đua */}
       <div className="p-4 rounded-2xl bg-blue-50/80 border border-blue-200/80 flex items-start gap-3 text-xs text-blue-900 shadow-xs">
         <Info className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
         <div className="space-y-1">
-          <p className="font-semibold text-blue-950">Quy chế Bảng vinh danh & Sổ cái uy tín RoadCare:</p>
+          <p className="font-semibold text-blue-950">Cách tính điểm & xếp hạng:</p>
           <p className="text-blue-800 leading-relaxed">
-            • <strong>Điểm thi đua tháng:</strong> Tính theo các giao dịch điểm thưởng phát sinh trong tháng hiện tại và <em>tự động làm mới về 0 vào ngày 1 hàng tháng</em> để thi đua công bằng.
+            • <strong>Điểm trong tháng:</strong> Tính từ những đóng góp trong tháng này và <em>tự động đặt lại về 0 vào ngày 1 hàng tháng</em> để mọi người cùng bắt đầu mới.
             <br />
-            • <strong>Điểm uy tín tích lũy:</strong> Tích lũy dài hạn từ <strong>0 đến 1.000 điểm</strong>, quyết định Hạng công dân (Đồng / Bạc / Vàng / Kim Cương) và được cấp quyền ưu tiên duyệt nhanh Fast-Track.
+            • <strong>Điểm uy tín lâu dài:</strong> Tích lũy từ <strong>0 đến 1.000 điểm</strong>, dùng để xếp hạng thành viên (Đồng / Bạc / Vàng) và giúp phản ánh của bạn được <strong>xử lý nhanh</strong> hơn.
             <br />
-            • Khi bằng điểm ở mốc 1.000, công dân nào đạt mốc điểm trước sẽ được ưu tiên xếp hạng cao hơn.
+            • Nếu cùng đạt mốc 1.000 điểm, người đạt mốc trước sẽ xếp hạng cao hơn.
           </p>
         </div>
       </div>
@@ -381,12 +209,12 @@ export const LeaderboardPage: React.FC = () => {
           <div>
             <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
               <Award className="w-5 h-5 text-amber-500" />
-              Bục Vinh Quang Top 3 Công Dân {period === 'all' ? 'Toàn Thời Gian' : 'Tháng Này'}
+              Top 3 đóng góp nổi bật {period === 'all' ? 'từ trước đến nay' : 'tháng này'}
             </h2>
             <p className="text-xs text-slate-500">
               {period === 'all'
-                ? 'Công dân tiêu biểu tích cực với Điểm Uy Tín tích lũy cao nhất (Tối đa 1.000 điểm)'
-                : 'Công dân dẫn đầu phong trào thi đua trong tháng hiện tại (Làm mới đầu tháng)'}
+                ? 'Những người bạn có điểm uy tín tích lũy cao nhất (tối đa 1.000 điểm)'
+                : 'Những người bạn đóng góp nhiều nhất trong tháng này (đặt lại vào đầu tháng)'}
             </p>
           </div>
 
@@ -397,7 +225,7 @@ export const LeaderboardPage: React.FC = () => {
                 period === 'month' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-900'
               }`}
             >
-              Thi đua tháng này
+              Tháng này
             </button>
             <button
               onClick={() => setPeriod('all')}
@@ -405,7 +233,7 @@ export const LeaderboardPage: React.FC = () => {
                 period === 'all' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-900'
               }`}
             >
-              Uy tín tích lũy (0-1.000)
+              Tích lũy (0-1.000)
             </button>
           </div>
         </div>
@@ -424,17 +252,17 @@ export const LeaderboardPage: React.FC = () => {
             <h3 className="font-bold text-slate-900 text-base">{top2.name}</h3>
             <span className="text-xs text-sky-600 font-semibold mt-0.5">{top2.badgeTitle}</span>
             <div className="mt-3 px-3 py-1 rounded-full bg-sky-50 text-sky-700 border border-sky-200 text-xs font-mono font-bold">
-              ⭐ {top2.points} {period === 'all' ? '/ 1.000 Điểm Uy Tín' : 'Điểm Thi Đua'}
+              ⭐ {top2.points} {period === 'all' ? '/ 1.000 điểm uy tín' : 'điểm tháng'}
             </div>
             <p className="text-[11px] text-slate-500 mt-2">
-              {top2.reportsSent} phản ánh • {top2.resolvedHoles} vị trí đã nghiệm thu
+              {top2.reportsSent} phản ánh • {top2.resolvedHoles} vị trí đã sửa xong
             </p>
           </div>
 
           {/* Top 1 - Quán Quân Công Dân Số */}
           <div className="p-6 rounded-3xl bg-gradient-to-b from-amber-50/80 via-white to-white border-2 border-amber-400 shadow-lg flex flex-col items-center text-center relative overflow-hidden order-1 md:order-2 transform md:-translate-y-2">
             <div className="absolute top-0 inset-x-0 bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 py-1 text-slate-950 font-extrabold text-[11px] tracking-wider uppercase">
-              👑 Quán Quân Cống Hiến
+              👑 Đóng góp số 1
             </div>
             <div className="w-24 h-24 rounded-full bg-gradient-to-tr from-amber-400 to-yellow-300 p-1 mb-3 mt-4 ring-4 ring-amber-100 shadow-md">
               <div className="w-full h-full rounded-full bg-amber-500 text-slate-950 flex items-center justify-center font-extrabold text-2xl">
@@ -444,10 +272,10 @@ export const LeaderboardPage: React.FC = () => {
             <h3 className="font-extrabold text-slate-900 text-lg">{top1.name}</h3>
             <span className="text-xs text-amber-700 font-bold mt-0.5">{top1.badgeTitle}</span>
             <div className="mt-3 px-4 py-1.5 rounded-full bg-amber-400 text-slate-950 text-sm font-mono font-extrabold shadow-sm">
-              ⭐ {top1.points} {period === 'all' ? '/ 1.000 Điểm Uy Tín' : 'Điểm Thi Đua'}
+              ⭐ {top1.points} {period === 'all' ? '/ 1.000 điểm uy tín' : 'điểm tháng'}
             </div>
             <p className="text-xs text-slate-600 mt-2 font-medium">
-              {top1.reportsSent} phản ánh hợp lệ • {top1.resolvedHoles} vị trí đã nghiệm thu
+              {top1.reportsSent} phản ánh được duyệt • {top1.resolvedHoles} vị trí đã sửa xong
             </p>
           </div>
 
@@ -464,10 +292,10 @@ export const LeaderboardPage: React.FC = () => {
             <h3 className="font-bold text-slate-900 text-base">{top3.name}</h3>
             <span className="text-xs text-slate-600 font-semibold mt-0.5">{top3.badgeTitle}</span>
             <div className="mt-3 px-3 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-xs font-mono font-bold">
-              ⭐ {top3.points} {period === 'all' ? '/ 1.000 Điểm Uy Tín' : 'Điểm Thi Đua'}
+              ⭐ {top3.points} {period === 'all' ? '/ 1.000 điểm uy tín' : 'điểm tháng'}
             </div>
             <p className="text-[11px] text-slate-500 mt-2">
-              {top3.reportsSent} phản ánh • {top3.resolvedHoles} vị trí đã nghiệm thu
+              {top3.reportsSent} phản ánh • {top3.resolvedHoles} vị trí đã sửa xong
             </p>
           </div>
         </div>
@@ -479,12 +307,12 @@ export const LeaderboardPage: React.FC = () => {
           <div>
             <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
               <Users className="w-5 h-5 text-blue-600" />
-              Danh Sách Đóng Góp Công Dân
+              Bảng xếp hạng cộng đồng
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               {period === 'all'
-                ? 'Xếp hạng minh bạch dựa trên Điểm Uy Tín tích lũy lâu dài (0 - 1.000 điểm) và số sự cố đã nghiệm thu'
-                : 'Xếp hạng thi đua tháng hiện tại (Làm mới định kỳ vào ngày 1 hàng tháng)'}
+                ? 'Xếp hạng dựa trên điểm uy tín tích lũy (0 - 1.000 điểm) và số sự cố đã sửa xong'
+                : 'Xếp hạng trong tháng hiện tại (làm mới vào ngày 1 hàng tháng)'}
             </p>
           </div>
 
@@ -492,7 +320,7 @@ export const LeaderboardPage: React.FC = () => {
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="Tìm kiếm công dân hoặc danh hiệu..."
+              placeholder="Tìm theo tên hoặc danh hiệu..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-none focus:border-blue-500 transition-colors"
@@ -505,7 +333,7 @@ export const LeaderboardPage: React.FC = () => {
             <thead className="bg-slate-50 text-slate-500 text-[11px] uppercase tracking-wider border-b border-slate-100">
               <tr>
                 <th className="py-3 px-4 font-semibold text-center w-16">Hạng</th>
-                <th className="py-3 px-4 font-semibold">Công dân</th>
+                <th className="py-3 px-4 font-semibold">Thành viên</th>
                 <th className="py-3 px-4 font-semibold">Danh hiệu</th>
                 <th className="py-3 px-4 font-semibold text-center">Phản ánh</th>
                 <th className="py-3 px-4 font-semibold text-center">Đã sửa</th>
@@ -579,10 +407,10 @@ export const LeaderboardPage: React.FC = () => {
         <div>
           <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
             <Gift className="w-5 h-5 text-amber-500" />
-            Quy Chế Tích Lũy Điểm Uy Tín & Chế Tài Vi Phạm Minh Bạch (Sổ Cái Giao Dịch)
+            Cách cộng & trừ điểm uy tín
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
-            Mỗi đóng góp chuẩn xác được ghi nhận giao dịch vào Sổ cái Ledger. Chế tài phân cấp rõ ràng theo 3 mức độ để khuyến khích và bảo vệ người dân.
+            Mỗi phản ánh chính xác của bạn đều được ghi nhận rõ ràng và công bằng.
           </p>
         </div>
 
@@ -592,9 +420,9 @@ export const LeaderboardPage: React.FC = () => {
               <span>+50 Điểm</span>
               <CheckCircle2 className="w-4 h-4" />
             </div>
-            <h4 className="font-bold text-slate-900 text-xs">Thẩm định hợp lệ</h4>
+            <h4 className="font-bold text-slate-900 text-xs">Phản ánh được duyệt</h4>
             <p className="text-[11px] text-slate-500 leading-relaxed">
-              Phản ánh được Quản trị viên duyệt xác nhận hiện trường thực tế và đưa vào kế hoạch bảo trì.
+              Phản ánh của bạn được xác nhận đúng thực tế và đưa vào danh sách chờ sửa.
             </p>
           </div>
 
@@ -603,9 +431,9 @@ export const LeaderboardPage: React.FC = () => {
               <span>+100 Điểm</span>
               <Trophy className="w-4 h-4" />
             </div>
-            <h4 className="font-bold text-slate-900 text-xs">Nghiệm thu hoàn tất</h4>
+            <h4 className="font-bold text-slate-900 text-xs">Sự cố đã sửa xong</h4>
             <p className="text-[11px] text-slate-500 leading-relaxed">
-              Điểm hư hại được tổ thi công sửa chữa đạt chuẩn, Admin duyệt nghiệm thu và đóng hồ sơ thành công.
+              Đội thi công đã sửa chữa hoàn thiện và hoàn tất kiểm tra chất lượng.
             </p>
           </div>
 
@@ -614,20 +442,20 @@ export const LeaderboardPage: React.FC = () => {
               <span>-100 Điểm</span>
               <AlertTriangle className="w-4 h-4" />
             </div>
-            <h4 className="font-bold text-rose-800 text-xs">Gian lận / Tin giả</h4>
+            <h4 className="font-bold text-rose-800 text-xs">Thông tin không đúng sự thật</h4>
             <p className="text-[11px] text-slate-500 leading-relaxed">
-              Cố tình gửi ảnh mạng, bịa đặt hiện trường bị phạt trừ 100 điểm, ghi nhận sổ cái PENALTY và cảnh cáo vi phạm.
+              Gửi ảnh lấy trên mạng hoặc báo thông tin sai sự thật sẽ bị trừ 100 điểm uy tín.
             </p>
           </div>
 
           <div className="p-4 rounded-2xl bg-white border border-slate-200 space-y-2 shadow-xs">
             <div className="flex items-center justify-between text-slate-600 font-bold text-sm">
-              <span>0 Điểm Phạt</span>
+              <span>Không bị trừ điểm</span>
               <ShieldCheck className="w-4 h-4 text-emerald-600" />
             </div>
-            <h4 className="font-bold text-slate-900 text-xs">Trùng lặp / Vị trí</h4>
+            <h4 className="font-bold text-slate-900 text-xs">Trùng lặp / Lệch vị trí</h4>
             <p className="text-[11px] text-slate-500 leading-relaxed">
-              Sự cố trùng lặp hoặc sai lệch vị trí do GPS khách quan được từ chối nhưng KHÔNG trừ điểm và KHÔNG tính vi phạm.
+              Nếu vô tình gửi trùng chỗ người khác đã báo hoặc lệch vị trí do sóng yếu, bạn sẽ không bị trừ điểm.
             </p>
           </div>
         </div>
@@ -639,9 +467,9 @@ export const LeaderboardPage: React.FC = () => {
               <TrendingUp className="w-5 h-5" />
             </div>
             <div>
-              <h4 className="font-bold text-xs text-blue-900">Bắt đầu đóng góp cho thành phố</h4>
+              <h4 className="font-bold text-xs text-blue-900">Cùng chung tay vì đường phố an toàn</h4>
               <p className="text-[11px] text-blue-700">
-                Phát hiện ổ gà, nứt đường trên tuyến đường đi lại? Chụp ảnh và gửi phản ánh để tích lũy điểm uy tín ngay hôm nay.
+                Gặp ổ gà hay đoạn đường hư hỏng trên đường đi? Chụp ảnh gửi ngay để mọi người cùng đi lại an toàn hơn.
               </p>
             </div>
           </div>

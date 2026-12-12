@@ -8,10 +8,11 @@ import { Category, NearbyIncidentCheckResponse } from '../types';
 import { useToast } from '../components/Toast';
 import { useAuth } from '../context/AuthContext';
 import { AuthModal } from '../components/AuthModal';
+import { PageHeader } from '../components/ui/PageHeader';
 import { preprocessImage } from '../utils/imagePreprocess';
 import { extractGpsFromExif } from '../utils/exifGps';
 import { reverseGeocodeAddress, forwardGeocodeAddress, getIpLocationFallback } from '../utils/geoAddress';
-import { Upload, MapPin, CheckCircle2, AlertCircle, Loader2, Crosshair, Search, ShieldAlert, Zap, Layers, Image as ImageIcon, ThumbsUp, LogIn, ChevronDown, CircleAlert, GitBranch, Waves, Construction, AlertTriangle, Copy, Navigation } from 'lucide-react';
+import { Upload, MapPin, CheckCircle2, AlertCircle, Loader2, Crosshair, Search, ShieldAlert, Zap, Layers, Image as ImageIcon, ThumbsUp, LogIn, ChevronDown, CircleAlert, GitBranch, Waves, Construction, AlertTriangle, Copy, Navigation, Ban, Clock, X } from 'lucide-react';
 
 interface AiPreviewResult {
   className: string;
@@ -41,9 +42,62 @@ interface AiPreviewResult {
 export const ReportIncidentPage: React.FC = () => {
   const navigate = useNavigate();
   const toast = useToast();
-  const { user, isAuthenticated } = useAuth();
+  const { user, isAuthenticated, refreshUserProfile } = useAuth();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [noticeModal, setNoticeModal] = useState<{
+    open: boolean;
+    tone: 'danger' | 'warning';
+    title: string;
+    message: string;
+    hint?: string;
+  }>({ open: false, tone: 'warning', title: '', message: '' });
+
+  // Làm mới hồ sơ uy tín/trạng thái khóa mỗi khi người dùng mở trang gửi phản ánh
+  useEffect(() => {
+    if (isAuthenticated) {
+      refreshUserProfile();
+    }
+  }, [isAuthenticated]);
+
+  const suspendedUntilMs = user?.suspendedUntil ? new Date(user.suspendedUntil).getTime() : 0;
+  const isSuspended = Boolean(isAuthenticated && suspendedUntilMs > nowMs);
+  const isRestricted = Boolean(
+    isAuthenticated &&
+      !isSuspended &&
+      user?.role === 'ROLE_CITIZEN' &&
+      ((user.spamStrikes ?? 0) >= 3 || (user.reputationScore ?? 50) < 100)
+  );
+
+  // Bộ đếm ngược thời gian mở khóa theo từng giây khi đang bị tạm khóa
+  useEffect(() => {
+    if (!isSuspended) return;
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isSuspended]);
+
+  const formatViDateTime = (ms: number): string => {
+    const d = new Date(ms);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+
+  const formatCountdown = (remainingMs: number): string => {
+    const totalSec = Math.max(0, Math.floor(remainingMs / 1000));
+    const days = Math.floor(totalSec / 86400);
+    const hours = Math.floor((totalSec % 86400) / 3600);
+    const mins = Math.floor((totalSec % 3600) / 60);
+    const secs = totalSec % 60;
+    const parts: string[] = [];
+    if (days > 0) parts.push(`${days} ngày`);
+    parts.push(`${String(hours).padStart(2, '0')} giờ`);
+    parts.push(`${String(mins).padStart(2, '0')} phút`);
+    parts.push(`${String(secs).padStart(2, '0')} giây`);
+    return parts.join(' ');
+  };
 
   const [rawFile, setRawFile] = useState<File | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -136,11 +190,11 @@ export const ReportIncidentPage: React.FC = () => {
         toast.success(`Đã định vị thành công: ${result.displayName.split(',')[0]}`);
       } else {
         toast.warning(
-          'Không tìm thấy tọa độ cho địa chỉ này. Bạn có thể nhấp trực tiếp vào bản đồ bên dưới hoặc nhập tọa độ dạng: 20.437, 105.903'
+          'Không tìm thấy địa chỉ này trên bản đồ. Bạn có thể bấm chọn trực tiếp trên bản đồ bên dưới nhé.'
         );
       }
     } catch {
-      toast.warning('Không thể tra cứu tự động. Bạn hãy nhấp trực tiếp lên bản đồ bên dưới để chọn.');
+      toast.warning('Chưa thể tìm địa chỉ tự động. Bạn hãy bấm chọn trực tiếp trên bản đồ bên dưới nhé.');
     } finally {
       setIsLocating(false);
     }
@@ -163,11 +217,11 @@ export const ReportIncidentPage: React.FC = () => {
 
       if (isIpFallback) {
         toast.info(
-          `Đã định vị theo địa chỉ mạng IP Internet máy tính (${addr.split(',')[0]}). Bạn có thể nhấp trực tiếp lên bản đồ để tinh chỉnh vị trí chính xác hơn.`,
-          'Định Vị IP Máy Tính'
+          `Đã định vị tạm thời gần khu vực ${addr.split(',')[0]}. Bạn có thể bấm trực tiếp lên bản đồ để chọn chính xác hơn.`,
+          'Định vị qua mạng'
         );
       } else {
-        toast.success('Đã xác định vị trí GPS hiện tại!');
+        toast.success('Đã lấy được vị trí hiện tại của bạn!');
       }
     };
 
@@ -178,7 +232,7 @@ export const ReportIncidentPage: React.FC = () => {
           applyPos(ipPos.lat, ipPos.lng, 5000, true);
         } else {
           setIsLocating(false);
-          toast.warning('Trình duyệt không hỗ trợ Geolocation. Bạn vui lòng nhấp trực tiếp trên bản đồ.');
+          toast.warning('Trình duyệt chưa hỗ trợ tự động lấy vị trí. Bạn vui lòng bấm chọn trực tiếp trên bản đồ nhé.');
         }
       });
       return;
@@ -197,7 +251,7 @@ export const ReportIncidentPage: React.FC = () => {
         } else {
           setIsLocating(false);
           toast.info(
-            'Không thể lấy GPS tự động (máy tính không có chip GPS). Vui lòng nhấp trực tiếp lên bản đồ bên dưới.'
+            'Chưa lấy được vị trí tự động trên thiết bị này. Bạn hãy bấm chọn trực tiếp trên bản đồ bên dưới nhé.'
           );
         }
       },
@@ -262,8 +316,8 @@ export const ReportIncidentPage: React.FC = () => {
             `Đoạn đường xuất hiện đồng thời ${totalCount} vị trí hư hại gồm: ${labelStr}. Mặt đường xuống cấp gây mất an toàn giao thông, đề nghị đội duy tu kiểm tra và xử lý.`
           );
           toast.info(
-            `AI phát hiện ĐA SỰ CỐ: ${labelStr} (${(data.confidence * 100).toFixed(1)}%)`,
-            'Thị Giác YOLOv8'
+            `Hệ thống nhận diện thấy nhiều sự cố: ${labelStr} (${(data.confidence * 100).toFixed(1)}%)`,
+            'Kết quả nhận diện ảnh'
           );
         } else {
           const singleCat = detectedCats[0] || (data.boxes[0].className as Category) || 'POTHOLE';
@@ -386,23 +440,23 @@ export const ReportIncidentPage: React.FC = () => {
             }
           }
           toast.info(
-            `AI phát hiện ${count} ${
+            `Hệ thống nhận diện thấy ${count} ${
               singleCat === 'POTHOLE' ? 'ổ gà' :
               singleCat === 'ROAD_CRACK' ? 'vết nứt' :
               singleCat === 'ROAD_FLOODING' ? 'điểm ngập' :
               (data.obstacleDetail ? data.obstacleDetail.toLowerCase() : 'vật cản')
             } (${(data.confidence * 100).toFixed(1)}%)`,
-            'Thị Giác YOLOv8'
+            'Kết quả nhận diện ảnh'
           );
         }
       } else {
         setSelectedCategories(['ROAD_OBSTACLE']);
         setCategory('ROAD_OBSTACLE');
-        setTitle(`Phản ánh hạ tầng giao thông tại ${address.split(',')[0] || 'hiện trường'}`);
+        setTitle(`Phản ánh sự cố đường bộ tại ${address.split(',')[0] || 'hiện trường'}`);
         if (!description) {
-          setDescription(`Mặt đường có dấu hiệu xuống cấp hoặc chướng ngại vật cần cơ quan chức năng kiểm tra.`);
+          setDescription(`Mặt đường có dấu hiệu hư hỏng hoặc vật cản cần được kiểm tra và xử lý.`);
         }
-        toast.info('Nhận diện hoàn tất: Không phát hiện hư hại rõ ràng ở ngưỡng này', 'Kết quả phân tích');
+        toast.info('Đã xem ảnh xong: Chưa nhận diện rõ sự cố trong ảnh này', 'Kết quả kiểm tra ảnh');
       }
     } catch (err: any) {
       console.warn('Lỗi khi gọi API phân tích AI:', err);
@@ -451,8 +505,8 @@ export const ReportIncidentPage: React.FC = () => {
         reverseGeocode(exifCoord.latitude, exifCoord.longitude);
         checkNearby(exifCoord.latitude, exifCoord.longitude);
         toast.success(
-          `Đã tự động lấy tọa độ GPS từ ảnh chụp hiện trường (${exifCoord.latitude.toFixed(5)}, ${exifCoord.longitude.toFixed(5)})!`,
-          'Định Vị EXIF Thành Công'
+          `Đã tự động lấy vị trí từ ảnh chụp (${exifCoord.latitude.toFixed(5)}, ${exifCoord.longitude.toFixed(5)})!`,
+          'Đã lấy vị trí từ ảnh'
         );
       }
     } catch {
@@ -478,7 +532,7 @@ export const ReportIncidentPage: React.FC = () => {
     if (e.dataTransfer.files && e.dataTransfer.files[0]) {
       const file = e.dataTransfer.files[0];
       if (file.size > 25 * 1024 * 1024) {
-        toast.error('Dung lượng tệp vượt quá 25MB cho phép');
+        toast.error('Ảnh lớn hơn 25MB rồi, bạn vui lòng chọn ảnh nhẹ hơn nhé');
         return;
       }
       await processAndAnalyze(file, confidenceThreshold, enableEnhance);
@@ -490,7 +544,7 @@ export const ReportIncidentPage: React.FC = () => {
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
       if (file.size > 25 * 1024 * 1024) {
-        toast.error('Dung lượng tệp vượt quá 25MB cho phép');
+        toast.error('Ảnh lớn hơn 25MB rồi, bạn vui lòng chọn ảnh nhẹ hơn nhé');
         return;
       }
       await processAndAnalyze(file, confidenceThreshold, enableEnhance);
@@ -504,9 +558,9 @@ export const ReportIncidentPage: React.FC = () => {
       await processAndAnalyze(rawFile, confidenceThreshold, checked);
       toast.info(
         checked
-          ? 'Đã bật tăng cường tương phản AI cho Vết nứt & Ổ gà'
-          : 'Đã tắt chế độ tăng tương phản',
-        'Tiền Xử Lý Ảnh'
+          ? 'Đã bật làm rõ ảnh cho vết nứt và ổ gà'
+          : 'Đã tắt chế độ làm rõ ảnh',
+        'Xử lý ảnh'
       );
     }
   };
@@ -547,7 +601,7 @@ export const ReportIncidentPage: React.FC = () => {
     if (next.length > 1) {
       setTitle(`Phát hiện ${catLabels.join(' & ')} tại ${loc}`);
       if (!description || description.startsWith('AI phát hiện') || description.startsWith('Hiện trường')) {
-        setDescription(`Hiện trường ghi nhận đồng thời nhiều loại sự cố gồm: ${catLabels.join(', ')}. Đề nghị cơ quan chức năng kiểm tra và xử lý liên hoàn.`);
+        setDescription(`Hiện trường có nhiều loại sự cố gồm: ${catLabels.join(', ')}. Nhờ đội kỹ thuật kiểm tra và xử lý sớm giúp người dân.`);
       }
     } else {
       const c = next[0];
@@ -562,13 +616,24 @@ export const ReportIncidentPage: React.FC = () => {
     e.preventDefault();
     if (!isAuthenticated || !user) {
       setIsAuthModalOpen(true);
-      toast.warning('Vui lòng đăng nhập tài khoản Công Dân để nộp báo cáo chính thức.');
+      toast.warning('Bạn cần đăng nhập để gửi phản ánh nhé.');
+      return;
+    }
+
+    if (isSuspended) {
+      setNoticeModal({
+        open: true,
+        tone: 'danger',
+        title: 'Tài khoản đang tạm khóa quyền gửi báo cáo',
+        message: `Quyền gửi phản ánh của bạn đang bị tạm khóa đến ${formatViDateTime(suspendedUntilMs)}.`,
+        hint: user.suspendReason || 'Vui lòng chờ hết thời gian tạm khóa hoặc liên hệ quản trị viên để được hỗ trợ.',
+      });
       return;
     }
 
     if (!selectedFile) {
-      toast.warning('Vui lòng chọn hoặc chụp ảnh mặt đường hư hại');
-      setErrorMsg('Vui lòng chọn hoặc chụp ảnh mặt đường hư hại');
+      toast.warning('Bạn vui lòng chọn hoặc chụp một bức ảnh chỗ đường hư hỏng nhé');
+      setErrorMsg('Bạn vui lòng chọn hoặc chụp một bức ảnh chỗ đường hư hỏng nhé');
       return;
     }
 
@@ -593,29 +658,49 @@ export const ReportIncidentPage: React.FC = () => {
 
     try {
       const res = await incidentApi.createIncident(formData);
-      toast.success('Báo cáo sự cố đã được gửi thành công!', 'Tiếp nhận thành công');
+      toast.success('Đã gửi phản ánh thành công! Cảm ơn bạn đã đóng góp.', 'Gửi thành công');
       navigate(`/incidents/${res.data.id}`);
     } catch (err: any) {
+      const status = err?.response?.status;
       const msg = getApiErrorMessage(err, 'Không thể gửi phản ánh lúc này, vui lòng thử lại sau.');
       setErrorMsg(msg);
-      toast.error(msg, 'Gửi phản ánh chưa thành công');
+      if (status === 429) {
+        setNoticeModal({
+          open: true,
+          tone: 'warning',
+          title: 'Đã đạt giới hạn gửi phản ánh',
+          message: msg,
+          hint: isRestricted
+            ? 'Tài khoản diện hạn chế chỉ được gửi tối đa 3 báo cáo trong vòng 10 phút. Vui lòng chờ ít phút rồi thử lại.'
+            : 'Vui lòng chờ ít phút trước khi gửi thêm phản ánh mới để hệ thống xử lý ổn định.',
+        });
+      } else if (status === 400 && (msg.toLowerCase().includes('tạm khóa') || msg.toLowerCase().includes('quyền gửi'))) {
+        refreshUserProfile();
+        setNoticeModal({
+          open: true,
+          tone: 'danger',
+          title: 'Tài khoản đang tạm khóa quyền gửi báo cáo',
+          message: msg,
+          hint: 'Mọi thắc mắc vui lòng liên hệ bộ phận quản trị để xem xét lại lịch sử vi phạm.',
+        });
+      } else {
+        toast.error(msg, 'Gửi phản ánh chưa thành công');
+      }
     } finally {
       setIsSubmitting(false);
     }
   };
 
   return (
-    <div className="max-w-5xl mx-auto flex flex-col gap-6 py-6">
-      {/* Tiêu đề trang */}
-      <div className="flex flex-col gap-2">
-        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 text-xs font-medium self-start border border-slate-200">
-          <span>Biểu mẫu tiếp nhận sự cố hạ tầng</span>
-        </div>
-        <h1 className="text-xl md:text-2xl font-bold text-slate-900">Báo cáo sự cố mặt đường</h1>
-        <p className="text-xs text-slate-500 max-w-2xl">
-          Tải lên ảnh chụp hiện trường mặt đường hư hại và vị trí GPS để cơ quan quản lý tiếp nhận, thẩm định và điều phối đội duy tu xử lý.
-        </p>
-      </div>
+    <div className="flex flex-col gap-5">
+      {/* Tiêu đề trang đồng bộ */}
+      <PageHeader
+        eyebrow="Gửi phản ánh nhanh"
+        eyebrowIcon={<ImageIcon className="w-4 h-4 text-blue-600" />}
+        eyebrowClassName="text-blue-700"
+        title="Gửi phản ánh sự cố đường bộ"
+        description="Chụp ảnh chỗ đường hư hỏng và chọn vị trí trên bản đồ. Hệ thống sẽ tự động nhận diện và chuyển đến đội kỹ thuật xử lý."
+      />
 
       {!isAuthenticated && (
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 rounded-lg bg-amber-50 border border-amber-200 text-amber-900">
@@ -624,9 +709,9 @@ export const ReportIncidentPage: React.FC = () => {
               <ShieldAlert className="w-5 h-5" />
             </div>
             <div className="text-xs space-y-0.5">
-              <div className="font-semibold text-amber-900">Bạn đang ở chế độ khách (chưa đăng nhập)</div>
+              <div className="font-semibold text-amber-900">Bạn chưa đăng nhập</div>
               <div className="text-amber-700">
-                Để nộp báo cáo hoặc đồng tình (+1 Upvote) sự cố, vui lòng đăng nhập tài khoản công dân.
+                Hãy đăng nhập để gửi phản ánh mới hoặc bấm đồng tình với các sự cố xung quanh.
               </div>
             </div>
           </div>
@@ -636,8 +721,52 @@ export const ReportIncidentPage: React.FC = () => {
             className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-medium text-xs rounded-md shadow-xs transition-colors shrink-0 flex items-center gap-1.5"
           >
             <LogIn className="w-3.5 h-3.5" />
-            <span>Đăng nhập nhanh</span>
+            <span>Đăng nhập ngay</span>
           </button>
+        </div>
+      )}
+
+      {isSuspended && (
+        <div className="p-4 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="p-2.5 rounded-lg bg-rose-100 text-rose-700 shrink-0 mt-0.5">
+              <Ban className="w-5 h-5" />
+            </div>
+            <div className="space-y-1 text-xs">
+              <div className="font-bold text-sm text-rose-900">
+                Tài khoản đang bị tạm khóa quyền gửi phản ánh
+              </div>
+              <p className="text-rose-800">
+                Thời điểm mở khóa: <strong className="font-mono">{formatViDateTime(suspendedUntilMs)}</strong>
+              </p>
+              <p className="text-rose-700">
+                Lý do: {user?.suspendReason || 'Vi phạm quy định gửi tin báo sự cố.'}
+              </p>
+            </div>
+          </div>
+          <div className="px-3.5 py-2 rounded-lg bg-white border border-rose-200 text-rose-800 shrink-0 flex items-center gap-2">
+            <Clock className="w-4 h-4 text-rose-600 shrink-0" />
+            <div className="text-xs">
+              <div className="text-[10px] uppercase tracking-wide text-rose-500 font-semibold">Mở khóa sau</div>
+              <div className="font-mono font-bold text-rose-700">{formatCountdown(suspendedUntilMs - nowMs)}</div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isRestricted && (
+        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 flex items-start gap-3 text-xs">
+          <div className="p-2 rounded-lg bg-amber-100 text-amber-700 shrink-0">
+            <ShieldAlert className="w-4 h-4" />
+          </div>
+          <div className="space-y-0.5">
+            <div className="font-semibold text-amber-900">
+              Tài khoản đang ở diện hạn chế kiểm duyệt ({user?.reputationScore ?? 50}/1.000 điểm · {user?.spamStrikes ?? 0} lần vi phạm)
+            </div>
+            <p className="text-amber-800">
+              Bạn chỉ có thể gửi tối đa <strong>3 báo cáo / 10 phút</strong> và các phản ánh mới sẽ được gắn cờ kiểm duyệt thủ công bởi quản trị viên. Hãy gửi báo cáo chính xác để khôi phục điểm uy tín.
+            </p>
+          </div>
         </div>
       )}
 
@@ -649,14 +778,15 @@ export const ReportIncidentPage: React.FC = () => {
       )}
 
       {/* Bố cục 2 Cột */}
-      <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-12 gap-6">
+      <form onSubmit={handleSubmit} className="relative">
+        <fieldset disabled={isSuspended} className={`grid grid-cols-1 md:grid-cols-12 gap-6 border-0 p-0 m-0 min-w-0 ${isSuspended ? 'opacity-60 pointer-events-none select-none' : ''}`}>
         {/* Cột Trái: Upload & Khung AI Vision Real-time (5 cột) */}
         <div className="md:col-span-5 flex flex-col gap-4">
           <div className="bg-white p-5 rounded-lg border border-slate-200 shadow-xs flex flex-col gap-4">
             <div className="flex items-center justify-between">
-              <span className="text-sm font-semibold text-slate-900">Ảnh hiện trường & Phân tích tự động</span>
+              <span className="text-sm font-semibold text-slate-900">Ảnh chụp hiện trường</span>
               <span className="text-[11px] text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md font-medium border border-blue-100">
-                Nhận diện tự động
+                AI hỗ trợ nhận diện
               </span>
             </div>
 
@@ -689,7 +819,7 @@ export const ReportIncidentPage: React.FC = () => {
                     <div className="absolute inset-0 bg-surface/80 backdrop-blur-sm flex flex-col items-center justify-center gap-2 rounded-xl">
                       <Loader2 className="w-8 h-8 text-primary animate-spin" />
                       <span className="font-mono text-xs font-bold text-primary">
-                        Đang phân tích hình ảnh...
+                        Đang nhận diện sự cố trong ảnh...
                       </span>
                     </div>
                   )}
@@ -722,8 +852,8 @@ export const ReportIncidentPage: React.FC = () => {
                     <Upload className="w-6 h-6" />
                   </div>
                   <div className="flex flex-col gap-1">
-                    <span className="text-sm font-semibold text-slate-800">Kéo thả ảnh hoặc nhấn để chọn tệp</span>
-                    <span className="text-xs text-slate-500">Hỗ trợ nhận diện tự động: Ổ gà, Nứt mặt đường, Ngập úng, Vật cản</span>
+                    <span className="text-sm font-semibold text-slate-800">Kéo thả ảnh vào đây hoặc bấm để chọn ảnh</span>
+                    <span className="text-xs text-slate-500">AI tự động nhận diện: Ổ gà, vết nứt, ngập úng, vật cản</span>
                   </div>
                   <span className="text-[11px] text-slate-400 bg-slate-200/60 px-2 py-0.5 rounded">
                     JPG, PNG, WEBP (Tối đa 25MB)
@@ -736,9 +866,9 @@ export const ReportIncidentPage: React.FC = () => {
             {!previewUrl && (
               <div className="flex items-start gap-2.5 p-3 rounded-md bg-slate-50 border border-slate-200 text-xs text-slate-600">
                 <div className="flex flex-col gap-0.5">
-                  <span className="font-semibold text-slate-800">Hướng dẫn chụp ảnh hiện trường:</span>
+                  <span className="font-semibold text-slate-800">Mẹo chụp ảnh dễ nhận diện:</span>
                   <span className="text-[11px] leading-relaxed text-slate-500">
-                    Nghiêng camera góc <strong>45° – 60°</strong> hướng về mặt đường, khoảng cách <strong>1 – 2m</strong>, để hư hại chiếm tối thiểu <strong>50%</strong> khung hình.
+                    Giữ máy nghiêng khoảng <strong>45° – 60°</strong>, đứng cách chỗ hỏng <strong>1 – 2m</strong> và chụp rõ mặt đường xung quanh.
                   </span>
                 </div>
               </div>
@@ -783,11 +913,11 @@ export const ReportIncidentPage: React.FC = () => {
                             if (counts['ROAD_OBSTACLE']) parts.push(`${counts['ROAD_OBSTACLE']} CHƯỚNG NGẠI VẬT`);
 
                             if (parts.length > 1) {
-                              return `AI Phát Hiện Đa Sự Cố: ${parts.join(' & ')}`;
+                              return `Nhận diện nhiều sự cố: ${parts.join(' & ')}`;
                             } else if (parts.length === 1) {
-                              return `AI Phát Hiện: ${parts[0]}`;
+                              return `Nhận diện được: ${parts[0]}`;
                             } else {
-                              return `AI Phát Hiện: ${
+                              return `Nhận diện được: ${
                                 aiResult.className === 'POTHOLE'
                                   ? (aiResult.count && aiResult.count > 1 ? `${aiResult.count} Ổ GÀ MẶT ĐƯỜNG` : 'Ổ GÀ MẶT ĐƯỜNG')
                                   : aiResult.className === 'ROAD_CRACK'
@@ -804,7 +934,7 @@ export const ReportIncidentPage: React.FC = () => {
                         </span>
                       </div>
                       <p className="text-blue-800 text-[11px] leading-relaxed">
-                        Đã đánh dấu {aiResult.count || 1} vị trí Bounding Box • Đề xuất mức ưu tiên: <strong className="uppercase">{aiResult.estimatedSeverity || 'TRUNG BÌNH'}</strong>.
+                        Phát hiện {aiResult.count || 1} vị trí hư hỏng • Gợi ý mức độ: <strong className="uppercase">{aiResult.estimatedSeverity || 'TRUNG BÌNH'}</strong>.
                       </p>
                     </div>
                   </>
@@ -812,8 +942,8 @@ export const ReportIncidentPage: React.FC = () => {
                   <>
                     <AlertCircle className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
                     <div>
-                      <span className="font-bold text-slate-900 block">AI Quét Xong: Không phát hiện hư hỏng với ngưỡng &ge; {(confidenceThreshold * 100).toFixed(0)}%</span>
-                      <span className="text-[11px] text-slate-600">Bạn có thể chọn mục <strong>Tùy chỉnh phân tích AI</strong> để giảm ngưỡng hoặc tiếp tục nộp để thẩm định thủ công.</span>
+                      <span className="font-bold text-slate-900 block">Chưa nhận diện rõ sự cố trong ảnh (ngưỡng &ge; {(confidenceThreshold * 100).toFixed(0)}%)</span>
+                      <span className="text-[11px] text-slate-600">Không sao cả, bạn vẫn có thể chọn loại sự cố bên cạnh và gửi bình thường để nhân viên kiểm tra giúp bạn.</span>
                     </div>
                   </>
                 )}
@@ -826,7 +956,7 @@ export const ReportIncidentPage: React.FC = () => {
         <div className="md:col-span-7 flex flex-col gap-4">
           <div className="bg-white p-5 rounded-lg border border-slate-200 shadow-xs flex flex-col gap-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-slate-900">Vị trí và thông tin hiện trường</h2>
+              <h2 className="text-sm font-semibold text-slate-900">Vị trí & thông tin sự cố</h2>
               <button
                 type="button"
                 onClick={handleGetCurrentLocation}
@@ -834,14 +964,14 @@ export const ReportIncidentPage: React.FC = () => {
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-slate-100 hover:bg-slate-200 text-xs font-medium text-slate-700 transition-colors disabled:opacity-60"
               >
                 <Crosshair className={`w-3.5 h-3.5 ${isLocating ? 'animate-spin' : ''}`} />
-                <span>{isLocating ? 'Đang lấy GPS...' : 'Lấy vị trí GPS'}</span>
+                <span>{isLocating ? 'Đang định vị...' : 'Lấy vị trí hiện tại'}</span>
               </button>
             </div>
 
             {/* Ô nhập Địa chỉ + Nút tìm kiếm */}
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
-                Địa chỉ số nhà / Tên đường / Khu vực
+                Địa chỉ hoặc tên đường gần đó
               </label>
               <div className="flex gap-2">
                 <div className="relative flex-1">
@@ -863,7 +993,7 @@ export const ReportIncidentPage: React.FC = () => {
                   className="px-3.5 py-2 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium transition-colors flex items-center gap-1.5 border border-slate-300"
                 >
                   <Search className="w-3.5 h-3.5" />
-                  <span>Định vị</span>
+                  <span>Tìm vị trí</span>
                 </button>
               </div>
 
@@ -871,12 +1001,12 @@ export const ReportIncidentPage: React.FC = () => {
               <div className="flex items-center gap-1.5 flex-wrap pt-2">
                 <span className="text-[11px] text-slate-500 font-medium">Chọn nhanh:</span>
                 {[
-                  { label: 'Hà Nội (Khu I)', lat: 21.0285, lng: 105.8542, addr: 'Quận Hoàn Kiếm, TP. Hà Nội' },
-                  { label: 'TP. Hồ Chí Minh (Khu IV)', lat: 10.7769, lng: 106.7009, addr: 'Quận 1, TP. Hồ Chí Minh' },
-                  { label: 'Đà Nẵng (Khu III)', lat: 16.0678, lng: 108.2208, addr: 'Quận Hải Châu, TP. Đà Nẵng' },
-                  { label: 'Cần Thơ (Khu IV)', lat: 10.0333, lng: 105.7833, addr: 'Quận Ninh Kiều, TP. Cần Thơ' },
-                  { label: 'Nghệ An (Khu II)', lat: 18.6738, lng: 105.6813, addr: 'TP. Vinh, Tỉnh Nghệ An' },
-                  { label: 'Hà Nam (Khu I)', lat: 20.436036, lng: 105.904596, addr: 'Thanh Liêm, Tỉnh Hà Nam' },
+                  { label: 'Hà Nội', lat: 21.0285, lng: 105.8542, addr: 'Quận Hoàn Kiếm, TP. Hà Nội' },
+                  { label: 'TP. Hồ Chí Minh', lat: 10.7769, lng: 106.7009, addr: 'Quận 1, TP. Hồ Chí Minh' },
+                  { label: 'Đà Nẵng', lat: 16.0678, lng: 108.2208, addr: 'Quận Hải Châu, TP. Đà Nẵng' },
+                  { label: 'Cần Thơ', lat: 10.0333, lng: 105.7833, addr: 'Quận Ninh Kiều, TP. Cần Thơ' },
+                  { label: 'Nghệ An', lat: 18.6738, lng: 105.6813, addr: 'TP. Vinh, Tỉnh Nghệ An' },
+                  { label: 'Hà Nam', lat: 20.436036, lng: 105.904596, addr: 'Thanh Liêm, Tỉnh Hà Nam' },
                 ].map((preset) => (
                   <button
                     key={preset.label}
@@ -886,7 +1016,7 @@ export const ReportIncidentPage: React.FC = () => {
                       setLongitude(preset.lng);
                       setAddress(preset.addr);
                       checkNearby(preset.lat, preset.lng);
-                      toast.info(`Đã ghim bản đồ tới: ${preset.label}`);
+                      toast.info(`Đã chuyển bản đồ đến ${preset.label}`);
                     }}
                     className="px-2 py-0.5 rounded text-[11px] font-medium bg-slate-50 hover:bg-slate-100 text-slate-600 border border-slate-200 transition-colors"
                   >
@@ -900,7 +1030,7 @@ export const ReportIncidentPage: React.FC = () => {
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="font-semibold text-blue-950 flex items-center gap-1">
                     <Navigation className="w-3.5 h-3.5 text-blue-600" />
-                    <span>Tọa độ GPS:</span>
+                    <span>Tọa độ vị trí:</span>
                   </span>
                   <div className="flex items-center gap-1.5 font-mono">
                     <span className="bg-white px-2 py-0.5 rounded border border-blue-200 text-blue-700 font-bold text-[11px] shadow-2xs">
@@ -924,7 +1054,7 @@ export const ReportIncidentPage: React.FC = () => {
                     toast.success(`Đã sao chép tọa độ: ${latitude.toFixed(6)}, ${longitude.toFixed(6)}`);
                   }}
                   className="px-2 py-1 rounded bg-white hover:bg-blue-100 text-blue-700 text-[11px] font-medium border border-blue-200 flex items-center gap-1 transition-colors cursor-pointer shrink-0"
-                  title="Sao chép cặp tọa độ Lat, Lng"
+                  title="Sao chép tọa độ"
                 >
                   <Copy className="w-3 h-3" />
                   <span>Sao chép</span>
@@ -941,14 +1071,14 @@ export const ReportIncidentPage: React.FC = () => {
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="font-semibold text-xs text-amber-900 uppercase tracking-wide">
-                          Khu vực này đã có phản ánh cách {nearbyDuplicate.distanceMeters?.toFixed(1)}m
+                          Gần đây đã có phản ánh tương tự (cách {nearbyDuplicate.distanceMeters?.toFixed(1)}m)
                         </span>
                         <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-mono text-[10px] font-medium border border-amber-200">
                           {nearbyDuplicate.existingIncident.ticketCode}
                         </span>
                       </div>
                       <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-                        Sự cố "{nearbyDuplicate.existingIncident.title}" đã được ghi nhận với {nearbyDuplicate.existingIncident.upvoteCount || 1} lượt đồng tình. Bạn có thể nhấn <strong>Đồng tình (+1 Upvote)</strong> để tăng mức độ khẩn cấp xử lý mà không cần gửi phản ánh mới.
+                        Sự cố "{nearbyDuplicate.existingIncident.title}" đã được người dân phản ánh với {nearbyDuplicate.existingIncident.upvoteCount || 1} lượt đồng tình. Bạn có thể bấm <strong>Đồng tình (+1)</strong> để đẩy nhanh tiến độ xử lý mà không cần gửi lại.
                       </p>
                     </div>
                   </div>
@@ -972,12 +1102,12 @@ export const ReportIncidentPage: React.FC = () => {
                         onClick={async () => {
                           if (!isAuthenticated || !user) {
                             setIsAuthModalOpen(true);
-                            toast.warning('Vui lòng đăng nhập để đồng tình phản ánh này.');
+                            toast.warning('Bạn cần đăng nhập để bấm đồng tình nhé.');
                             return;
                           }
                           try {
                             await incidentApi.upvoteIncident(nearbyDuplicate.existingIncident!.id);
-                            toast.success('Đã gửi ý kiến đồng tình thành công! Mức độ khẩn cấp của sự cố đã được cập nhật.');
+                            toast.success('Đã đồng tình thành công! Cảm ơn bạn đã góp phần ưu tiên xử lý sự cố này.');
                             navigate(`/incidents/${nearbyDuplicate.existingIncident!.id}`);
                           } catch (err: any) {
                             toast.info(err.response?.data?.message || 'Bạn đã đồng tình với phản ánh này trước đó rồi.');
@@ -987,7 +1117,7 @@ export const ReportIncidentPage: React.FC = () => {
                         className="px-3 py-1.5 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-medium text-xs flex items-center gap-1.5 transition-colors shadow-xs"
                       >
                         <ThumbsUp className="w-3.5 h-3.5" />
-                        <span>Đồng tình (+1 Upvote)</span>
+                        <span>Đồng tình (+1)</span>
                       </button>
                     ) : (
                       <button
@@ -995,7 +1125,7 @@ export const ReportIncidentPage: React.FC = () => {
                         onClick={() => navigate(`/incidents/${nearbyDuplicate.existingIncident!.id}`)}
                         className="px-3 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-medium text-xs flex items-center gap-1.5 transition-colors shadow-xs"
                       >
-                        <span>Xem hồ sơ sự cố này</span>
+                        <span>Xem chi tiết sự cố này</span>
                       </button>
                     )}
                     <button
@@ -1003,7 +1133,7 @@ export const ReportIncidentPage: React.FC = () => {
                       onClick={() => setDismissDuplicate(true)}
                       className="px-2.5 py-1.5 rounded-md text-xs font-medium text-slate-600 hover:bg-slate-100 border border-slate-200 transition-colors"
                     >
-                      Vẫn nộp báo cáo mới
+                      Vẫn gửi phản ánh mới
                     </button>
                   </div>
                 </div>
@@ -1015,7 +1145,7 @@ export const ReportIncidentPage: React.FC = () => {
               <div className="flex items-center justify-between mb-1.5">
                 <label className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
                   <MapPin className="w-3.5 h-3.5 text-blue-600" />
-                  <span>Bản đồ không gian (Nhấp hoặc kéo ghim để chọn vị trí)</span>
+                  <span>Bản đồ chọn vị trí (Bấm hoặc kéo ghim đến đúng chỗ đường hỏng)</span>
                 </label>
                 <span className="font-mono text-xs font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
                   📍 {latitude.toFixed(6)}, {longitude.toFixed(6)}
@@ -1033,7 +1163,7 @@ export const ReportIncidentPage: React.FC = () => {
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label className="block text-xs font-medium text-slate-700">
-                  Loại sự cố mặt đường (Có thể chọn nhiều loại)
+                  Loại sự cố (Có thể chọn nhiều loại)
                 </label>
                 {selectedCategories.length > 1 && (
                   <span className="text-[11px] font-medium text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200 font-mono">
@@ -1097,10 +1227,10 @@ export const ReportIncidentPage: React.FC = () => {
             {/* Ghi chú mô tả */}
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label className="block text-xs font-medium text-slate-700">Ghi chú chi tiết cho đội thi công</label>
+                <label className="block text-xs font-medium text-slate-700">Mô tả thêm cho đội kỹ thuật</label>
                 {aiResult && (aiResult.count || 0) > 0 && (
                   <span className="text-[10px] font-mono font-semibold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200">
-                    AI đã tự động đếm & điền số lượng
+                    AI đã gợi ý sẵn mô tả
                   </span>
                 )}
               </div>
@@ -1152,10 +1282,15 @@ export const ReportIncidentPage: React.FC = () => {
 
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || isSuspended}
               className="mt-1 w-full py-2.5 rounded-md bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 transition-colors flex items-center justify-center gap-2 disabled:opacity-60 shadow-xs"
             >
-              {isSubmitting ? (
+              {isSuspended ? (
+                <>
+                  <Ban className="w-4 h-4" />
+                  <span>Đang tạm khóa quyền gửi phản ánh</span>
+                </>
+              ) : isSubmitting ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
                   <span>Đang gửi phản ánh...</span>
@@ -1163,13 +1298,67 @@ export const ReportIncidentPage: React.FC = () => {
               ) : (
                 <>
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>Xác nhận gửi phản ánh</span>
+                  <span>Gửi phản ánh</span>
                 </>
               )}
             </button>
           </div>
         </div>
+        </fieldset>
       </form>
+
+      {/* Modal thông báo nghiệp vụ (giới hạn tần suất 429 / tạm khóa quyền gửi) */}
+      {noticeModal.open && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl max-w-md w-full border border-slate-200 shadow-2xl p-6 relative">
+            <button
+              type="button"
+              onClick={() => setNoticeModal((prev) => ({ ...prev, open: false }))}
+              className="absolute right-4 top-4 text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+              aria-label="Đóng thông báo"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <div className="flex items-start gap-3.5 mb-4">
+              <div
+                className={`p-2.5 rounded-xl border shrink-0 ${
+                  noticeModal.tone === 'danger'
+                    ? 'bg-rose-50 text-rose-600 border-rose-200'
+                    : 'bg-amber-50 text-amber-600 border-amber-200'
+                }`}
+              >
+                {noticeModal.tone === 'danger' ? (
+                  <Ban className="w-6 h-6" />
+                ) : (
+                  <AlertTriangle className="w-6 h-6" />
+                )}
+              </div>
+              <div className="space-y-1 pr-4">
+                <h3 className="text-base font-bold text-slate-900">{noticeModal.title}</h3>
+                <p className="text-xs text-slate-700 leading-relaxed">{noticeModal.message}</p>
+              </div>
+            </div>
+            {noticeModal.hint && (
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 mb-5 leading-relaxed">
+                {noticeModal.hint}
+              </div>
+            )}
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setNoticeModal((prev) => ({ ...prev, open: false }))}
+                className={`px-4 py-2 text-xs font-semibold text-white rounded-lg transition-colors cursor-pointer ${
+                  noticeModal.tone === 'danger'
+                    ? 'bg-rose-600 hover:bg-rose-700'
+                    : 'bg-amber-600 hover:bg-amber-700'
+                }`}
+              >
+                Đã hiểu
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal đăng nhập nhanh nếu người dùng thao tác ở chế độ khách */}
       <AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} />

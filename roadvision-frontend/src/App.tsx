@@ -1,6 +1,7 @@
 import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { getDefaultWorkspaceRoute } from './utils/roleHelpers';
 import { ToastProvider } from './components/Toast';
 import { NotificationProvider } from './context/NotificationContext';
 import { MainLayout } from './components/MainLayout';
@@ -59,7 +60,16 @@ const IncidentReportsPage = lazy(() =>
 const AdminSettingsPage = lazy(() =>
   import('./pages/AdminSettingsPage').then((m) => ({ default: m.AdminSettingsPage }))
 );
+const MyTeamPage = lazy(() =>
+  import('./pages/MyTeamPage').then((m) => ({ default: m.MyTeamPage }))
+);
 
+
+const StaffTasksRedirect: React.FC = () => {
+  const { user } = useAuth();
+  const target = user?.role === 'ROLE_STAFF' ? getDefaultWorkspaceRoute(user) : '/inspection-tasks';
+  return <Navigate to={target} replace />;
+};
 
 export function App() {
   return (
@@ -112,7 +122,7 @@ export function App() {
                   <Route
                     path="/inspection-tasks"
                     element={
-                      <ProtectedRoute allowedRoles={['ROLE_STAFF', 'ROLE_ADMIN']}>
+                      <ProtectedRoute allowedRoles={['ROLE_STAFF', 'ROLE_ADMIN']} requiredStaffScope="INSPECTION">
                         <InspectionTasksPage />
                       </ProtectedRoute>
                     }
@@ -122,18 +132,28 @@ export function App() {
                   <Route
                     path="/construction-tasks"
                     element={
-                      <ProtectedRoute allowedRoles={['ROLE_STAFF', 'ROLE_ADMIN']}>
+                      <ProtectedRoute allowedRoles={['ROLE_STAFF', 'ROLE_ADMIN']} requiredStaffScope="CONSTRUCTION">
                         <ConstructionTasksPage />
                       </ProtectedRoute>
                     }
                   />
 
-                  {/* Tuyến Kỹ Thuật Viên: Nhiệm vụ bảo trì hiện trường (Tương thích cũ) */}
+                  {/* Tuyến Kỹ Thuật Viên: Chuyển hướng thông minh theo loại tổ đội */}
                   <Route
                     path="/tasks"
                     element={
                       <ProtectedRoute allowedRoles={['ROLE_STAFF', 'ROLE_ADMIN']}>
-                        <InspectionTasksPage />
+                        <StaffTasksRedirect />
+                      </ProtectedRoute>
+                    }
+                  />
+
+                  {/* Tuyến Kỹ Thuật Viên: Xem thông tin tổ đội của mình */}
+                  <Route
+                    path="/my-team"
+                    element={
+                      <ProtectedRoute allowedRoles={['ROLE_STAFF']}>
+                        <MyTeamPage />
                       </ProtectedRoute>
                     }
                   />

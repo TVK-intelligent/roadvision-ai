@@ -9,6 +9,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 @Data
 @Builder
@@ -42,6 +43,11 @@ public class InspectionReportRequest {
 
     private Boolean noDamageFound;        // True nếu đến nơi không thấy hư hỏng
     private String reasonNoDamage;        // Lý do nếu không có hư hỏng
+
+    @Size(max = 4000, message = "Danh sách vật tư tùy chỉnh tối đa 4000 ký tự")
+    private String boqMaterialsJson;      // JSON mảng vật tư ghi đè từ hiện trường (tùy chọn)
+
+    private List<String> retainedPhotoUrls; // Danh sách URL ảnh đã lưu được giữ lại khi sửa/xóa bản nháp
 
     @Size(max = 1000, message = "Nhận xét tối đa 1000 ký tự")
     private String notes;                 // Nhận xét của nhân viên khảo sát

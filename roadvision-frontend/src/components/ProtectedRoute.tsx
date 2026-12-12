@@ -1,16 +1,19 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { Role } from '../types';
+import { canAccessConstruction, canAccessInspection } from '../utils/roleHelpers';
 import { AccessDenied } from './AccessDenied';
 import { AuthModal } from './AuthModal';
 
 interface ProtectedRouteProps {
   allowedRoles?: Role[];
+  requiredStaffScope?: 'INSPECTION' | 'CONSTRUCTION';
   children: React.ReactElement;
 }
 
 export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   allowedRoles,
+  requiredStaffScope,
   children,
 }) => {
   const { user, isAuthenticated } = useAuth();
@@ -49,6 +52,41 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
     );
   }
 
-  // 3. Đầy đủ quyền hạn
+  // 3. Kiểm tra phạm vi tổ đội đối với Cán bộ (Khảo sát vs Thi công)
+  if (requiredStaffScope === 'INSPECTION' && !canAccessInspection(user)) {
+    return (
+      <>
+        <AccessDenied
+          requiredRoles={allowedRoles}
+          requiredStaffScope="INSPECTION"
+          userRole={user.role}
+          onOpenLoginModal={() => setIsAuthModalOpen(true)}
+        />
+        <AuthModal
+          isOpen={isAuthModalOpen}
+          onClose={() => setIsAuthModalOpen(false)}
+        />
+      </>
+    );
+  }
+
+  if (requiredStaffScope === 'CONSTRUCTION' && !canAccessConstruction(user)) {
+    return (
+      <>
+        <AccessDenied
+          requiredRoles={allowedRoles}
+          requiredStaffScope="CONSTRUCTION"
+          userRole={user.role}
+          onOpenLoginModal={() => setIsAuthModalOpen(true)}
+        />
+        <AuthModal
+          isOpen={isAuthModalOpen}
+          onClose={() => setIsAuthModalOpen(false)}
+        />
+      </>
+    );
+  }
+
+  // 4. Đầy đủ quyền hạn
   return children;
 };

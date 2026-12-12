@@ -4,6 +4,8 @@ import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
+import jakarta.annotation.PostConstruct;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Component;
@@ -15,18 +17,33 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Function;
 
+@Slf4j
 @Component
 public class JwtTokenProvider {
 
-    @Value("${roadvision.jwt.secret}")
+    @Value("${roadvision.jwt.secret:}")
     private String jwtSecret;
 
-    @Value("${roadvision.jwt.expiration-ms}")
+    @Value("${roadvision.jwt.expiration-ms:86400000}")
     private long jwtExpirationMs;
 
+    private SecretKey signingKey;
+
+    @PostConstruct
+    void initSigningKey() {
+        if (jwtSecret != null && jwtSecret.getBytes(StandardCharsets.UTF_8).length >= 32) {
+            this.signingKey = Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8));
+        } else {
+            this.signingKey = Jwts.SIG.HS256.key().build();
+            log.warn("JWT_SECRET chưa được cấu hình hoặc ngắn hơn 32 byte. Đang dùng khóa ngẫu nhiên tạm thời cho phiên chạy này (mọi token sẽ mất hiệu lực khi restart).");
+        }
+    }
+
     private SecretKey getSigningKey() {
-        byte[] keyBytes = jwtSecret.getBytes(StandardCharsets.UTF_8);
-        return Keys.hmacShaKeyFor(keyBytes);
+        if (signingKey == null) {
+            initSigningKey();
+        }
+        return signingKey;
     }
 
     public String generateToken(UserDetails userDetails, Long userId, String role, String fullName) {

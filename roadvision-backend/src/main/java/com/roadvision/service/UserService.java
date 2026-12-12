@@ -13,8 +13,10 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import com.roadvision.entity.UserReputationTransaction;
+import com.roadvision.entity.UserViolation;
 import com.roadvision.enums.ReputationTransactionType;
 import com.roadvision.repository.UserReputationTransactionRepository;
+import com.roadvision.repository.UserViolationRepository;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -31,6 +33,7 @@ public class UserService {
     private final UserRepository userRepository;
     private final TeamRepository teamRepository;
     private final UserReputationTransactionRepository reputationTransactionRepository;
+    private final UserViolationRepository violationRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtTokenProvider;
     private final AuthenticationManager authenticationManager;
@@ -42,14 +45,13 @@ public class UserService {
             throw new BadRequestException("Email này đã được đăng ký trong hệ thống");
         }
 
-        Role role = request.getRole() != null ? request.getRole() : Role.ROLE_CITIZEN;
-
+        // Đăng ký công khai luôn tạo tài khoản ROLE_CITIZEN để chống leo thang đặc quyền
         User user = User.builder()
-                .email(request.getEmail())
+                .email(request.getEmail().trim().toLowerCase())
                 .password(passwordEncoder.encode(request.getPassword()))
-                .fullName(request.getFullName())
+                .fullName(request.getFullName().trim())
                 .phone(request.getPhone())
-                .role(role)
+                .role(Role.ROLE_CITIZEN)
                 .isActive(true)
                 .build();
 
@@ -63,8 +65,12 @@ public class UserService {
                 .userId(savedUser.getId())
                 .email(savedUser.getEmail())
                 .fullName(savedUser.getFullName())
+                .phone(savedUser.getPhone())
                 .role(savedUser.getRole())
                 .reputationScore(savedUser.getReputationScore() != null ? savedUser.getReputationScore() : 50)
+                .spamStrikes(savedUser.getSpamStrikes() != null ? savedUser.getSpamStrikes() : 0)
+                .suspendedUntil(savedUser.getSuspendedUntil())
+                .suspendReason(savedUser.getSuspendReason())
                 .build();
     }
 
@@ -85,8 +91,12 @@ public class UserService {
                 .userId(user.getId())
                 .email(user.getEmail())
                 .fullName(user.getFullName())
+                .phone(user.getPhone())
                 .role(user.getRole())
                 .reputationScore(user.getReputationScore() != null ? user.getReputationScore() : 50)
+                .spamStrikes(user.getSpamStrikes() != null ? user.getSpamStrikes() : 0)
+                .suspendedUntil(user.getSuspendedUntil())
+                .suspendReason(user.getSuspendReason())
                 .teamId(user.getTeam() != null ? user.getTeam().getId() : null)
                 .teamName(user.getTeam() != null ? user.getTeam().getName() : null)
                 .teamType(user.getTeam() != null ? user.getTeam().getTeamType() : null)
@@ -102,13 +112,41 @@ public class UserService {
                 .userId(user.getId())
                 .email(user.getEmail())
                 .fullName(user.getFullName())
+                .phone(user.getPhone())
                 .role(user.getRole())
                 .reputationScore(user.getReputationScore() != null ? user.getReputationScore() : 50)
+                .spamStrikes(user.getSpamStrikes() != null ? user.getSpamStrikes() : 0)
+                .suspendedUntil(user.getSuspendedUntil())
+                .suspendReason(user.getSuspendReason())
                 .teamId(user.getTeam() != null ? user.getTeam().getId() : null)
                 .teamName(user.getTeam() != null ? user.getTeam().getName() : null)
                 .teamType(user.getTeam() != null ? user.getTeam().getTeamType() : null)
                 .isTeamLeader(user.getIsTeamLeader() != null ? user.getIsTeamLeader() : false)
                 .build();
+    }
+
+    @Transactional
+    public AuthResponse updateOwnProfile(Long userId, UpdateProfileRequest request) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng"));
+        user.setFullName(request.getFullName().trim());
+        user.setPhone(request.getPhone() != null && !request.getPhone().isBlank() ? request.getPhone().trim() : null);
+        userRepository.save(user);
+        return getUserProfile(userId);
+    }
+
+    @Transactional
+    public void changeOwnPassword(Long userId, ChangePasswordRequest request) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng"));
+        if (!passwordEncoder.matches(request.getCurrentPassword(), user.getPassword())) {
+            throw new BadRequestException("Mật khẩu hiện tại không chính xác");
+        }
+        if (passwordEncoder.matches(request.getNewPassword(), user.getPassword())) {
+            throw new BadRequestException("Mật khẩu mới phải khác mật khẩu hiện tại");
+        }
+        user.setPassword(passwordEncoder.encode(request.getNewPassword()));
+        userRepository.save(user);
     }
 
     public List<User> getAllStaff() {
@@ -210,6 +248,17 @@ public class UserService {
             user.setSpamStrikes(0);
             user.setSuspendedUntil(null);
             user.setSuspendReason(null);
+            // Đồng bộ thu hồi các bản ghi vi phạm trong bảng user_violations để lần phạt sau đếm đúng từ 0
+            List<UserViolation> activeViolations = violationRepository.findByUserIdOrderByCreatedAtDesc(userId);
+            java.time.LocalDateTime now = java.time.LocalDateTime.now();
+            for (UserViolation v : activeViolations) {
+                if (!Boolean.TRUE.equals(v.getIsRevoked())) {
+                    v.setIsRevoked(true);
+                    v.setRevokedAt(now);
+                    v.setRevokedReason("Quản trị viên đặt lại số lần cảnh báo vi phạm");
+                }
+            }
+            violationRepository.saveAll(activeViolations);
         }
         User updated = userRepository.save(user);
         return AdminUserResponse.fromEntity(updated);

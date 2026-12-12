@@ -43,6 +43,9 @@ public class Resolution {
     @Column(name = "ai_verification_notes", length = 500)
     private String aiVerificationNotes;
 
+    @Column(name = "actual_materials_json", columnDefinition = "TEXT")
+    private String actualMaterialsJson;
+
     @CreationTimestamp
     @Column(name = "resolved_at", nullable = false)
     private LocalDateTime resolvedAt;
@@ -50,7 +53,7 @@ public class Resolution {
     public Resolution() {
     }
 
-    public Resolution(Long id, Incident incident, User staff, String proofImageUrl, String notes, String aiVerificationStatus, java.math.BigDecimal aiVerificationConfidence, String aiVerificationDetectionsJson, String aiVerificationNotes, LocalDateTime resolvedAt) {
+    public Resolution(Long id, Incident incident, User staff, String proofImageUrl, String notes, String aiVerificationStatus, java.math.BigDecimal aiVerificationConfidence, String aiVerificationDetectionsJson, String aiVerificationNotes, String actualMaterialsJson, LocalDateTime resolvedAt) {
         this.id = id;
         this.incident = incident;
         this.staff = staff;
@@ -60,6 +63,7 @@ public class Resolution {
         this.aiVerificationConfidence = aiVerificationConfidence;
         this.aiVerificationDetectionsJson = aiVerificationDetectionsJson;
         this.aiVerificationNotes = aiVerificationNotes;
+        this.actualMaterialsJson = actualMaterialsJson;
         this.resolvedAt = resolvedAt;
     }
 }

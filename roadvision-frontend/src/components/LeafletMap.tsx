@@ -2,24 +2,13 @@ import React, { useEffect } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-
-// Sửa lỗi hiển thị icon marker mặc định của Leaflet trong React
-delete (L.Icon.Default.prototype as any)._getIconUrl;
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
-  iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
-  shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
-});
-
-// Icon màu xanh lá dành riêng cho Trụ sở Tổ đội
-const depotIcon = new L.Icon({
-  iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-green.png',
-  shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
-  iconSize: [25, 41],
-  iconAnchor: [12, 41],
-  popupAnchor: [1, -34],
-  shadowSize: [41, 41],
-});
+import {
+  DEFAULT_DEPOT_PIN,
+  DEFAULT_INCIDENT_PIN,
+  MapAutoResize,
+  OSM_ATTRIBUTION,
+  OSM_TILE_URL,
+} from './map/mapHelpers';
 
 interface LeafletMapProps {
   latitude: number;
@@ -82,10 +71,11 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
         attributionControl={false}
         style={{ height: '100%', width: '100%', minHeight: '100%' }}
       >
+        <MapAutoResize />
         <MapController center={position} routePolyline={routePolyline} />
         <TileLayer
-          attribution='&copy; OpenStreetMap contributors'
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+          attribution={OSM_ATTRIBUTION}
+          url={OSM_TILE_URL}
           maxZoom={19}
         />
         {/* Lộ trình đường bộ OSRM */}
@@ -99,15 +89,15 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
         )}
         {/* Marker trụ sở xuất phát */}
         {routeOrigin && (
-          <Marker position={[routeOrigin.lat, routeOrigin.lon]} icon={depotIcon}>
+          <Marker position={[routeOrigin.lat, routeOrigin.lon]} icon={DEFAULT_DEPOT_PIN}>
             <Popup>
               <div className="text-xs font-semibold text-emerald-800">🏢 {routeOrigin.title}</div>
-              <div className="text-[11px] text-slate-500">Trụ sở xuất phát điều phối</div>
+              <div className="text-[11px] text-slate-500">Điểm xuất phát của đội</div>
             </Popup>
           </Marker>
         )}
         {/* Marker điểm sự cố */}
-        <Marker position={position}>
+        <Marker position={position} icon={DEFAULT_INCIDENT_PIN}>
           <Popup>
             <div className="text-sm font-semibold">{popupTitle}</div>
             <div className="text-xs text-gray-500 font-mono">

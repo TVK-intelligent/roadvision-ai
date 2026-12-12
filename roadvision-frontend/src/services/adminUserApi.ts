@@ -62,4 +62,38 @@ export const adminUserApi = {
     const response = await axiosClient.post('/admin/users', data);
     return response.data;
   },
+
+  // Cài đặt hệ thống (đồng bộ CSDL)
+  getSystemSettings: async (): Promise<{
+    config: Record<string, unknown>;
+    categories: Array<Record<string, unknown>>;
+    updatedAt?: string;
+    updatedByName?: string;
+  }> => {
+    const response = await axiosClient.get('/admin/settings');
+    return response.data;
+  },
+
+  updateSystemSettings: async (payload: {
+    config: Record<string, unknown>;
+    categories: Array<Record<string, unknown>>;
+  }): Promise<{
+    config: Record<string, unknown>;
+    categories: Array<Record<string, unknown>>;
+    updatedAt?: string;
+    updatedByName?: string;
+  }> => {
+    const response = await axiosClient.put('/admin/settings', payload);
+    return response.data;
+  },
+
+  resetSystemSettings: async (): Promise<{
+    config: Record<string, unknown>;
+    categories: Array<Record<string, unknown>>;
+    updatedAt?: string;
+    updatedByName?: string;
+  }> => {
+    const response = await axiosClient.post('/admin/settings/reset');
+    return response.data;
+  },
 };

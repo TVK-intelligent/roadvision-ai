@@ -12,6 +12,9 @@ import java.time.LocalDateTime;
 @Entity
 @Table(name = "user_reputation_transactions", uniqueConstraints = {
     @UniqueConstraint(name = "uq_user_incident_type", columnNames = {"user_id", "incident_id", "transaction_type"})
+}, indexes = {
+    @Index(name = "idx_reputation_user_created", columnList = "user_id, created_at"),
+    @Index(name = "idx_reputation_created", columnList = "created_at")
 })
 @Getter
 @Setter

@@ -18,7 +18,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -35,8 +38,46 @@ public class TeamService {
 
     @Transactional(readOnly = true)
     public List<TeamResponse> getAllTeams() {
-        return teamRepository.findByIsActiveTrue().stream()
-                .map(this::mapToTeamResponse)
+        List<Team> teams = teamRepository.findByIsActiveTrue();
+        if (teams.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        List<Long> teamIds = teams.stream().map(Team::getId).toList();
+
+        // Batch query 1: Toàn bộ nhân sự của các đội (1 query thay vì N query)
+        Map<Long, List<User>> membersByTeam = new HashMap<>();
+        for (User member : userRepository.findByTeamIdIn(teamIds)) {
+            if (member.getTeam() != null) {
+                membersByTeam.computeIfAbsent(member.getTeam().getId(), k -> new ArrayList<>()).add(member);
+            }
+        }
+
+        // Batch query 2: Toàn bộ sự cố đang hoạt động của các đội (1 query thay vì N query)
+        Map<Long, List<Incident>> activeIncidentsByTeam = new HashMap<>();
+        for (Incident inc : incidentRepository.findActiveIncidentsByTeamIds(teamIds)) {
+            if (inc.getInspectionTeam() != null && teamIds.contains(inc.getInspectionTeam().getId())
+                    && (inc.getStatus() == com.roadvision.enums.IncidentStatus.INSPECTION_ASSIGNED
+                        || inc.getStatus() == com.roadvision.enums.IncidentStatus.INSPECTING)) {
+                activeIncidentsByTeam.computeIfAbsent(inc.getInspectionTeam().getId(), k -> new ArrayList<>()).add(inc);
+            }
+            if (inc.getAssignedTeam() != null && teamIds.contains(inc.getAssignedTeam().getId())
+                    && (inc.getStatus() == com.roadvision.enums.IncidentStatus.ASSIGNED
+                        || inc.getStatus() == com.roadvision.enums.IncidentStatus.IN_PROGRESS
+                        || inc.getStatus() == com.roadvision.enums.IncidentStatus.REWORK_REQUIRED)) {
+                List<Incident> list = activeIncidentsByTeam.computeIfAbsent(inc.getAssignedTeam().getId(), k -> new ArrayList<>());
+                if (list.stream().noneMatch(existing -> existing.getId().equals(inc.getId()))) {
+                    list.add(inc);
+                }
+            }
+        }
+
+        return teams.stream()
+                .map(team -> {
+                    List<User> members = membersByTeam.getOrDefault(team.getId(), Collections.emptyList());
+                    List<Incident> activeIncidents = activeIncidentsByTeam.getOrDefault(team.getId(), Collections.emptyList());
+                    return buildTeamResponse(team, members, activeIncidents, (long) activeIncidents.size());
+                })
                 .collect(Collectors.toList());
     }
 
@@ -45,6 +86,19 @@ public class TeamService {
         Team team = teamRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tổ đội có ID: " + id));
         return mapToTeamResponse(team);
+    }
+
+    /**
+     * Lấy thông tin tổ đội hiện tại của nhân viên kỹ thuật đang đăng nhập.
+     */
+    @Transactional(readOnly = true)
+    public TeamResponse getMyTeam(Long staffId) {
+        User staff = userRepository.findById(staffId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tài khoản nhân viên."));
+        if (staff.getTeam() == null) {
+            throw new ResourceNotFoundException("Bạn hiện chưa được phân vào tổ đội nào.");
+        }
+        return mapToTeamResponse(staff.getTeam());
     }
 
     @Transactional
@@ -413,8 +467,13 @@ public class TeamService {
 
     private TeamResponse mapToTeamResponse(Team team) {
         List<User> members = userRepository.findByTeamId(team.getId());
+        List<Incident> activeIncidents = incidentRepository.findActiveIncidentsByTeamId(team.getId());
+        return buildTeamResponse(team, members, activeIncidents, null);
+    }
+
+    private TeamResponse buildTeamResponse(Team team, List<User> members, List<Incident> activeIncidents, Long precomputedTeamTaskCount) {
         List<StaffResponse> memberResponses = members.stream()
-                .map(this::mapToStaffResponse)
+                .map(member -> mapToStaffResponse(member, precomputedTeamTaskCount))
                 .collect(Collectors.toList());
 
         Long leaderId = null;
@@ -438,7 +497,6 @@ public class TeamService {
             }
         }
 
-        List<Incident> activeIncidents = incidentRepository.findActiveIncidentsByTeamId(team.getId());
         int activeCount = activeIncidents != null ? activeIncidents.size() : 0;
         String availability = Boolean.FALSE.equals(team.getIsActive()) ? "INACTIVE"
                 : (activeCount == 0 ? "AVAILABLE" : (activeCount >= 3 ? "OVERLOADED" : "BUSY"));
@@ -489,7 +547,13 @@ public class TeamService {
     }
 
     private StaffResponse mapToStaffResponse(User staff) {
-        Long activeTasks = incidentRepository.countActiveTasksByStaffId(staff.getId());
+        return mapToStaffResponse(staff, null);
+    }
+
+    private StaffResponse mapToStaffResponse(User staff, Long precomputedActiveTasks) {
+        Long activeTasks = precomputedActiveTasks != null
+                ? precomputedActiveTasks
+                : incidentRepository.countActiveTasksByStaffId(staff.getId());
 
         Long teamId = null;
         String teamName = null;

@@ -32,7 +32,7 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
   onChange,
   options = [],
   groups = [],
-  placeholder = 'Chọn một tùy chọn...',
+  placeholder = 'Chọn một mục...',
   searchable = false,
   searchPlaceholder = 'Tìm kiếm...',
   disabled = false,
@@ -222,7 +222,7 @@ export const SelectDropdown: React.FC<SelectDropdownProps> = ({
 
             {!hasItems && (
               <div className="py-4 text-center text-xs text-slate-400">
-                Không tìm thấy tùy chọn phù hợp
+                Không có kết quả phù hợp
               </div>
             )}
           </div>

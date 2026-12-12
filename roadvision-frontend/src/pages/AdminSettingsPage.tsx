@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useToast } from '../components/Toast';
+import { PageHeader } from '../components/ui/PageHeader';
+import { adminUserApi } from '../services/adminUserApi';
 import {
   Cpu,
   Layers,
@@ -89,9 +91,6 @@ const DEFAULT_CONFIG = {
   autoBackupSchedule: 'Hàng ngày (02:00 AM)',
 };
 
-const STORAGE_KEY = 'roadvision_system_settings';
-const CATEGORIES_STORAGE_KEY = 'roadvision_incident_categories';
-
 export const AdminSettingsPage: React.FC = () => {
   const toast = useToast();
 
@@ -99,21 +98,41 @@ export const AdminSettingsPage: React.FC = () => {
   const [config, setConfig] = useState(DEFAULT_CONFIG);
   const [categories, setCategories] = useState<IncidentCategoryItem[]>(DEFAULT_CATEGORIES);
   const [hasChanges, setHasChanges] = useState<boolean>(false);
+  const [loadingSettings, setLoadingSettings] = useState<boolean>(true);
+  const [savingSettings, setSavingSettings] = useState<boolean>(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [lastUpdatedInfo, setLastUpdatedInfo] = useState<string | null>(null);
 
-  // Load from localStorage on mount
+  // Tải cấu hình hệ thống thật từ Backend API
   useEffect(() => {
-    try {
-      const savedConfig = localStorage.getItem(STORAGE_KEY);
-      if (savedConfig) {
-        setConfig((prev) => ({ ...prev, ...JSON.parse(savedConfig) }));
-      }
-      const savedCats = localStorage.getItem(CATEGORIES_STORAGE_KEY);
-      if (savedCats) {
-        setCategories(JSON.parse(savedCats));
-      }
-    } catch {
-      // ignore
-    }
+    let cancelled = false;
+    setLoadingSettings(true);
+    setSyncError(null);
+    adminUserApi
+      .getSystemSettings()
+      .then((res) => {
+        if (cancelled) return;
+        if (res.config) {
+          setConfig((prev) => ({ ...prev, ...(res.config as Partial<typeof DEFAULT_CONFIG>) }));
+        }
+        if (Array.isArray(res.categories) && res.categories.length > 0) {
+          setCategories(res.categories as unknown as IncidentCategoryItem[]);
+        }
+        if (res.updatedAt) {
+          const dt = new Date(res.updatedAt).toLocaleString('vi-VN');
+          setLastUpdatedInfo(res.updatedByName ? `${dt} (${res.updatedByName})` : dt);
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setSyncError('Chưa tải được cấu hình từ máy chủ; đang hiển thị giá trị mặc định.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingSettings(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const updateConfig = <K extends keyof typeof DEFAULT_CONFIG>(key: K, value: (typeof DEFAULT_CONFIG)[K]) => {
@@ -142,33 +161,64 @@ export const AdminSettingsPage: React.FC = () => {
     setHasChanges(true);
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    setSavingSettings(true);
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
-      localStorage.setItem(CATEGORIES_STORAGE_KEY, JSON.stringify(categories));
+      const res = await adminUserApi.updateSystemSettings({
+        config: config as unknown as Record<string, unknown>,
+        categories: categories as unknown as Array<Record<string, unknown>>,
+      });
+      if (res.config) {
+        setConfig((prev) => ({ ...prev, ...(res.config as Partial<typeof DEFAULT_CONFIG>) }));
+      }
+      if (Array.isArray(res.categories)) {
+        setCategories(res.categories as unknown as IncidentCategoryItem[]);
+      }
+      if (res.updatedAt) {
+        const dt = new Date(res.updatedAt).toLocaleString('vi-VN');
+        setLastUpdatedInfo(res.updatedByName ? `${dt} (${res.updatedByName})` : dt);
+      }
+      setSyncError(null);
       setHasChanges(false);
-      toast.success('Đã lưu các thay đổi cài đặt hệ thống thành công!', 'Đã lưu cài đặt');
-    } catch {
-      toast.error('Không thể lưu cài đặt vào bộ nhớ trình duyệt', 'Lỗi');
+      toast.success('Đã lưu và đồng bộ cài đặt hệ thống lên cơ sở dữ liệu!', 'Đã lưu');
+    } catch (err: unknown) {
+      const msg =
+        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+        'Chưa thể lưu cài đặt lên máy chủ lúc này';
+      toast.error(msg, 'Chưa lưu được');
+    } finally {
+      setSavingSettings(false);
     }
   };
 
-  const handleReset = () => {
-    if (window.confirm('Bạn có chắc chắn muốn khôi phục toàn bộ cài đặt về mặc định ban đầu không?')) {
-      setConfig(DEFAULT_CONFIG);
-      setCategories(DEFAULT_CATEGORIES);
-      localStorage.removeItem(STORAGE_KEY);
-      localStorage.removeItem(CATEGORIES_STORAGE_KEY);
+  const handleReset = async () => {
+    if (!window.confirm('Bạn muốn đưa toàn bộ cài đặt về mặc định ban đầu không?')) {
+      return;
+    }
+    setSavingSettings(true);
+    try {
+      const res = await adminUserApi.resetSystemSettings();
+      setConfig({ ...DEFAULT_CONFIG, ...(res.config as Partial<typeof DEFAULT_CONFIG>) });
+      if (Array.isArray(res.categories)) {
+        setCategories(res.categories as unknown as IncidentCategoryItem[]);
+      } else {
+        setCategories(DEFAULT_CATEGORIES);
+      }
+      setSyncError(null);
       setHasChanges(false);
-      toast.info('Đã khôi phục toàn bộ cài đặt về mặc định ban đầu!', 'Khôi phục mặc định');
+      toast.info('Đã khôi phục cài đặt mặc định trên máy chủ!', 'Đã khôi phục');
+    } catch {
+      toast.error('Chưa thể khôi phục cài đặt mặc định lúc này', 'Lỗi');
+    } finally {
+      setSavingSettings(false);
     }
   };
 
   const menuItems = [
     {
       key: 'AI' as SettingsCategoryKey,
-      label: 'Cấu hình AI',
-      desc: 'Mô hình, ngưỡng tin cậy & quyền riêng tư',
+      label: 'Nhận diện ảnh (AI)',
+      desc: 'Độ chính xác & che mờ thông tin',
       icon: Cpu,
     },
     {
@@ -180,58 +230,66 @@ export const AdminSettingsPage: React.FC = () => {
     {
       key: 'DISPATCH_RULES' as SettingsCategoryKey,
       label: 'Quy tắc xử lý',
-      desc: 'Cam kết SLA, khảo sát & gợi ý GPS',
+      desc: 'Thời gian xử lý, khảo sát & gợi ý đội',
       icon: FileCheck2,
     },
     {
       key: 'NOTIFICATIONS' as SettingsCategoryKey,
       label: 'Thông báo',
-      desc: 'Kênh WebSocket, email công dân & hotline',
+      desc: 'Thông báo trực tiếp, email & tổng đài',
       icon: Bell,
     },
     {
       key: 'SECURITY' as SettingsCategoryKey,
       label: 'Bảo mật',
-      desc: 'Chế độ bảo trì, phiên làm việc & rate limit',
+      desc: 'Bảo trì, đăng nhập & chống gửi lặp',
       icon: Shield,
     },
     {
       key: 'SYSTEM_LOGS' as SettingsCategoryKey,
-      label: 'Nhật ký',
-      desc: 'Audit log, thời gian lưu & lịch sao lưu',
+      label: 'Nhật ký & sao lưu',
+      desc: 'Lịch sử thao tác & sao lưu dữ liệu',
       icon: FileText,
     },
   ];
 
   return (
-    <div className="p-4 md:p-6 max-w-6xl mx-auto space-y-6">
+    <div className="flex flex-col gap-5">
       {/* ========================================================= */}
       {/* 1. PHÍA TRÊN: TIÊU ĐỀ, MÔ TẢ VÀ TRẠNG THÁI CẤU HÌNH      */}
       {/* ========================================================= */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-5 md:p-6 shadow-xs transition-shadow">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 border border-blue-200 flex items-center justify-center shrink-0">
-                <Sliders className="w-4 h-4" />
-              </div>
-              <h1 className="text-xl md:text-2xl font-bold text-slate-900 tracking-tight">
-                Cài đặt hệ thống
-              </h1>
-            </div>
-            <p className="text-xs text-slate-500 max-w-2xl leading-relaxed">
-              Quản lý cấu hình vận hành, thuật toán AI, danh mục sự cố, quy tắc xử lý, thông báo và bảo mật.
-            </p>
-          </div>
-
-          <div className="shrink-0">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80 shadow-2xs whitespace-nowrap">
-              <span className="w-2 h-2 rounded-full bg-emerald-600 animate-pulse" />
-              Đang áp dụng
-            </span>
-          </div>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Thiết lập hệ thống"
+        eyebrowIcon={<Sliders className="w-4 h-4 text-blue-600" />}
+        eyebrowClassName="text-blue-700"
+        title="Cài đặt hệ thống"
+        description="Điều chỉnh cách nhận diện ảnh, loại sự cố, thời gian xử lý, thông báo và bảo mật cho toàn hệ thống."
+        rightContent={
+          <span
+            title={lastUpdatedInfo ? `Cập nhật gần nhất: ${lastUpdatedInfo}` : undefined}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border shadow-2xs whitespace-nowrap ${
+              syncError
+                ? 'bg-rose-50 text-rose-700 border-rose-200/80'
+                : loadingSettings || savingSettings
+                  ? 'bg-blue-50 text-blue-700 border-blue-200/80'
+                  : 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
+            }`}
+          >
+            <span
+              className={`w-2 h-2 rounded-full ${
+                syncError ? 'bg-rose-500' : loadingSettings || savingSettings ? 'bg-blue-500 animate-pulse' : 'bg-emerald-600'
+              }`}
+            />
+            {syncError
+              ? 'Lỗi đồng bộ máy chủ'
+              : savingSettings
+                ? 'Đang lưu...'
+                : loadingSettings
+                  ? 'Đang tải cấu hình...'
+                  : 'Đã đồng bộ máy chủ'}
+          </span>
+        }
+      />
 
       {/* ========================================================= */}
       {/* 2. THÂN CHÍNH: BÊN TRÁI LÀ MENU, BÊN PHẢI LÀ NỘI DUNG     */}
@@ -284,10 +342,10 @@ export const AdminSettingsPage: React.FC = () => {
               <div className="border-b border-slate-100 pb-3">
                 <div className="flex items-center gap-2">
                   <Cpu className="w-5 h-5 text-purple-600" />
-                  <h2 className="text-base font-bold text-slate-800">Cấu hình AI</h2>
+                  <h2 className="text-base font-bold text-slate-800">Nhận diện ảnh (AI)</h2>
                 </div>
                 <p className="text-xs text-slate-500 mt-1">
-                  Các tham số vận hành thuật toán nhận diện và xử lý thị giác máy tính.
+                  Điều chỉnh độ nhạy nhận diện ảnh hư hỏng và bảo vệ quyền riêng tư.
                 </p>
               </div>
 
@@ -299,9 +357,9 @@ export const AdminSettingsPage: React.FC = () => {
                     <div className="flex items-center gap-1.5">
                       <Sparkles className="w-4 h-4 text-purple-600 shrink-0" />
                       <label className="text-xs font-bold text-slate-800">
-                        Ngưỡng tin cậy AI tối thiểu (Confidence)
+                        Độ tin cậy nhận diện tối thiểu
                       </label>
-                      <div className="group relative cursor-pointer" title="Phát hiện có độ tin cậy thấp hơn ngưỡng này sẽ không được tự động gắn cờ duyệt.">
+                      <div className="group relative cursor-pointer" title="Ảnh có độ chính xác thấp hơn mức này sẽ cần người kiểm tra lại.">
                         <HelpCircle className="w-3.5 h-3.5 text-slate-400 group-hover:text-blue-600" />
                       </div>
                     </div>
@@ -371,9 +429,9 @@ export const AdminSettingsPage: React.FC = () => {
                     <div className="flex items-center gap-1.5">
                       <Navigation className="w-4 h-4 text-blue-600 shrink-0" />
                       <label className="text-xs font-bold text-slate-800">
-                        Bán kính quét trùng lặp vị trí GPS
+                        Bán kính kiểm tra báo cáo trùng vị trí
                       </label>
-                      <div className="group relative cursor-pointer" title="Khoảng cách tối đa (mét) để hệ thống tự động cảnh báo sự cố trùng lặp vị trí lân cận.">
+                      <div className="group relative cursor-pointer" title="Khoảng cách tối đa (mét) để hệ thống nhận biết hai báo cáo gần nhau.">
                         <HelpCircle className="w-3.5 h-3.5 text-slate-400 group-hover:text-blue-600" />
                       </div>
                     </div>
@@ -448,7 +506,7 @@ export const AdminSettingsPage: React.FC = () => {
                     <div>
                       <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                         <span>Tự động che mờ khuôn mặt và biển số xe</span>
-                        <span className="group relative cursor-pointer" title="Thuật toán bảo vệ quyền riêng tư người đi đường trước khi công khai hình ảnh hiện trường.">
+                        <span className="group relative cursor-pointer" title="Che mờ khuôn mặt và biển số xe trước khi hiển thị ảnh lên bản đồ.">
                           <HelpCircle className="w-3.5 h-3.5 text-slate-400 group-hover:text-blue-600" />
                         </span>
                       </div>
@@ -481,13 +539,13 @@ export const AdminSettingsPage: React.FC = () => {
                     </div>
                     <div>
                       <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                        <span>Tự động phân tích AI ngay khi gửi ảnh</span>
-                        <span className="group relative cursor-pointer" title="Kích hoạt nhận diện vật thể và phân loại tự động ngay trong luồng tiếp nhận sự cố.">
+                        <span>Tự động nhận diện ảnh ngay khi gửi lên</span>
+                        <span className="group relative cursor-pointer" title="Tự động nhận biết loại hư hỏng ngay khi ảnh được tải lên.">
                           <HelpCircle className="w-3.5 h-3.5 text-slate-400 group-hover:text-blue-600" />
                         </span>
                       </div>
                       <div className="text-[11px] text-slate-400 mt-0.5">
-                        Chạy mô hình suy luận bounding box tức thì khi công dân tải ảnh hiện trường lên.
+                        Tự động phân tích và khoanh vùng hư hỏng ngay khi người dân tải ảnh lên.
                       </div>
                     </div>
                   </div>
@@ -514,13 +572,13 @@ export const AdminSettingsPage: React.FC = () => {
                     </div>
                     <div>
                       <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                        <span>Tự động phân loại mức độ khẩn cấp (Severity)</span>
-                        <span className="group relative cursor-pointer" title="AI tự ước lượng diện tích hư hỏng so với lòng đường để gắn mức ưu tiên Critical/Major.">
+                        <span>Tự động đánh giá mức độ nghiêm trọng</span>
+                        <span className="group relative cursor-pointer" title="Hệ thống ước lượng mức độ hư hỏng để gợi ý ưu tiên xử lý.">
                           <HelpCircle className="w-3.5 h-3.5 text-slate-400 group-hover:text-blue-600" />
                         </span>
                       </div>
                       <div className="text-[11px] text-slate-400 mt-0.5">
-                        Hệ thống tự động nâng cờ khẩn cấp đối với ổ gà sâu hoặc sự cố ngập úng nguy hiểm.
+                        Tự động đánh dấu khẩn cấp với ổ gà lớn hoặc điểm ngập sâu nguy hiểm.
                       </div>
                     </div>
                   </div>
@@ -594,10 +652,10 @@ export const AdminSettingsPage: React.FC = () => {
                             onChange={(e) => handleChangeCategorySeverity(cat.code, e.target.value as any)}
                             className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-xs font-semibold cursor-pointer"
                           >
-                            <option value="LOW">Thấp (Low)</option>
-                            <option value="MEDIUM">Trung bình (Medium)</option>
-                            <option value="HIGH">Cao (High)</option>
-                            <option value="CRITICAL">Khẩn cấp (Critical)</option>
+                            <option value="LOW">Thấp</option>
+                            <option value="MEDIUM">Trung bình</option>
+                            <option value="HIGH">Cao</option>
+                            <option value="CRITICAL">Khẩn cấp</option>
                           </select>
                         </td>
                         <td className="py-3 px-4">
@@ -632,7 +690,7 @@ export const AdminSettingsPage: React.FC = () => {
                   <h2 className="text-base font-bold text-slate-800">Quy tắc xử lý</h2>
                 </div>
                 <p className="text-xs text-slate-500 mt-1">
-                  Thiết lập thời hạn cam kết SLA và quy trình phối hợp giữa các tổ đội.
+                  Thiết lập thời gian xử lý mục tiêu và cách phân công giữa các đội.
                 </p>
               </div>
 
@@ -640,7 +698,7 @@ export const AdminSettingsPage: React.FC = () => {
                 <div className="p-4 rounded-xl bg-slate-50/70 border border-slate-200/80 space-y-2">
                   <div className="flex items-center gap-1.5">
                     <Clock className="w-4 h-4 text-rose-600 shrink-0" />
-                    <label className="text-xs font-bold text-slate-800">Thời hạn SLA khẩn cấp</label>
+                    <label className="text-xs font-bold text-slate-800">Thời gian xử lý khẩn cấp</label>
                   </div>
                   <div className="flex items-center gap-2">
                     <input
@@ -653,13 +711,13 @@ export const AdminSettingsPage: React.FC = () => {
                     />
                     <span className="text-xs text-slate-600">giờ (sự cố cấp bách)</span>
                   </div>
-                  <p className="text-[11px] text-slate-400">Thời gian tối đa phải tiếp nhận sự cố nguy hiểm.</p>
+                  <p className="text-[11px] text-slate-400">Thời gian tối đa cần tiếp nhận và xử lý sự cố nguy hiểm.</p>
                 </div>
 
                 <div className="p-4 rounded-xl bg-slate-50/70 border border-slate-200/80 space-y-2">
                   <div className="flex items-center gap-1.5">
                     <Clock className="w-4 h-4 text-blue-600 shrink-0" />
-                    <label className="text-xs font-bold text-slate-800">Thời hạn SLA tiêu chuẩn</label>
+                    <label className="text-xs font-bold text-slate-800">Thời gian xử lý thông thường</label>
                   </div>
                   <div className="flex items-center gap-2">
                     <input
@@ -672,13 +730,13 @@ export const AdminSettingsPage: React.FC = () => {
                     />
                     <span className="text-xs text-slate-600">giờ (sự cố thông thường)</span>
                   </div>
-                  <p className="text-[11px] text-slate-400">Thời hạn xử lý hoàn tất cho các hư hỏng vừa và nhỏ.</p>
+                  <p className="text-[11px] text-slate-400">Thời gian dự kiến hoàn thành với các hư hỏng vừa và nhỏ.</p>
                 </div>
 
                 <div className="p-4 rounded-xl bg-slate-50/70 border border-slate-200/80 space-y-2 sm:col-span-2">
                   <div className="flex items-center gap-1.5">
                     <RotateCcw className="w-4 h-4 text-amber-600 shrink-0" />
-                    <label className="text-xs font-bold text-slate-800">Số lần yêu cầu thi công lại tối đa</label>
+                    <label className="text-xs font-bold text-slate-800">Số lần yêu cầu sửa lại tối đa</label>
                   </div>
                   <div className="flex items-center gap-2">
                     <input
@@ -691,7 +749,7 @@ export const AdminSettingsPage: React.FC = () => {
                     />
                     <span className="text-xs text-slate-600">lần làm lại hiện trường</span>
                   </div>
-                  <p className="text-[11px] text-slate-400">Nếu quá số lần này, sự cố sẽ chuyển sang đình chỉ để thẩm tra.</p>
+                  <p className="text-[11px] text-slate-400">Nếu vượt quá số lần này, sự cố sẽ được đưa lên quản trị viên xem xét trực tiếp.</p>
                 </div>
               </div>
 
@@ -703,9 +761,9 @@ export const AdminSettingsPage: React.FC = () => {
                       <Navigation className="w-4 h-4" />
                     </div>
                     <div>
-                      <div className="text-xs font-bold text-slate-800">Tự động gợi ý Tổ đội theo GPS gần nhất</div>
+                      <div className="text-xs font-bold text-slate-800">Tự động gợi ý đội gần nhất</div>
                       <div className="text-[11px] text-slate-400 mt-0.5">
-                        Tính khoảng cách đường bộ km để đề xuất tổ đội phụ trách phù hợp trên bảng điều phối.
+                        Tính khoảng cách từ trụ sở đến sự cố để gợi ý đội gần nhất khi điều phối.
                       </div>
                     </div>
                   </div>
@@ -731,9 +789,9 @@ export const AdminSettingsPage: React.FC = () => {
                       <HardHat className="w-4 h-4" />
                     </div>
                     <div>
-                      <div className="text-xs font-bold text-slate-800">Cho phép giao thẳng Tổ thi công</div>
+                      <div className="text-xs font-bold text-slate-800">Cho phép giao thẳng đội thi công</div>
                       <div className="text-[11px] text-slate-400 mt-0.5">
-                        Bỏ qua bước khảo sát đo đạc đối với các sự cố khẩn cấp hoặc kích thước đã rõ ràng.
+                        Có thể bỏ qua bước khảo sát khi sự cố cần sửa gấp hoặc đã nhìn rõ từ ảnh.
                       </div>
                     </div>
                   </div>
@@ -775,7 +833,7 @@ export const AdminSettingsPage: React.FC = () => {
                 <div className="p-4 rounded-xl bg-slate-50/70 border border-slate-200/80 space-y-1.5">
                   <div className="flex items-center gap-1.5">
                     <Phone className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <label className="text-xs font-bold text-slate-800">Đường dây nóng (Hotline)</label>
+                    <label className="text-xs font-bold text-slate-800">Số tổng đài hỗ trợ</label>
                   </div>
                   <input
                     type="text"
@@ -783,13 +841,13 @@ export const AdminSettingsPage: React.FC = () => {
                     onChange={(e) => updateConfig('supportHotline', e.target.value)}
                     className="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-slate-800 shadow-2xs focus:ring-2 focus:ring-blue-400 focus:outline-none"
                   />
-                  <p className="text-[11px] text-slate-400">Số tổng đài được hiển thị cho người dân liên hệ khẩn cấp.</p>
+                  <p className="text-[11px] text-slate-400">Số tổng đài hiển thị để người dân liên hệ khi cần gấp.</p>
                 </div>
 
                 <div className="p-4 rounded-xl bg-slate-50/70 border border-slate-200/80 space-y-1.5">
                   <div className="flex items-center gap-1.5">
                     <Mail className="w-4 h-4 text-blue-600 shrink-0" />
-                    <label className="text-xs font-bold text-slate-800">Email hệ thống gửi thông báo</label>
+                    <label className="text-xs font-bold text-slate-800">Email gửi thông báo</label>
                   </div>
                   <input
                     type="email"
@@ -797,7 +855,7 @@ export const AdminSettingsPage: React.FC = () => {
                     onChange={(e) => updateConfig('notificationEmailSender', e.target.value)}
                     className="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-xs font-mono font-semibold text-slate-800 shadow-2xs focus:ring-2 focus:ring-blue-400 focus:outline-none"
                   />
-                  <p className="text-[11px] text-slate-400">Hòm thư dùng để gửi thông báo nghiệm thu cho người dân.</p>
+                  <p className="text-[11px] text-slate-400">Địa chỉ email dùng để gửi kết quả xử lý cho người dân.</p>
                 </div>
               </div>
 
@@ -809,9 +867,9 @@ export const AdminSettingsPage: React.FC = () => {
                       <Radio className="w-4 h-4" />
                     </div>
                     <div>
-                      <div className="text-xs font-bold text-slate-800">Thông báo đẩy thời gian thực WebSocket</div>
+                      <div className="text-xs font-bold text-slate-800">Thông báo trực tiếp ngay trên màn hình</div>
                       <div className="text-[11px] text-slate-400 mt-0.5">
-                        Rung chuông và cập nhật bảng hàng đợi ngay khi có sự cố mới phát sinh.
+                        Báo chuông và cập nhật danh sách ngay khi có sự cố mới.
                       </div>
                     </div>
                   </div>
@@ -837,9 +895,9 @@ export const AdminSettingsPage: React.FC = () => {
                       <Send className="w-4 h-4" />
                     </div>
                     <div>
-                      <div className="text-xs font-bold text-slate-800">Gửi email cho công dân khi nghiệm thu hoàn tất</div>
+                      <div className="text-xs font-bold text-slate-800">Gửi email cho người dân khi sửa xong</div>
                       <div className="text-[11px] text-slate-400 mt-0.5">
-                        Gửi thư kèm ảnh trước và sau khi thi công cho người báo cáo kiểm tra kết quả.
+                        Gửi email kèm ảnh trước và sau khi sửa để người báo xem kết quả.
                       </div>
                     </div>
                   </div>
@@ -865,9 +923,9 @@ export const AdminSettingsPage: React.FC = () => {
                       <CloudRain className="w-4 h-4" />
                     </div>
                     <div>
-                      <div className="text-xs font-bold text-slate-800">Cảnh báo thời tiết xấu & mưa ngập</div>
+                      <div className="text-xs font-bold text-slate-800">Cảnh báo mưa bão & ngập lụt</div>
                       <div className="text-[11px] text-slate-400 mt-0.5">
-                        Tự động hiển thị banner lưu ý trên bản đồ khi dự báo thời tiết có bão lũ.
+                        Hiển thị thông báo lưu ý trên bản đồ khi có mưa bão hoặc ngập nặng.
                       </div>
                     </div>
                   </div>
@@ -920,7 +978,7 @@ export const AdminSettingsPage: React.FC = () => {
                     </div>
                     <div>
                       <div className="text-xs font-bold text-slate-800 flex items-center gap-2">
-                        <span>Chế độ bảo trì hệ thống (Maintenance Mode)</span>
+                        <span>Chế độ bảo trì hệ thống</span>
                         <span
                           className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                             config.maintenanceMode
@@ -932,7 +990,7 @@ export const AdminSettingsPage: React.FC = () => {
                         </span>
                       </div>
                       <div className="text-[11px] text-slate-500 mt-0.5">
-                        Tạm dừng nhận phản ánh mới để nâng cấp cơ sở dữ liệu định kỳ.
+                        Tạm ngưng nhận báo cáo mới trong lúc nâng cấp hoặc sửa chữa hệ thống.
                       </div>
                     </div>
                   </div>
@@ -986,9 +1044,9 @@ export const AdminSettingsPage: React.FC = () => {
                       <ShieldAlert className="w-4 h-4" />
                     </div>
                     <div>
-                      <div className="text-xs font-bold text-slate-800">Giới hạn tần suất gửi báo cáo (Rate-limiting)</div>
+                      <div className="text-xs font-bold text-slate-800">Giới hạn gửi báo cáo liên tục</div>
                       <div className="text-[11px] text-slate-400 mt-0.5">
-                        Chặn hành vi spam gửi phản ánh liên tục từ cùng một IP hoặc tài khoản.
+                        Hạn chế gửi quá nhiều báo cáo giống nhau liên tục trong thời gian ngắn.
                       </div>
                     </div>
                   </div>
@@ -1019,10 +1077,10 @@ export const AdminSettingsPage: React.FC = () => {
               <div className="border-b border-slate-100 pb-3">
                 <div className="flex items-center gap-2">
                   <FileText className="w-5 h-5 text-slate-700" />
-                  <h2 className="text-base font-bold text-slate-800">Nhật ký</h2>
+                  <h2 className="text-base font-bold text-slate-800">Nhật ký & sao lưu</h2>
                 </div>
                 <p className="text-xs text-slate-500 mt-1">
-                  Cấu hình lưu trữ nhật ký thao tác và lịch sao lưu dữ liệu.
+                  Cấu hình lưu trữ lịch sử thao tác và lịch sao lưu dữ liệu.
                 </p>
               </div>
 
@@ -1034,9 +1092,9 @@ export const AdminSettingsPage: React.FC = () => {
                       <FileCheck2 className="w-4 h-4" />
                     </div>
                     <div>
-                      <div className="text-xs font-bold text-slate-800">Ghi nhật ký kiểm toán hành vi (Audit log)</div>
+                      <div className="text-xs font-bold text-slate-800">Lưu lịch sử thao tác quản trị</div>
                       <div className="text-[11px] text-slate-400 mt-0.5">
-                        Lưu lại thao tác duyệt, phân công và nghiệm thu của cán bộ điều phối.
+                        Ghi lại các bước duyệt, phân công và nghiệm thu để dễ kiểm tra khi cần.
                       </div>
                     </div>
                   </div>
@@ -1065,7 +1123,7 @@ export const AdminSettingsPage: React.FC = () => {
                     <div>
                       <div className="text-xs font-bold text-slate-800">Thời gian lưu trữ nhật ký</div>
                       <div className="text-[11px] text-slate-400 mt-0.5">
-                        Tự động dọn dẹp các bản ghi log cũ hơn thời gian này để tối ưu dung lượng.
+                        Tự động xóa bớt lịch sử cũ hơn số ngày này để tiết kiệm dung lượng.
                       </div>
                     </div>
                   </div>
@@ -1092,7 +1150,7 @@ export const AdminSettingsPage: React.FC = () => {
                     <div>
                       <div className="text-xs font-bold text-slate-800">Lịch sao lưu dữ liệu tự động</div>
                       <div className="text-[11px] text-slate-400 mt-0.5">
-                        Khung giờ hệ thống tự động backup cơ sở dữ liệu quốc gia.
+                        Khung giờ hệ thống tự động sao lưu dữ liệu.
                       </div>
                     </div>
                   </div>

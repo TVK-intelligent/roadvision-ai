@@ -44,7 +44,15 @@ public class GeminiChatService {
     private final UserRepository userRepository;
     private final TeamRepository teamRepository;
     private final ObjectMapper objectMapper = new ObjectMapper();
-    private final RestTemplate restTemplate = new RestTemplate();
+    private final RestTemplate restTemplate = createRestTemplateWithTimeout();
+
+    private static RestTemplate createRestTemplateWithTimeout() {
+        org.springframework.http.client.SimpleClientHttpRequestFactory factory =
+                new org.springframework.http.client.SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(5_000);
+        factory.setReadTimeout(15_000);
+        return new RestTemplate(factory);
+    }
 
     @Value("${roadvision.gemini.api-key:}")
     private String geminiApiKey;
@@ -1379,7 +1387,7 @@ public class GeminiChatService {
 
     private String callGeminiApi(String apiKey, String userMessage, List<AiChatRequest.ChatMessage> history, String ragContext) {
         try {
-            String url = "https://generativelanguage.googleapis.com/v1beta/models/" + geminiModel + ":generateContent?key=" + apiKey;
+            String url = "https://generativelanguage.googleapis.com/v1beta/models/" + geminiModel + ":generateContent";
 
             Map<String, Object> requestBody = new HashMap<>();
             Map<String, Object> systemInstruction = new HashMap<>();
@@ -1415,6 +1423,7 @@ public class GeminiChatService {
 
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.set("x-goog-api-key", apiKey);
 
             HttpEntity<Map<String, Object>> entity = new HttpEntity<>(requestBody, headers);
             ResponseEntity<String> response = restTemplate.postForEntity(url, entity, String.class);

@@ -1,406 +1,307 @@
-import React, { useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import React, { useState, useRef, useEffect } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useNotifications } from '../context/NotificationContext';
 import {
   Shield,
+  LayoutDashboard,
   Map,
-  UserCircle,
+  PlusCircle,
+  ClipboardList,
+  MessageSquareHeart,
+  Trophy,
+  BookOpen,
+  Bell,
   LogIn,
   LogOut,
-  Wrench,
-  ShieldAlert,
-  FileText,
-  PlusCircle,
+  ChevronDown,
   Menu,
   X,
-  ChevronRight,
-  Video,
-  BarChart3,
-  Users,
-  Compass,
-  HardHat,
+  Star,
+  Repeat,
+  UserCog,
 } from 'lucide-react';
 import { AuthModal } from './AuthModal';
+import { AccountProfileModal } from './AccountProfileModal';
 
 export const Navbar: React.FC = () => {
   const location = useLocation();
+  const navigate = useNavigate();
   const { user, logout } = useAuth();
+  const { unreadCount } = useNotifications();
+
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
+  const [isProfileModalOpen, setIsProfileModalOpen] = useState<boolean>(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
+  const [isUserMenuOpen, setIsUserMenuOpen] = useState<boolean>(false);
+  const userMenuRef = useRef<HTMLDivElement>(null);
 
-  const isActive = (path: string) => location.pathname === path;
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+        setIsUserMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
-  const getRoleBadge = (role?: string) => {
-    switch (role) {
-      case 'ROLE_ADMIN':
-        return {
-          label: 'Quản trị viên',
-          className: 'bg-rose-50 text-rose-700 border border-rose-200',
-        };
-      case 'ROLE_STAFF':
-        return {
-          label: 'Kỹ thuật viên',
-          className: 'bg-amber-50 text-amber-700 border border-amber-200',
-        };
-      case 'ROLE_CITIZEN':
-        return {
-          label: 'Người dân',
-          className: 'bg-blue-50 text-blue-700 border border-blue-200',
-        };
-      default:
-        return {
-          label: 'Khách',
-          className: 'bg-slate-100 text-slate-600 border border-slate-200',
-        };
-    }
-  };
+  const isActive = (path: string) =>
+    path === '/' ? location.pathname === '/' : location.pathname.startsWith(path);
+
+  const navLinkClass = (path: string) =>
+    `px-3 py-2 rounded-lg text-[13px] font-medium transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
+      isActive(path)
+        ? 'bg-blue-50 text-blue-700 font-semibold'
+        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
+    }`;
 
   const closeMobile = () => setIsMobileMenuOpen(false);
 
-  const navLinkClass = (path: string) =>
-    `px-3 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 ${
-      isActive(path)
-        ? 'bg-slate-100 text-slate-900 font-semibold'
-        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-    }`;
+  const handleLogout = () => {
+    setIsUserMenuOpen(false);
+    setIsMobileMenuOpen(false);
+    logout();
+    navigate('/');
+  };
 
   return (
     <>
-      <header className="fixed top-0 left-0 right-0 h-14 z-50 bg-white border-b border-slate-200 px-4 lg:px-6 flex items-center justify-between">
-        {/* 1. Logo & Thương hiệu */}
-        <div className="flex items-center gap-6">
-          <Link to="/" className="flex items-center gap-2.5">
-            <div className="w-7 h-7 rounded-md bg-blue-600 text-white flex items-center justify-center font-bold">
-              <Shield className="w-4 h-4" />
+      <header className="sticky top-0 z-30 h-16 bg-white/95 backdrop-blur-md border-b border-slate-200/90 shadow-2xs">
+        <div className="max-w-7xl mx-auto h-full px-4 md:px-6 flex items-center justify-between gap-3">
+          {/* 1. Logo thương hiệu */}
+          <Link to="/" className="flex items-center gap-2.5 shrink-0 group">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center shadow-sm shadow-blue-600/20 group-hover:scale-105 transition-transform">
+              <Shield className="w-4.5 h-4.5" />
             </div>
-            <div className="flex flex-col">
-              <span className="font-semibold text-base text-slate-900 leading-tight">
-                RoadVision
-              </span>
-              <span className="text-[10px] text-slate-500 font-medium">
-                Quản lý Hạ tầng Giao thông
+            <div className="flex flex-col leading-none">
+              <span className="font-bold text-sm tracking-tight text-slate-900">ROADVISION</span>
+              <span className="text-[10px] text-slate-500 font-medium mt-0.5">
+                Cổng phản ánh đường bộ
               </span>
             </div>
           </Link>
 
-          {/* 2. Menu Điều Hướng chuyên nghiệp, đồng bộ màu sắc */}
-          <nav className="hidden md:flex items-center gap-1">
+          {/* 2. Menu điều hướng ngang (Desktop) */}
+          <nav className="hidden lg:flex items-center gap-1">
             <Link to="/" className={navLinkClass('/')}>
-              Tổng quan
-            </Link>
-
-            <Link to="/report" className={navLinkClass('/report')}>
-              <PlusCircle className="w-3.5 h-3.5 text-slate-500" />
-              <span>Báo sự cố</span>
+              <LayoutDashboard className="w-3.5 h-3.5" />
+              <span>Trang chủ</span>
             </Link>
 
             <Link to="/map" className={navLinkClass('/map')}>
-              <Map className="w-3.5 h-3.5 text-slate-500" />
-              <span>Bản đồ GIS</span>
+              <Map className="w-3.5 h-3.5" />
+              <span>Bản đồ sự cố</span>
             </Link>
 
-            {/* Phân quyền người dân / admin */}
-            {(user?.role === 'ROLE_CITIZEN' || user?.role === 'ROLE_ADMIN') && (
-              <Link to="/my-reports" className={navLinkClass('/my-reports')}>
-                <FileText className="w-3.5 h-3.5 text-slate-500" />
-                <span>{user?.role === 'ROLE_ADMIN' ? 'Hồ sơ phản ánh' : 'Lịch sử phản ánh'}</span>
+            {user?.role === 'ROLE_CITIZEN' && (
+              <>
+                <Link to="/my-reports" className={navLinkClass('/my-reports')}>
+                  <ClipboardList className="w-3.5 h-3.5" />
+                  <span>Phản ánh của tôi</span>
+                </Link>
+                <Link to="/feedback" className={navLinkClass('/feedback')}>
+                  <MessageSquareHeart className="w-3.5 h-3.5" />
+                  <span>Đánh giá</span>
+                </Link>
+              </>
+            )}
+
+            <Link to="/leaderboard" className={navLinkClass('/leaderboard')}>
+              <Trophy className="w-3.5 h-3.5" />
+              <span>Bảng xếp hạng</span>
+            </Link>
+
+            <Link to="/photo-guide" className={navLinkClass('/photo-guide')}>
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>Hướng dẫn</span>
+            </Link>
+          </nav>
+
+          {/* 3. Hành động & Tài khoản (Phải) */}
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            {/* CTA chính: Báo sự cố */}
+            <Link
+              to="/report"
+              className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all shadow-xs whitespace-nowrap ${
+                isActive('/report')
+                  ? 'bg-blue-700 text-white'
+                  : 'bg-blue-600 hover:bg-blue-700 text-white'
+              }`}
+            >
+              <PlusCircle className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Báo sự cố</span>
+              <span className="sm:hidden">Báo mới</span>
+            </Link>
+
+            {/* Chuông thông báo (khi đã đăng nhập) */}
+            {user && (
+              <Link
+                to="/notifications"
+                className={`relative w-9 h-9 rounded-lg border flex items-center justify-center transition-colors ${
+                  isActive('/notifications')
+                    ? 'bg-blue-50 border-blue-200 text-blue-700'
+                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                }`}
+                title="Thông báo"
+              >
+                <Bell className="w-4 h-4" />
+                {unreadCount > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center leading-none shadow-xs">
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </span>
+                )}
               </Link>
             )}
 
-            {/* Phân quyền kỹ thuật viên / admin */}
-            {(user?.role === 'ROLE_STAFF' || user?.role === 'ROLE_ADMIN') && (
-              <>
-                <Link to="/inspection-tasks" className={navLinkClass('/inspection-tasks')}>
-                  <Compass className="w-3.5 h-3.5 text-slate-500" />
-                  <span>Khảo sát</span>
-                </Link>
-                <Link to="/construction-tasks" className={navLinkClass('/construction-tasks')}>
-                  <HardHat className="w-3.5 h-3.5 text-slate-500" />
-                  <span>Thi công</span>
-                </Link>
-              </>
-            )}
-
-            {/* Phân quyền Admin duy nhất */}
-            {user?.role === 'ROLE_ADMIN' && (
-              <>
-                <Link to="/dispatch" className={navLinkClass('/dispatch')}>
-                  <ShieldAlert className="w-3.5 h-3.5 text-slate-500" />
-                  <span>Điều phối</span>
-                </Link>
-                <Link
-                  to="/analytics"
-                  className={navLinkClass('/analytics')}
+            {/* Menu tài khoản hoặc nút Đăng nhập */}
+            {user ? (
+              <div ref={userMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setIsUserMenuOpen((prev) => !prev)}
+                  className="flex items-center gap-2 pl-1.5 pr-2.5 py-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 transition-colors cursor-pointer"
                 >
-                  <BarChart3 className="w-3.5 h-3.5 text-slate-500" />
-                  <span>Báo cáo KPI</span>
-                </Link>
-                <Link
-                  to="/admin/teams"
-                  className={navLinkClass('/admin/teams')}
-                >
-                  <Users className="w-3.5 h-3.5 text-slate-500" />
-                  <span>Tổ đội & Nhân sự</span>
-                </Link>
-              </>
-            )}
-          </nav>
-        </div>
-
-        {/* 3. Khối Bên Phải: Tài khoản */}
-        <div className="flex items-center gap-3">
-          {/* Hồ Sơ Tài Khoản */}
-          {user ? (
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setIsAuthModalOpen(true)}
-                className="flex items-center gap-2 text-left p-1 rounded-md hover:bg-slate-100 transition-colors"
-                title="Thông tin tài khoản"
-              >
-                <div className="w-7 h-7 rounded-md bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-700 font-semibold text-xs">
-                  {user.fullName ? user.fullName.charAt(0).toUpperCase() : <UserCircle className="w-4 h-4" />}
-                </div>
-                <div className="hidden sm:flex flex-col">
-                  <span className="text-xs font-medium text-slate-900 leading-tight truncate max-w-[130px]">
-                    {user.fullName || 'Người dùng'}
-                  </span>
-                  <div className="flex items-center gap-1 mt-0.5">
-                    <span className={`text-[10px] font-medium px-1.5 py-0.2 rounded ${getRoleBadge(user.role).className}`}>
-                      {getRoleBadge(user.role).label}
+                  <div className="w-7 h-7 rounded-lg bg-blue-600 text-white font-bold text-xs flex items-center justify-center shrink-0">
+                    {user.fullName?.charAt(0).toUpperCase() || 'U'}
+                  </div>
+                  <div className="hidden md:flex flex-col items-start leading-tight max-w-[130px]">
+                    <span className="text-xs font-semibold text-slate-900 truncate w-full">
+                      {user.fullName}
+                    </span>
+                    <span className="text-[10px] font-semibold text-amber-600 inline-flex items-center gap-0.5">
+                      <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-500" />
+                      {user.reputationScore ?? 50} điểm
                     </span>
                   </div>
-                </div>
-              </button>
-
-              <button
-                onClick={logout}
-                title="Đăng xuất khỏi hệ thống"
-                className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
-            </div>
-          ) : (
-            <button
-              onClick={() => setIsAuthModalOpen(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-blue-600 text-white hover:bg-blue-700 text-xs font-medium transition-colors"
-            >
-              <LogIn className="w-3.5 h-3.5" />
-              <span>Đăng nhập</span>
-            </button>
-          )}
-
-          {/* Nút Hamburger Mở Mobile Menu */}
-          <button
-            onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-            className="md:hidden p-1.5 rounded-md text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors"
-            aria-label="Mở menu điều hướng"
-          >
-            {isMobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-          </button>
-        </div>
-      </header>
-
-      {/* Mobile Drawer */}
-      {isMobileMenuOpen && (
-        <div className="fixed inset-0 z-50 md:hidden flex">
-          <div
-            className="fixed inset-0 bg-slate-900/40 transition-opacity"
-            onClick={closeMobile}
-          ></div>
-
-          <div className="relative ml-auto w-4/5 max-w-sm bg-white h-full shadow-xl p-5 flex flex-col justify-between z-50">
-            <div className="flex flex-col gap-4">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-                <div className="flex items-center gap-2">
-                  <div className="w-6 h-6 rounded-md bg-blue-600 text-white flex items-center justify-center font-bold">
-                    <Shield className="w-3.5 h-3.5" />
-                  </div>
-                  <span className="font-semibold text-sm text-slate-900">RoadVision</span>
-                </div>
-                <button onClick={closeMobile} className="p-1 rounded-md text-slate-400 hover:text-slate-700">
-                  <X className="w-5 h-5" />
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 hidden sm:block" />
                 </button>
-              </div>
 
-              {user && (
-                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-md bg-blue-100 text-blue-700 flex items-center justify-center font-semibold text-xs">
-                    {user.fullName ? user.fullName.charAt(0).toUpperCase() : 'U'}
-                  </div>
-                  <div className="flex flex-col">
-                    <span className="text-xs font-semibold text-slate-900">{user.fullName}</span>
-                    <span className={`text-[10px] font-medium px-1.5 py-0.2 rounded w-fit mt-0.5 ${getRoleBadge(user.role).className}`}>
-                      {getRoleBadge(user.role).label}
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              <nav className="flex flex-col gap-1">
-                <Link
-                  to="/"
-                  onClick={closeMobile}
-                  className={`flex items-center justify-between p-2.5 rounded-md text-xs font-medium ${
-                    isActive('/') ? 'bg-slate-100 text-slate-900 font-semibold' : 'text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <span>Tổng quan</span>
-                  <ChevronRight className="w-4 h-4 text-slate-400" />
-                </Link>
-
-                <Link
-                  to="/report"
-                  onClick={closeMobile}
-                  className={`flex items-center justify-between p-2.5 rounded-md text-xs font-medium ${
-                    isActive('/report') ? 'bg-slate-100 text-slate-900 font-semibold' : 'text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    <PlusCircle className="w-4 h-4 text-slate-500" />
-                    <span>Báo sự cố</span>
-                  </div>
-                  <ChevronRight className="w-4 h-4 text-slate-400" />
-                </Link>
-
-                <Link
-                  to="/map"
-                  onClick={closeMobile}
-                  className={`flex items-center justify-between p-2.5 rounded-md text-xs font-medium ${
-                    isActive('/map') ? 'bg-slate-100 text-slate-900 font-semibold' : 'text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    <Map className="w-4 h-4 text-slate-500" />
-                    <span>Bản đồ GIS</span>
-                  </div>
-                  <ChevronRight className="w-4 h-4 text-slate-400" />
-                </Link>
-
-                {(user?.role === 'ROLE_CITIZEN' || user?.role === 'ROLE_ADMIN') && (
-                  <Link
-                    to="/my-reports"
-                    onClick={closeMobile}
-                    className={`flex items-center justify-between p-2.5 rounded-md text-xs font-medium ${
-                      isActive('/my-reports') ? 'bg-slate-100 text-slate-900 font-semibold' : 'text-slate-600 hover:bg-slate-50'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2">
-                      <FileText className="w-4 h-4 text-slate-500" />
-                      <span>{user?.role === 'ROLE_ADMIN' ? 'Hồ sơ phản ánh' : 'Lịch sử phản ánh'}</span>
+                {isUserMenuOpen && (
+                  <div className="absolute right-0 mt-2 w-60 bg-white rounded-xl border border-slate-200 shadow-lg py-1.5 z-50">
+                    <div className="px-3.5 py-2.5 border-b border-slate-100">
+                      <div className="text-xs font-bold text-slate-900 truncate">{user.fullName}</div>
+                      <div className="text-[11px] text-slate-500 truncate">{user.email}</div>
+                      <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200 text-[11px] font-semibold">
+                        <Star className="w-3 h-3 fill-amber-400 text-amber-500" />
+                        <span>{user.reputationScore ?? 50} / 1.000 Điểm uy tín</span>
+                      </div>
                     </div>
-                    <ChevronRight className="w-4 h-4 text-slate-400" />
-                  </Link>
+
+                    <div className="py-1">
+                      <Link
+                        to="/my-reports"
+                        onClick={() => setIsUserMenuOpen(false)}
+                        className="flex items-center gap-2.5 px-3.5 py-2 text-xs text-slate-700 hover:bg-slate-50"
+                      >
+                        <ClipboardList className="w-3.5 h-3.5 text-blue-600" />
+                        <span>Phản ánh của tôi</span>
+                      </Link>
+                      <Link
+                        to="/feedback"
+                        onClick={() => setIsUserMenuOpen(false)}
+                        className="flex items-center gap-2.5 px-3.5 py-2 text-xs text-slate-700 hover:bg-slate-50"
+                      >
+                        <MessageSquareHeart className="w-3.5 h-3.5 text-sky-600" />
+                        <span>Đánh giá sửa chữa</span>
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsUserMenuOpen(false);
+                          setIsProfileModalOpen(true);
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs text-slate-700 hover:bg-slate-50 cursor-pointer"
+                      >
+                        <UserCog className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>Hồ sơ & Đổi mật khẩu</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsUserMenuOpen(false);
+                          setIsAuthModalOpen(true);
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs text-slate-700 hover:bg-slate-50 cursor-pointer"
+                      >
+                        <Repeat className="w-3.5 h-3.5 text-indigo-600" />
+                        <span>Đổi tài khoản / Vai trò</span>
+                      </button>
+                    </div>
+
+                    <div className="pt-1 border-t border-slate-100">
+                      <button
+                        type="button"
+                        onClick={handleLogout}
+                        className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-rose-600 hover:bg-rose-50 cursor-pointer"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        <span>Đăng xuất</span>
+                      </button>
+                    </div>
+                  </div>
                 )}
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setIsAuthModalOpen(true)}
+                className="px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <LogIn className="w-3.5 h-3.5 text-blue-600" />
+                <span>Đăng nhập</span>
+              </button>
+            )}
 
-                {(user?.role === 'ROLE_STAFF' || user?.role === 'ROLE_ADMIN') && (
-                  <>
-                    <Link
-                      to="/inspection-tasks"
-                      onClick={closeMobile}
-                      className={`flex items-center justify-between p-2.5 rounded-md text-xs font-medium ${
-                        isActive('/inspection-tasks') ? 'bg-slate-100 text-slate-900 font-semibold' : 'text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2">
-                        <Compass className="w-4 h-4 text-slate-500" />
-                        <span>Nhiệm vụ Khảo sát</span>
-                      </div>
-                      <ChevronRight className="w-4 h-4 text-slate-400" />
-                    </Link>
-
-                    <Link
-                      to="/construction-tasks"
-                      onClick={closeMobile}
-                      className={`flex items-center justify-between p-2.5 rounded-md text-xs font-medium ${
-                        isActive('/construction-tasks') ? 'bg-slate-100 text-slate-900 font-semibold' : 'text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2">
-                        <HardHat className="w-4 h-4 text-slate-500" />
-                        <span>Nhiệm vụ Thi công</span>
-                      </div>
-                      <ChevronRight className="w-4 h-4 text-slate-400" />
-                    </Link>
-                  </>
-                )}
-
-                {user?.role === 'ROLE_ADMIN' && (
-                  <>
-                    <Link
-                      to="/dispatch"
-                      onClick={closeMobile}
-                      className={`flex items-center justify-between p-2.5 rounded-md text-xs font-medium ${
-                        isActive('/dispatch') ? 'bg-slate-100 text-slate-900 font-semibold' : 'text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2">
-                        <ShieldAlert className="w-4 h-4 text-slate-500" />
-                        <span>Điều phối hiện trường</span>
-                      </div>
-                      <ChevronRight className="w-4 h-4 text-slate-400" />
-                    </Link>
-                    <Link
-                      to="/analytics"
-                      onClick={closeMobile}
-                      className={`flex items-center justify-between p-2.5 rounded-md text-xs font-medium ${
-                        isActive('/analytics') || isActive('/admin/analytics') ? 'bg-slate-100 text-slate-900 font-semibold' : 'text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2">
-                        <BarChart3 className="w-4 h-4 text-slate-500" />
-                        <span>Báo cáo KPI</span>
-                      </div>
-                      <ChevronRight className="w-4 h-4 text-slate-400" />
-                    </Link>
-                    <Link
-                      to="/admin/teams"
-                      onClick={closeMobile}
-                      className={`flex items-center justify-between p-2.5 rounded-md text-xs font-medium ${
-                        isActive('/admin/teams') ? 'bg-slate-100 text-slate-900 font-semibold' : 'text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2">
-                        <Users className="w-4 h-4 text-slate-500" />
-                        <span>Tổ đội & Nhân sự</span>
-                      </div>
-                      <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
-                    </Link>
-                  </>
-                )}
-              </nav>
-            </div>
-
-            <div className="pt-3 border-t border-slate-200">
-              {user ? (
-                <button
-                  onClick={() => {
-                    closeMobile();
-                    logout();
-                  }}
-                  className="w-full py-2 px-3 rounded-md border border-slate-200 text-slate-700 font-medium text-xs flex items-center justify-center gap-2 hover:bg-slate-50 transition-colors"
-                >
-                  <LogOut className="w-4 h-4" />
-                  <span>Đăng xuất</span>
-                </button>
-              ) : (
-                <button
-                  onClick={() => {
-                    closeMobile();
-                    setIsAuthModalOpen(true);
-                  }}
-                  className="w-full py-2 px-3 rounded-md bg-blue-600 text-white font-medium text-xs flex items-center justify-center gap-2"
-                >
-                  <LogIn className="w-3.5 h-3.5" />
-                  <span>Đăng nhập</span>
-                </button>
-              )}
-            </div>
+            {/* Nút Menu Mobile */}
+            <button
+              type="button"
+              onClick={() => setIsMobileMenuOpen((prev) => !prev)}
+              className="lg:hidden w-9 h-9 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 flex items-center justify-center cursor-pointer"
+              aria-label="Mở menu điều hướng"
+            >
+              {isMobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            </button>
           </div>
         </div>
-      )}
+
+        {/* Menu xổ xuống trên Mobile / Tablet */}
+        {isMobileMenuOpen && (
+          <div className="lg:hidden bg-white border-b border-slate-200 shadow-lg px-4 py-3 space-y-1">
+            <Link to="/" onClick={closeMobile} className={`w-full ${navLinkClass('/')}`}>
+              <LayoutDashboard className="w-4 h-4" />
+              <span>Trang chủ</span>
+            </Link>
+            <Link to="/map" onClick={closeMobile} className={`w-full ${navLinkClass('/map')}`}>
+              <Map className="w-4 h-4" />
+              <span>Bản đồ sự cố</span>
+            </Link>
+            {user?.role === 'ROLE_CITIZEN' && (
+              <>
+                <Link to="/my-reports" onClick={closeMobile} className={`w-full ${navLinkClass('/my-reports')}`}>
+                  <ClipboardList className="w-4 h-4" />
+                  <span>Phản ánh của tôi</span>
+                </Link>
+                <Link to="/feedback" onClick={closeMobile} className={`w-full ${navLinkClass('/feedback')}`}>
+                  <MessageSquareHeart className="w-4 h-4" />
+                  <span>Đánh giá sửa chữa</span>
+                </Link>
+              </>
+            )}
+            <Link to="/leaderboard" onClick={closeMobile} className={`w-full ${navLinkClass('/leaderboard')}`}>
+              <Trophy className="w-4 h-4" />
+              <span>Bảng xếp hạng</span>
+            </Link>
+            <Link to="/photo-guide" onClick={closeMobile} className={`w-full ${navLinkClass('/photo-guide')}`}>
+              <BookOpen className="w-4 h-4" />
+              <span>Hướng dẫn chụp ảnh</span>
+            </Link>
+          </div>
+        )}
+      </header>
 
       <AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} />
+      <AccountProfileModal isOpen={isProfileModalOpen} onClose={() => setIsProfileModalOpen(false)} />
     </>
   );
 };

@@ -50,8 +50,8 @@ public class SecurityConfig {
                     "/ws/**"
                 ).permitAll()
 
-                // API xác thực
-                .requestMatchers("/api/v1/auth/**").permitAll()
+                // API xác thực công khai (chỉ login & register; /auth/me yêu cầu đăng nhập)
+                .requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/register").permitAll()
 
                 // API công khai xem bản đồ / thống kê sự cố & Phân tích thị giác AI
                 .requestMatchers(HttpMethod.GET, "/api/v1/incidents/public-stats").permitAll()
@@ -61,7 +61,6 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/v1/incidents/leaderboard/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/notifications/emergency-status").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/incidents/analyze").permitAll()
-                .requestMatchers(HttpMethod.POST, "/api/v1/incidents/analyze-video-frame").permitAll()
                 .requestMatchers("/api/v1/ai/chat/**").permitAll()
 
                 // Phân quyền theo tiền tố đường dẫn

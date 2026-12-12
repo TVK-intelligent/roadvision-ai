@@ -22,7 +22,7 @@ export const Pagination: React.FC<PaginationProps> = ({
     if (totalElements === 0) return null;
     return (
       <div className="flex items-center justify-between py-2.5 px-4 bg-white rounded-lg border border-slate-200 text-xs text-slate-600 mt-3">
-        <span>Tổng số <strong className="text-slate-900 font-semibold">{totalElements}</strong> bản ghi (1 trang duy nhất)</span>
+        <span>Tổng cộng <strong className="text-slate-900 font-semibold">{totalElements}</strong> mục</span>
       </div>
     );
   }
@@ -74,11 +74,17 @@ export const Pagination: React.FC<PaginationProps> = ({
             <select
               value={pageSize}
               onChange={(e) => onPageSizeChange(Number(e.target.value))}
-              aria-label="Số bản ghi mỗi trang"
+              aria-label="Số mục mỗi trang"
               className="bg-white border border-slate-300 rounded-md px-2 py-1 text-xs font-medium text-slate-700 outline-none focus:ring-1 focus:ring-blue-600 cursor-pointer"
             >
+              {[5, 6, 8, 10, 12, 20, 50].includes(pageSize) ? null : (
+                <option value={pageSize}>{pageSize}</option>
+              )}
               <option value={5}>5</option>
+              <option value={6}>6</option>
+              <option value={8}>8</option>
               <option value={10}>10</option>
+              <option value={12}>12</option>
               <option value={20}>20</option>
               <option value={50}>50</option>
             </select>

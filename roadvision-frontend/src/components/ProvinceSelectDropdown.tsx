@@ -20,7 +20,7 @@ export const ProvinceSelectDropdown: React.FC<ProvinceSelectDropdownProps> = ({
   regionFilter = 'ALL',
   provinces,
   className = '',
-  placeholder = 'Chọn Tỉnh / Thành phố',
+  placeholder = 'Chọn tỉnh / thành phố',
   showAllOption = true,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -62,8 +62,8 @@ export const ProvinceSelectDropdown: React.FC<ProvinceSelectDropdownProps> = ({
   const label =
     value === 'ALL'
       ? regionFilter === 'ALL'
-        ? '🌐 Toàn quốc (34 Tỉnh/Thành)'
-        : `🌐 Tất cả (${availableProvinces.length} Tỉnh/Thành)`
+        ? '🌐 Toàn quốc (34 tỉnh/thành)'
+        : `🌐 Tất cả (${availableProvinces.length} tỉnh/thành)`
       : selectedProvince
       ? `${selectedProvince.isDirectCity ? '⭐ ' : ''}${selectedProvince.name}`
       : placeholder;
@@ -145,8 +145,8 @@ export const ProvinceSelectDropdown: React.FC<ProvinceSelectDropdownProps> = ({
                   <span>
                     🌐{' '}
                     {regionFilter === 'ALL'
-                      ? 'Tất cả (34 Tỉnh/Thành)'
-                      : `Tất cả (${availableProvinces.length} Tỉnh/Thành)`}
+                      ? 'Tất cả (34 tỉnh/thành)'
+                      : `Tất cả (${availableProvinces.length} tỉnh/thành)`}
                   </span>
                   {value === 'ALL' && <Check className="w-3.5 h-3.5 text-blue-600 shrink-0" />}
                 </button>
@@ -156,7 +156,7 @@ export const ProvinceSelectDropdown: React.FC<ProvinceSelectDropdownProps> = ({
             {directCities.length > 0 && (
               <div className="px-1 py-1">
                 <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  Thành phố Trực thuộc Trung ương ({directCities.length})
+                  Thành phố trực thuộc Trung ương ({directCities.length})
                 </div>
                 <div className="flex flex-col gap-0.5">
                   {directCities.map((p) => {
@@ -184,7 +184,7 @@ export const ProvinceSelectDropdown: React.FC<ProvinceSelectDropdownProps> = ({
             {regularProvinces.length > 0 && (
               <div className="px-1 py-1">
                 <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  Tỉnh Thành ({regularProvinces.length})
+                  Tỉnh, thành phố ({regularProvinces.length})
                 </div>
                 <div className="flex flex-col gap-0.5">
                   {regularProvinces.map((p) => {
@@ -218,7 +218,7 @@ export const ProvinceSelectDropdown: React.FC<ProvinceSelectDropdownProps> = ({
 
             {directCities.length === 0 && regularProvinces.length === 0 && (
               <div className="py-4 text-center text-xs text-slate-400">
-                Không tìm thấy tỉnh thành nào
+                Không tìm thấy tỉnh, thành nào
               </div>
             )}
           </div>

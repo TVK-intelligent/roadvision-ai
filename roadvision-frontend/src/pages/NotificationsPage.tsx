@@ -1,5 +1,6 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { Pagination } from '../components/Pagination';
 import {
   Bell,
   CheckCircle2,
@@ -19,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useNotifications } from '../context/NotificationContext';
 import { NotificationItem } from '../types';
+import { PageHeader } from '../components/ui/PageHeader';
 
 export const NotificationsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -36,6 +38,12 @@ export const NotificationsPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'ALL' | 'UNREAD' | 'INCIDENT' | 'URGENT'>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [page, setPage] = useState<number>(0);
+  const [pageSize, setPageSize] = useState<number>(10);
+
+  useEffect(() => {
+    setPage(0);
+  }, [activeTab, searchQuery]);
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
@@ -122,80 +130,58 @@ export const NotificationsPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 animate-fade-in pb-12 max-w-5xl mx-auto">
-      {/* 1. Breadcrumb Navigation */}
-      <nav className="flex items-center gap-2 text-xs text-slate-500">
-        <Link to="/" className="hover:text-blue-600 transition-colors">
-          Trang chủ
-        </Link>
-        <ChevronRight className="w-3.5 h-3.5" />
-        <span className="text-slate-800 font-medium">Trung tâm thông báo</span>
-      </nav>
+    <div className="flex flex-col gap-5">
+      {/* 1. Header Banner đồng bộ */}
+      <PageHeader
+        eyebrow="Cập nhật mới nhất"
+        eyebrowIcon={<Bell className="w-4 h-4 text-blue-600" />}
+        eyebrowClassName="text-blue-700"
+        title="Thông báo của bạn"
+        description="Theo dõi tiến độ xử lý các phản ánh bạn đã gửi và các cảnh báo giao thông quan trọng."
+        rightContent={
+          <>
+            <span
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border ${
+                isConnected
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-slate-50 text-slate-500 border-slate-200'
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  isConnected ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
+                }`}
+              />
+              <span>{isConnected ? 'Trực tuyến' : 'Đang kết nối'}</span>
+              <span className="text-slate-300">•</span>
+              <span className="font-mono">{notifications.length} tin</span>
+            </span>
 
-      {/* 2. Hero Header */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 border border-blue-500/20 text-white p-6 sm:p-8 shadow-xl">
-        <div className="absolute top-0 right-0 -mr-16 -mt-16 w-80 h-80 rounded-full bg-blue-500/10 blur-3xl pointer-events-none" />
-        <div className="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/20 border border-blue-400/30 text-blue-300 text-xs font-semibold">
-              <Bell className="w-3.5 h-3.5" />
-              <span>Hệ Thống Thông Báo Công Dân & Tác Nghiệp</span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white flex items-center gap-3">
-              Trung Tâm Thông Báo
-              {unreadCount > 0 && (
-                <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-rose-500 text-white shadow-sm animate-pulse">
-                  {unreadCount} mới
-                </span>
-              )}
-            </h1>
-            <p className="text-slate-300 text-xs sm:text-sm max-w-2xl leading-relaxed">
-              Theo dõi biến động hồ sơ sự cố giao thông, cập nhật tiến độ thi công từ các tổ đội kỹ thuật và nhận các cảnh báo an toàn đô thị thời gian thực.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2.5 shrink-0 self-stretch sm:self-auto justify-end">
             <button
+              type="button"
               onClick={handleRefresh}
               disabled={isRefreshing || isLoading}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-medium border border-white/10 transition-colors cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium border border-slate-200 transition-colors cursor-pointer disabled:opacity-50"
               title="Làm mới danh sách"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-blue-600' : ''}`} />
               <span>Làm mới</span>
             </button>
+
             {unreadCount > 0 && (
               <button
+                type="button"
                 onClick={() => markAllAsRead()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-md shadow-blue-500/30 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
                 title="Đánh dấu tất cả thông báo đã đọc"
               >
                 <CheckCheck className="w-3.5 h-3.5" />
-                <span>Đã đọc tất cả</span>
+                <span>Đã đọc tất cả ({unreadCount})</span>
               </button>
             )}
-          </div>
-        </div>
-
-        {/* Trạng thái kết nối WebSocket Real-time */}
-        <div className="mt-4 pt-4 border-t border-white/10 flex items-center justify-between text-xs text-slate-400">
-          <div className="flex items-center gap-2">
-            <span
-              className={`w-2 h-2 rounded-full ${
-                isConnected ? 'bg-emerald-400 animate-pulse' : 'bg-slate-500'
-              }`}
-            />
-            <span>
-              {isConnected
-                ? 'Kênh thông báo trực tuyến (Real-time WebSocket kết nối)'
-                : 'Đang kết nối lại máy chủ thông báo...'}
-            </span>
-          </div>
-          <span className="font-mono text-[11px] text-slate-300">
-            Tổng số: {notifications.length} bản tin
-          </span>
-        </div>
-      </div>
+          </>
+        }
+      />
 
       {/* 3. Cảnh báo khẩn cấp hệ thống (Nếu có active) */}
       {emergencyBroadcast?.active && (
@@ -204,7 +190,7 @@ export const NotificationsPage: React.FC = () => {
           <div className="flex-1 space-y-1">
             <div className="flex items-center gap-2">
               <span className="text-xs font-bold uppercase px-2 py-0.5 rounded bg-rose-600 text-white">
-                {emergencyBroadcast.title || 'Cảnh Báo Khẩn Cấp Đô Thị'}
+                {emergencyBroadcast.title || 'Cảnh báo khẩn cấp'}
               </span>
               <span className="text-[11px] text-rose-500 font-mono">
                 {emergencyBroadcast.timestamp ? formatTimestamp(emergencyBroadcast.timestamp) : 'Hiện tại'}
@@ -259,7 +245,7 @@ export const NotificationsPage: React.FC = () => {
                   : 'text-slate-600 hover:bg-slate-100'
               }`}
             >
-              Hồ sơ & Thi công
+              Tiến độ sửa chữa
             </button>
             <button
               onClick={() => setActiveTab('URGENT')}
@@ -269,7 +255,7 @@ export const NotificationsPage: React.FC = () => {
                   : 'text-slate-600 hover:bg-slate-100'
               }`}
             >
-              Khẩn cấp & Cảnh báo
+              Khẩn cấp
             </button>
           </div>
 
@@ -280,7 +266,7 @@ export const NotificationsPage: React.FC = () => {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm theo nội dung, mã vé..."
+              placeholder="Tìm theo nội dung, mã phản ánh..."
               className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-colors"
             />
             {searchQuery && (
@@ -301,18 +287,18 @@ export const NotificationsPage: React.FC = () => {
           <div className="w-14 h-14 rounded-2xl bg-blue-50 text-blue-500 flex items-center justify-center mx-auto mb-4">
             <Bell className="w-7 h-7" />
           </div>
-          <h3 className="text-base font-bold text-slate-800">Không tìm thấy thông báo nào</h3>
+          <h3 className="text-base font-bold text-slate-800">Chưa có thông báo nào</h3>
           <p className="text-xs text-slate-500 max-w-sm mx-auto mt-1.5 leading-relaxed">
             {searchQuery
-              ? `Không có kết quả nào phù hợp với từ khóa "${searchQuery}". Hãy thử tìm kiếm với nội dung khác.`
+              ? `Không có thông báo nào khớp với "${searchQuery}". Bạn thử tìm với từ khóa khác nhé.`
               : activeTab === 'UNREAD'
-              ? 'Tuyệt vời! Bạn đã đọc toàn bộ các thông báo mới nhất.'
-              : 'Hiện chưa có thông báo mới nào được gửi tới tài khoản của bạn.'}
+              ? 'Bạn đã xem hết tất cả thông báo mới rồi!'
+              : 'Hiện tại chưa có thông báo nào mới gửi đến bạn.'}
           </p>
         </div>
       ) : (
         <div className="space-y-3">
-          {filteredNotifications.map((item) => {
+          {filteredNotifications.slice(page * pageSize, (page + 1) * pageSize).map((item) => {
             const badge = getTypeBadge(item.type);
             return (
               <div
@@ -367,7 +353,7 @@ export const NotificationsPage: React.FC = () => {
                       }}
                       className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold text-blue-600 hover:text-blue-700 hover:bg-blue-50 transition-colors cursor-pointer"
                     >
-                      <span>Xem hồ sơ</span>
+                      <span>Xem chi tiết</span>
                       <ExternalLink className="w-3 h-3" />
                     </button>
                   )}
@@ -384,6 +370,17 @@ export const NotificationsPage: React.FC = () => {
               </div>
             );
           })}
+          <Pagination
+            currentPage={page}
+            totalPages={Math.ceil(filteredNotifications.length / pageSize) || 1}
+            totalElements={filteredNotifications.length}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={(newSize) => {
+              setPageSize(newSize);
+              setPage(0);
+            }}
+          />
         </div>
       )}
     </div>

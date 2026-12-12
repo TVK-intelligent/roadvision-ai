@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -17,6 +18,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
     List<User> findByRole(Role role);
     List<User> findByRoleAndIsActiveTrue(Role role);
     List<User> findByTeamId(Long teamId);
+    List<User> findByTeamIdIn(Collection<Long> teamIds);
     List<User> findByTeamIdAndIsActiveTrue(Long teamId);
 
     @Query("SELECT u FROM User u LEFT JOIN FETCH u.team WHERE " +

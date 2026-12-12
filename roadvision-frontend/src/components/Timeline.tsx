@@ -8,6 +8,7 @@ interface TimelineProps {
   reworkCount?: number;
   isDisputed?: boolean;
   isInspectionSkipped?: boolean;
+  rejectionReason?: string;
 }
 
 interface StepDef {
@@ -29,15 +30,15 @@ const STEPS: StepDef[] = [
   {
     key: 'AI_ANALYZED',
     stepNum: 2,
-    label: '2. AI phân tích',
-    subLabel: () => 'RoadVision AI',
+    label: '2. Nhận diện ảnh',
+    subLabel: () => 'Phân tích tự động',
     icon: <Layers className="w-3.5 h-3.5" />,
   },
   {
     key: 'VERIFIED',
     stepNum: 3,
-    label: '3. Phân loại',
-    subLabel: () => 'Duyệt đầu vào',
+    label: '3. Xác nhận',
+    subLabel: () => 'Kiểm tra thông tin',
     icon: <FileCheck className="w-3.5 h-3.5" />,
   },
   {
@@ -45,46 +46,46 @@ const STEPS: StepDef[] = [
     stepNum: 4,
     label: '4. Khảo sát',
     subLabel: (status) => {
-      if (status === 'INSPECTION_ASSIGNED') return 'Đã giao khảo sát';
-      if (status === 'INSPECTING') return 'Đang đo đạc';
-      if (status === 'INSPECTED') return 'Đã có báo cáo';
-      return 'Khảo sát thực địa';
+      if (status === 'INSPECTION_ASSIGNED') return 'Chờ khảo sát';
+      if (status === 'INSPECTING') return 'Đang khảo sát';
+      if (status === 'INSPECTED') return 'Đã khảo sát';
+      return 'Kiểm tra thực tế';
     },
     icon: <Compass className="w-3.5 h-3.5" />,
   },
   {
     key: 'ASSIGNED',
     stepNum: 5,
-    label: '5. Giao tổ đội',
-    subLabel: () => 'Tổ thi công',
+    label: '5. Giao đội sửa',
+    subLabel: () => 'Phân công đội',
     icon: <UserCheck className="w-3.5 h-3.5" />,
   },
   {
     key: 'IN_PROGRESS',
     stepNum: 6,
-    label: '6. Thi công',
+    label: '6. Sửa chữa',
     subLabel: (status, isRework, reworkCount) => {
-      if (status === 'REWORK_REQUIRED') return 'Yêu cầu làm lại';
+      if (status === 'REWORK_REQUIRED') return 'Cần làm lại';
       if (status === 'PENDING_ACCEPTANCE' || status === 'PENDING_INSPECTION') return 'Chờ nghiệm thu';
-      if (isRework) return reworkCount ? `Thi công lại (#${reworkCount})` : 'Thi công lại';
-      return 'Đang thi công';
+      if (isRework) return reworkCount ? `Sửa lại (lần ${reworkCount})` : 'Đang sửa lại';
+      return 'Đang sửa chữa';
     },
     icon: <Hammer className="w-3.5 h-3.5" />,
   },
   {
     key: 'CLOSED',
     stepNum: 7,
-    label: '7. Nghiệm thu',
+    label: '7. Hoàn tất',
     subLabel: (status) => {
-      if (status === 'CLOSED') return 'Nghiệm thu đạt';
-      if (status === 'REWORK_REQUIRED') return 'Chưa đạt yêu cầu';
-      return 'Đối chiếu bằng chứng';
+      if (status === 'CLOSED') return 'Đã hoàn thành';
+      if (status === 'REWORK_REQUIRED') return 'Cần sửa lại';
+      return 'Kiểm tra kết quả';
     },
     icon: <ShieldCheck className="w-3.5 h-3.5" />,
   },
 ];
 
-export const Timeline: React.FC<TimelineProps> = ({ status, isRework, reworkCount, isDisputed, isInspectionSkipped }) => {
+export const Timeline: React.FC<TimelineProps> = ({ status, isRework, reworkCount, isDisputed, isInspectionSkipped, rejectionReason }) => {
   const getStageIndex = (s: IncidentStatus): number => {
     switch (s) {
       case 'SUBMITTED':
@@ -118,19 +119,36 @@ export const Timeline: React.FC<TimelineProps> = ({ status, isRework, reworkCoun
   const currentIndex = getStageIndex(status);
   const isAllDone = status === 'CLOSED' || status === 'RESOLVED';
 
-  // Nếu bị từ chối tiếp nhận
+  // Nếu bị từ chối tiếp nhận hoặc người dân thu hồi phản ánh
   if (status === 'REJECTED') {
+    const isWithdrawn = Boolean(rejectionReason && rejectionReason.toLowerCase().includes('thu hồi'));
     return (
-      <div className="w-full bg-rose-50 border border-rose-200 rounded-lg p-4 flex items-center justify-between text-xs text-rose-900 shadow-xs">
+      <div
+        className={`w-full rounded-lg p-4 flex items-center justify-between text-xs shadow-xs border ${
+          isWithdrawn
+            ? 'bg-slate-50 border-slate-300 text-slate-800'
+            : 'bg-rose-50 border-rose-200 text-rose-900'
+        }`}
+      >
         <div className="flex items-center gap-2.5">
-          <XCircle className="w-5 h-5 text-rose-600 shrink-0" />
+          <XCircle className={`w-5 h-5 shrink-0 ${isWithdrawn ? 'text-slate-500' : 'text-rose-600'}`} />
           <div>
-            <span className="font-semibold uppercase tracking-wide text-rose-800">Hồ sơ đã bị từ chối tiếp nhận (REJECTED)</span>
-            <p className="text-slate-600 text-xs mt-0.5">Sự cố không thuộc phạm vi xử lý, ảnh không liên quan hoặc báo cáo không hợp lệ.</p>
+            <span className={`font-semibold uppercase tracking-wide ${isWithdrawn ? 'text-slate-800' : 'text-rose-800'}`}>
+              {isWithdrawn
+                ? 'Phản ánh đã được thu hồi'
+                : 'Phản ánh chưa thể tiếp nhận'}
+            </span>
+            <p className="text-slate-600 text-xs mt-0.5">
+              {rejectionReason || 'Sự cố chưa thuộc phạm vi xử lý, ảnh chưa rõ hoặc thông tin chưa phù hợp.'}
+            </p>
           </div>
         </div>
-        <span className="font-mono font-medium px-2 py-0.5 bg-rose-100 rounded text-rose-700 text-xs">
-          Từ chối
+        <span
+          className={`font-mono font-medium px-2 py-0.5 rounded text-xs ${
+            isWithdrawn ? 'bg-slate-200 text-slate-700' : 'bg-rose-100 text-rose-700'
+          }`}
+        >
+          {isWithdrawn ? 'Đã thu hồi' : 'Đã từ chối'}
         </span>
       </div>
     );
@@ -143,31 +161,31 @@ export const Timeline: React.FC<TimelineProps> = ({ status, isRework, reworkCoun
       <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-100 flex-wrap gap-2">
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-xs font-semibold uppercase tracking-wide text-slate-700">
-            Quy trình Quản lý Bảo trì 7 Giai đoạn Chuẩn
+            Tiến trình xử lý sự cố (7 bước)
           </span>
           {isDisputed && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 text-[11px] font-medium border border-rose-200">
-              <AlertTriangle className="w-3 h-3" /> Đang khiếu nại
+              <AlertTriangle className="w-3 h-3" /> Đang góp ý sửa lại
             </span>
           )}
           {isInspectionSkipped && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 text-[11px] font-semibold border border-amber-200">
-              <Zap className="w-3 h-3 fill-amber-500 text-amber-600" /> Fast-Track: Bỏ qua khảo sát
+              <Zap className="w-3 h-3 fill-amber-500 text-amber-600" /> Xử lý nhanh: Bỏ qua khảo sát
             </span>
           )}
           {status === 'REWORK_REQUIRED' && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-50 text-rose-800 text-[11px] font-medium border border-rose-300">
-              <RefreshCw className="w-3 h-3 animate-spin" /> Yêu cầu thi công lại {reworkCount ? `(Lần #${reworkCount})` : ''}
+              <RefreshCw className="w-3 h-3 animate-spin" /> Cần sửa lại {reworkCount ? `(Lần ${reworkCount})` : ''}
             </span>
           )}
           {isRework && status === 'IN_PROGRESS' && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 text-[11px] font-medium border border-amber-200">
-              Tái thi công {reworkCount ? `lần #${reworkCount}` : ''}
+              Đang sửa lại {reworkCount ? `lần ${reworkCount}` : ''}
             </span>
           )}
           {isAllDone && Boolean(reworkCount && reworkCount > 0) && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 text-[11px] font-medium border border-emerald-300">
-              <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Đã nghiệm thu đạt chuẩn (Sau lần thi công lại #{reworkCount})
+              <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Đã hoàn thành sau lần sửa lại #{reworkCount}
             </span>
           )}
         </div>
@@ -177,7 +195,7 @@ export const Timeline: React.FC<TimelineProps> = ({ status, isRework, reworkCoun
           </span>
         ) : (
           <span className="font-mono text-xs font-medium text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md border border-blue-100">
-            Giai đoạn {currentIndex + 1} / 7
+            Bước {currentIndex + 1} / 7
           </span>
         )}
       </div>
@@ -259,7 +277,7 @@ export const Timeline: React.FC<TimelineProps> = ({ status, isRework, reworkCoun
                   }`}
                 >
                   {isInspectionSkipped && step.key === 'INSPECTION'
-                    ? 'Bỏ qua (Fast-Track)'
+                    ? 'Xử lý nhanh'
                     : isCurrent
                     ? step.subLabel(status, isRework, reworkCount)
                     : isCompleted

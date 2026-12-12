@@ -117,6 +117,7 @@ export interface AiDetection {
     height: number;
     confidence: number;
     className: string;
+    polygon?: number[][];
   }>;
 }
 
@@ -138,6 +139,7 @@ export interface Resolution {
   aiVerificationConfidence?: number;
   aiVerificationDetectionsJson?: string;
   aiVerificationNotes?: string;
+  actualMaterialsJson?: string;
   verificationBoxes?: Array<{
     x: number;
     y: number;
@@ -171,6 +173,8 @@ export interface InspectionResponse {
   proposedSolution?: string;
   noDamageFound?: boolean;
   reasonNoDamage?: string;
+  boqMaterialsJson?: string;
+  retainedPhotoUrls?: string[];
   notes?: string;
   inspectionStatus?: 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REVISE_REQUESTED';
   version?: number;
@@ -216,6 +220,8 @@ export interface InspectionReportRequest {
   proposedSolution?: string;
   noDamageFound?: boolean;
   reasonNoDamage?: string;
+  boqMaterialsJson?: string;
+  retainedPhotoUrls?: string[];
   notes?: string;
   gpsAccuracy?: number;
   inspectionStatus?: 'DRAFT' | 'SUBMITTED';
@@ -305,8 +311,12 @@ export interface AuthResponse {
   userId: number;
   email: string;
   fullName: string;
+  phone?: string;
   role: Role;
   reputationScore?: number;
+  spamStrikes?: number;
+  suspendedUntil?: string | null;
+  suspendReason?: string | null;
   teamId?: number;
   teamName?: string;
   teamType?: TeamType;
@@ -347,6 +357,8 @@ export interface TeamMemberSummary {
   phone?: string;
   specialization?: string;
   isTeamLeader: boolean;
+  isActive?: boolean;
+  activeTasksCount?: number;
 }
 
 export interface TeamActiveTask {

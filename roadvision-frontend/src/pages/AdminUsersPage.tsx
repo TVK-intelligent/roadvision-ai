@@ -5,6 +5,7 @@ import { AdminUser, UserStats, Role, Team, AdminCreateUserData } from '../types'
 import { useToast } from '../components/Toast';
 import { Pagination } from '../components/Pagination';
 import { SelectDropdown } from '../components/SelectDropdown';
+import { PageHeader } from '../components/ui/PageHeader';
 import {
   Users,
   Shield,
@@ -96,7 +97,7 @@ export const AdminUsersPage: React.FC = () => {
       setTeams(teamsRes);
     } catch (err: any) {
       console.error('Lỗi khi tải danh sách người dùng:', err);
-      toast.error('Không thể nạp danh sách người dùng hệ thống');
+      toast.error('Chưa thể tải danh sách người dùng lúc này');
     } finally {
       setLoading(false);
     }
@@ -158,11 +159,11 @@ export const AdminUsersPage: React.FC = () => {
       // Update stats
       const newStats = await adminUserApi.getUserStats();
       setStats(newStats);
-      toast.success(`Đã chuyển vai trò của "${updated.fullName}" thành ${getRoleName(updated.role)}`);
+      toast.success(`Đã đổi vai trò của "${updated.fullName}" sang ${getRoleName(updated.role)}`);
       setIsRoleModalOpen(false);
     } catch (err: any) {
       console.error(err);
-      toast.error('Cập nhật vai trò thất bại. Vui lòng thử lại.');
+      toast.error('Chưa thể cập nhật vai trò. Bạn thử lại nhé.');
     } finally {
       setSubmitting(false);
     }
@@ -175,11 +176,12 @@ export const AdminUsersPage: React.FC = () => {
     setIsStatusModalOpen(true);
   };
 
-  const handleSaveStatus = async (targetActive: boolean) => {
-    if (!selectedUser) return;
+  const handleSaveStatus = async (targetActive: boolean, targetUser?: AdminUser) => {
+    const userToUpdate = targetUser || selectedUser;
+    if (!userToUpdate) return;
     setSubmitting(true);
     try {
-      const updated = await adminUserApi.updateUserStatus(selectedUser.id, {
+      const updated = await adminUserApi.updateUserStatus(userToUpdate.id, {
         isActive: targetActive,
         suspendReason: targetActive ? undefined : (suspendReason.trim() || 'Tạm khóa bởi Quản trị viên'),
       });
@@ -188,13 +190,13 @@ export const AdminUsersPage: React.FC = () => {
       setStats(newStats);
       toast.success(
         targetActive
-          ? `Đã kích hoạt mở khóa tài khoản "${updated.fullName}"`
+          ? `Đã mở khóa tài khoản "${updated.fullName}"`
           : `Đã tạm khóa tài khoản "${updated.fullName}"`
       );
       setIsStatusModalOpen(false);
     } catch (err: any) {
       console.error(err);
-      toast.error('Cập nhật trạng thái người dùng thất bại');
+      toast.error('Chưa thể cập nhật trạng thái tài khoản lúc này');
     } finally {
       setSubmitting(false);
     }
@@ -221,7 +223,7 @@ export const AdminUsersPage: React.FC = () => {
       setIsReputationModalOpen(false);
     } catch (err: any) {
       console.error(err);
-      toast.error('Cập nhật điểm uy tín thất bại');
+      toast.error('Chưa thể cập nhật điểm uy tín lúc này');
     } finally {
       setSubmitting(false);
     }
@@ -247,7 +249,7 @@ export const AdminUsersPage: React.FC = () => {
       setIsPasswordModalOpen(false);
     } catch (err: any) {
       console.error(err);
-      toast.error('Đặt lại mật khẩu thất bại');
+      toast.error('Chưa thể đặt lại mật khẩu lúc này');
     } finally {
       setSubmitting(false);
     }
@@ -257,7 +259,7 @@ export const AdminUsersPage: React.FC = () => {
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!createFormData.email || !createFormData.fullName || !createFormData.password) {
-      toast.error('Vui lòng điền đầy đủ Họ tên, Email và Mật khẩu');
+      toast.error('Vui lòng nhập đầy đủ họ tên, email và mật khẩu');
       return;
     }
     if (createFormData.password.length < 6) {
@@ -285,7 +287,7 @@ export const AdminUsersPage: React.FC = () => {
       });
     } catch (err: any) {
       console.error(err);
-      const msg = err.response?.data?.message || 'Tạo tài khoản thất bại';
+      const msg = err.response?.data?.message || 'Chưa thể tạo tài khoản lúc này';
       toast.error(msg);
     } finally {
       setSubmitting(false);
@@ -297,9 +299,9 @@ export const AdminUsersPage: React.FC = () => {
       case 'ROLE_ADMIN':
         return 'Quản trị viên';
       case 'ROLE_STAFF':
-        return 'Cán bộ Kỹ thuật';
+        return 'Kỹ thuật viên';
       case 'ROLE_CITIZEN':
-        return 'Công dân';
+        return 'Người dân';
       default:
         return role;
     }
@@ -332,53 +334,40 @@ export const AdminUsersPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] text-slate-900 pb-16">
-      {/* Header Bar */}
-      <div className="bg-white border-b border-slate-200 sticky top-16 z-20 shadow-xs">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5">
-          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 bg-blue-50 text-blue-600 rounded-xl border border-blue-100">
-                  <ShieldCheck className="w-6 h-6" />
-                </div>
-                <div>
-                  <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-                    Quản lý Người Dùng & Phân Quyền Hệ Thống
-                  </h1>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Kiểm soát tài khoản, cấp phát quyền truy cập Role-Based Access Control (RBAC), theo dõi điểm uy tín và bảo mật
-                  </p>
-                </div>
-              </div>
-            </div>
+    <div className="flex flex-col gap-5 text-slate-900 pb-6">
+      {/* Header đồng bộ */}
+      <PageHeader
+        eyebrow="Quản trị tài khoản"
+        eyebrowIcon={<ShieldCheck className="w-4 h-4 text-emerald-600" />}
+        eyebrowClassName="text-emerald-700"
+        title="Quản lý người dùng & phân quyền"
+        description="Quản lý tài khoản người dùng, phân quyền vai trò, theo dõi điểm uy tín và hỗ trợ khóa/mở tài khoản."
+        rightContent={
+          <>
+            <button
+              type="button"
+              onClick={loadData}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 hover:text-slate-900 transition-colors shadow-xs cursor-pointer"
+              title="Tải lại dữ liệu"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-blue-600' : ''}`} />
+              <span>Làm mới</span>
+            </button>
 
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={loadData}
-                disabled={loading}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 hover:text-slate-900 transition-colors shadow-xs cursor-pointer"
-                title="Tải lại dữ liệu"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-blue-600' : ''}`} />
-                <span>Làm mới</span>
-              </button>
+            <button
+              type="button"
+              onClick={() => setIsCreateModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors shadow-xs cursor-pointer"
+            >
+              <UserPlus className="w-4 h-4" />
+              <span>Tạo tài khoản mới</span>
+            </button>
+          </>
+        }
+      />
 
-              <button
-                type="button"
-                onClick={() => setIsCreateModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors shadow-xs shadow-blue-500/20 cursor-pointer"
-              >
-                <UserPlus className="w-4 h-4" />
-                <span>Tạo tài khoản mới</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6">
+      <div>
         {/* Metric KPI Overview Cards */}
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3.5 mb-6">
           <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-xs flex items-center gap-3">
@@ -406,7 +395,7 @@ export const AdminUsersPage: React.FC = () => {
               <HardHat className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-[11px] font-medium text-slate-500">Cán bộ Kỹ thuật</p>
+              <p className="text-[11px] font-medium text-slate-500">Kỹ thuật viên</p>
               <p className="text-xl font-bold text-sky-700">{stats?.staffCount ?? '...'}</p>
             </div>
           </div>
@@ -416,7 +405,7 @@ export const AdminUsersPage: React.FC = () => {
               <UserCheck className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-[11px] font-medium text-slate-500">Công dân giao thông</p>
+              <p className="text-[11px] font-medium text-slate-500">Người dân</p>
               <p className="text-xl font-bold text-emerald-700">{stats?.citizenCount ?? '...'}</p>
             </div>
           </div>
@@ -426,7 +415,7 @@ export const AdminUsersPage: React.FC = () => {
               <Lock className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-[11px] font-medium text-slate-500">Bị khóa / Đình chỉ</p>
+              <p className="text-[11px] font-medium text-slate-500">Đang bị khóa</p>
               <p className="text-xl font-bold text-amber-700">{stats?.lockedCount ?? '...'}</p>
             </div>
           </div>
@@ -466,8 +455,8 @@ export const AdminUsersPage: React.FC = () => {
                 options={[
                   { value: 'ALL', label: 'Tất cả vai trò' },
                   { value: 'ROLE_ADMIN', label: 'Quản trị viên' },
-                  { value: 'ROLE_STAFF', label: 'Cán bộ Kỹ thuật' },
-                  { value: 'ROLE_CITIZEN', label: 'Công dân' },
+                  { value: 'ROLE_STAFF', label: 'Kỹ thuật viên' },
+                  { value: 'ROLE_CITIZEN', label: 'Người dân' },
                 ]}
                 buttonClassName="py-1.5"
               />
@@ -514,11 +503,11 @@ export const AdminUsersPage: React.FC = () => {
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                    <th className="py-3 px-4">Tài khoản & Người dùng</th>
-                    <th className="py-3 px-4">Vai trò & Tổ đội</th>
+                    <th className="py-3 px-4">Người dùng</th>
+                    <th className="py-3 px-4">Vai trò & đội phụ trách</th>
                     <th className="py-3 px-4 text-center">Điểm uy tín</th>
                     <th className="py-3 px-4 text-center">Trạng thái</th>
-                    <th className="py-3 px-4 text-right">Thao tác quản trị</th>
+                    <th className="py-3 px-4 text-right">Thao tác</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
@@ -584,7 +573,7 @@ export const AdminUsersPage: React.FC = () => {
                               <div className="text-[11px] text-slate-600 flex items-center gap-1">
                                 <Building2 className="w-3 h-3 text-slate-400 shrink-0" />
                                 <span className="truncate">
-                                  {u.teamName ? u.teamName : 'Chưa phân vào tổ đội'}
+                                  {u.teamName ? u.teamName : 'Chưa vào đội nào'}
                                 </span>
                               </div>
                             )}
@@ -642,7 +631,7 @@ export const AdminUsersPage: React.FC = () => {
                               type="button"
                               onClick={() => handleOpenRoleModal(u)}
                               className="p-1.5 rounded-lg text-slate-600 hover:text-blue-600 hover:bg-blue-50 border border-slate-200 transition-colors cursor-pointer"
-                              title="Phân quyền vai trò (Role)"
+                              title="Đổi vai trò tài khoản"
                             >
                               <Shield className="w-3.5 h-3.5" />
                             </button>
@@ -652,7 +641,7 @@ export const AdminUsersPage: React.FC = () => {
                               type="button"
                               onClick={() => handleOpenReputationModal(u)}
                               className="p-1.5 rounded-lg text-slate-600 hover:text-amber-600 hover:bg-amber-50 border border-slate-200 transition-colors cursor-pointer"
-                              title="Điều chỉnh điểm uy tín & spam"
+                              title="Chỉnh điểm uy tín"
                             >
                               <Star className="w-3.5 h-3.5" />
                             </button>
@@ -673,7 +662,7 @@ export const AdminUsersPage: React.FC = () => {
                                 type="button"
                                 onClick={() => {
                                   setSelectedUser(u);
-                                  handleSaveStatus(true);
+                                  handleSaveStatus(true, u);
                                 }}
                                 className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 border border-emerald-200 transition-colors cursor-pointer"
                                 title="Mở khóa tài khoản"
@@ -737,7 +726,7 @@ export const AdminUsersPage: React.FC = () => {
                 <ShieldCheck className="w-6 h-6" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-slate-900">Phân Quyền Vai Trò Người Dùng</h3>
+                <h3 className="text-base font-bold text-slate-900">Đổi vai trò tài khoản</h3>
                 <p className="text-xs text-slate-500">
                   Tài khoản: <span className="font-semibold text-slate-800">{selectedUser.fullName}</span> ({selectedUser.email})
                 </p>
@@ -745,7 +734,7 @@ export const AdminUsersPage: React.FC = () => {
             </div>
 
             <div className="space-y-3 mb-6">
-              {/* Option 1: Công dân */}
+              {/* Option 1: Người dân */}
               <label
                 onClick={() => setNewRole('ROLE_CITIZEN')}
                 className={`flex items-start gap-3 p-3.5 rounded-xl border-2 cursor-pointer transition-all ${
@@ -759,16 +748,16 @@ export const AdminUsersPage: React.FC = () => {
                 </div>
                 <div className="flex-1">
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-sm text-slate-900">Công dân giao thông</span>
+                    <span className="font-bold text-sm text-slate-900">Người dân</span>
                     {newRole === 'ROLE_CITIZEN' && <Check className="w-4 h-4 text-emerald-600" />}
                   </div>
                   <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                    Báo cáo phản ánh hư hỏng mặt đường qua ảnh chụp AI, tra cứu tình trạng hồ sơ, tham gia upvote và bảng vinh danh cộng đồng.
+                    Gửi phản ánh hư hỏng đường bộ kèm ảnh chụp, theo dõi tiến độ sửa chữa và bình chọn cho các điểm cần ưu tiên.
                   </p>
                 </div>
               </label>
 
-              {/* Option 2: Cán bộ Kỹ thuật */}
+              {/* Option 2: Kỹ thuật viên */}
               <label
                 onClick={() => setNewRole('ROLE_STAFF')}
                 className={`flex items-start gap-3 p-3.5 rounded-xl border-2 cursor-pointer transition-all ${
@@ -782,11 +771,11 @@ export const AdminUsersPage: React.FC = () => {
                 </div>
                 <div className="flex-1">
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-sm text-slate-900">Cán bộ Kỹ thuật / Đội Bảo trì</span>
+                    <span className="font-bold text-sm text-slate-900">Kỹ thuật viên / Đội hiện trường</span>
                     {newRole === 'ROLE_STAFF' && <Check className="w-4 h-4 text-sky-600" />}
                   </div>
                   <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                    Khảo sát đo đạc hiện trường, lập dự toán khối lượng vật tư, tiếp nhận nhiệm vụ thi công sửa chữa và chụp ảnh nghiệm thu công trình.
+                    Khảo sát hiện trường, nhận việc thi công sửa chữa và gửi ảnh hoàn thành để nghiệm thu.
                   </p>
                 </div>
               </label>
@@ -805,11 +794,11 @@ export const AdminUsersPage: React.FC = () => {
                 </div>
                 <div className="flex-1">
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-sm text-slate-900">Quản trị viên Hệ Thống</span>
+                    <span className="font-bold text-sm text-slate-900">Quản trị viên</span>
                     {newRole === 'ROLE_ADMIN' && <Check className="w-4 h-4 text-rose-600" />}
                   </div>
                   <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                    Toàn quyền điều hành: Hàng đợi điều phối, duyệt phương án sửa chữa, phân tích KPI & xuất GeoJSON, quản lý tổ đội nhân sự và phân quyền người dùng.
+                    Quản lý toàn bộ hệ thống: điều phối đội xử lý, nghiệm thu sửa chữa, xem thống kê và quản lý tài khoản, tổ đội.
                   </p>
                 </div>
               </label>
@@ -855,8 +844,8 @@ export const AdminUsersPage: React.FC = () => {
                 <UserPlus className="w-6 h-6" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-slate-900">Tạo Mới Tài Khoản Người Dùng</h3>
-                <p className="text-xs text-slate-500">Khởi tạo tài khoản trực tiếp từ bảng điều khiển quản trị viên</p>
+                <h3 className="text-base font-bold text-slate-900">Tạo tài khoản mới</h3>
+                <p className="text-xs text-slate-500">Thêm nhanh tài khoản cho nhân viên hoặc người dùng mới</p>
               </div>
             </div>
 
@@ -927,8 +916,8 @@ export const AdminUsersPage: React.FC = () => {
                     onChange={(e) => setCreateFormData({ ...createFormData, role: e.target.value as Role })}
                     className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                   >
-                    <option value="ROLE_CITIZEN">Công dân</option>
-                    <option value="ROLE_STAFF">Cán bộ Kỹ thuật</option>
+                    <option value="ROLE_CITIZEN">Người dân</option>
+                    <option value="ROLE_STAFF">Kỹ thuật viên</option>
                     <option value="ROLE_ADMIN">Quản trị viên</option>
                   </select>
                 </div>
@@ -938,7 +927,7 @@ export const AdminUsersPage: React.FC = () => {
               {createFormData.role === 'ROLE_STAFF' && (
                 <div className="p-3 bg-sky-50/60 rounded-xl border border-sky-100 space-y-3">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Tổ đội chuyên trách</label>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Thuộc tổ đội</label>
                     <select
                       value={createFormData.teamId || ''}
                       onChange={(e) =>
@@ -949,7 +938,7 @@ export const AdminUsersPage: React.FC = () => {
                       }
                       className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500"
                     >
-                      <option value="">-- Chưa gán tổ đội --</option>
+                      <option value="">-- Chưa vào đội nào --</option>
                       {teams.map((t) => (
                         <option key={t.id} value={t.id}>
                           {t.name} ({t.corridor || t.zoneName || 'Toàn tuyến'})
@@ -978,7 +967,7 @@ export const AdminUsersPage: React.FC = () => {
                       className="w-4 h-4 text-sky-600 rounded border-slate-300 focus:ring-sky-500"
                     />
                     <label htmlFor="isTeamLeaderCheckbox" className="text-xs font-semibold text-slate-800 cursor-pointer">
-                      Đảm nhận vai trò Tổ trưởng / Trưởng nhóm phụ trách
+                      Làm đội trưởng phụ trách đội
                     </label>
                   </div>
                 </div>
@@ -1024,7 +1013,7 @@ export const AdminUsersPage: React.FC = () => {
                 <Star className="w-6 h-6 fill-amber-500 text-amber-500" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-slate-900">Điều Chỉnh Điểm Uy Tín</h3>
+                <h3 className="text-base font-bold text-slate-900">Chỉnh điểm uy tín</h3>
                 <p className="text-xs text-slate-500">
                   {selectedUser.fullName} ({selectedUser.email})
                 </p>
@@ -1033,11 +1022,22 @@ export const AdminUsersPage: React.FC = () => {
 
             <div className="space-y-4 mb-6">
               <div>
-                <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center justify-between mb-2 gap-2">
                   <span className="text-xs font-semibold text-slate-700">Điểm uy tín tích lũy (0 - 1.000):</span>
-                  <span className="text-sm font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                    {newReputation} / 1.000
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      min={0}
+                      max={1000}
+                      value={newReputation}
+                      onChange={(e) => {
+                        const raw = Number(e.target.value);
+                        setNewReputation(Number.isNaN(raw) ? 0 : Math.max(0, Math.min(1000, raw)));
+                      }}
+                      className="w-20 px-2 py-0.5 text-right text-sm font-bold text-amber-700 bg-amber-50 rounded border border-amber-300 focus:outline-none focus:ring-2 focus:ring-amber-500 font-mono"
+                    />
+                    <span className="text-xs font-semibold text-slate-500">/ 1.000</span>
+                  </div>
                 </div>
                 <input
                   type="range"
@@ -1053,14 +1053,14 @@ export const AdminUsersPage: React.FC = () => {
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-600 space-y-1">
                 <p className="font-semibold text-slate-800 flex items-center gap-1">
                   <Info className="w-3.5 h-3.5 text-blue-500" />
-                  Ý nghĩa thang điểm uy tín RoadVision (0 - 1.000):
+                  Thang điểm uy tín (0 - 1.000):
                 </p>
                 <p className="text-[11px] leading-relaxed">
-                  • <strong>≥ 800 điểm</strong>: Hạng Vàng / Kim Cương — Ưu tiên gắn cờ TRUSTED_REPORT, Fast-Track.
+                  • <strong>Từ 800 điểm trở lên</strong>: Báo cáo tin cậy cao, được ưu tiên xem xét nhanh.
                   <br />
-                  • <strong>400 - 799 điểm</strong>: Hạng Bạc / Đồng — Hoạt động tích cực, duyệt kiểm định tiêu chuẩn.
+                  • <strong>400 - 799 điểm</strong>: Hoạt động tích cực, xử lý theo quy trình thông thường.
                   <br />
-                  • <strong>&lt; 100 điểm</strong>: Cần lưu ý — Bị đưa vào diện kiểm duyệt thủ công nghiêm ngặt.
+                  • <strong>Dưới 100 điểm</strong>: Tài khoản cần lưu ý, báo cáo gửi lên sẽ được kiểm tra kỹ hơn.
                 </p>
               </div>
 
@@ -1074,7 +1074,7 @@ export const AdminUsersPage: React.FC = () => {
                     className="w-4 h-4 text-amber-600 rounded border-slate-300 focus:ring-amber-500"
                   />
                   <label htmlFor="resetStrikesCheckbox" className="text-xs font-semibold text-slate-800 cursor-pointer">
-                    Xóa sạch số lần cảnh cáo spam hiện tại ({selectedUser.spamStrikes} lần)
+                    Đặt lại số lần cảnh báo spam hiện tại ({selectedUser.spamStrikes} lần)
                   </label>
                 </div>
               )}
@@ -1120,7 +1120,7 @@ export const AdminUsersPage: React.FC = () => {
                 <KeyRound className="w-6 h-6" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-slate-900">Đặt Lại Mật Khẩu Người Dùng</h3>
+                <h3 className="text-base font-bold text-slate-900">Đặt lại mật khẩu</h3>
                 <p className="text-xs text-slate-500">
                   {selectedUser.fullName} ({selectedUser.email})
                 </p>
@@ -1185,7 +1185,7 @@ export const AdminUsersPage: React.FC = () => {
                 <Lock className="w-6 h-6" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-slate-900">Tạm Khóa Tài Khoản Người Dùng</h3>
+                <h3 className="text-base font-bold text-slate-900">Tạm khóa tài khoản</h3>
                 <p className="text-xs text-slate-500">
                   {selectedUser.fullName} ({selectedUser.email})
                 </p>
@@ -1195,18 +1195,18 @@ export const AdminUsersPage: React.FC = () => {
             <div className="space-y-3 mb-6">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Lý do tạm ngưng / khóa tài khoản:
+                  Lý do tạm khóa tài khoản:
                 </label>
                 <textarea
                   rows={3}
                   value={suspendReason}
                   onChange={(e) => setSuspendReason(e.target.value)}
-                  placeholder="Ví dụ: Gửi hình ảnh phản ánh không chính xác, vi phạm quy định nền tảng..."
+                  placeholder="Ví dụ: Gửi nhiều báo cáo không đúng thực tế..."
                   className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-rose-500"
                 />
               </div>
               <p className="text-[11px] text-slate-500">
-                Khi bị tạm khóa, người dùng sẽ không thể đăng nhập hoặc thực hiện bất kỳ hành động nào trong hệ thống.
+                Khi đang bị khóa, người dùng sẽ tạm thời không thể đăng nhập vào hệ thống.
               </p>
             </div>
 

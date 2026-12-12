@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { notifyAuthExpired } from '../utils/roleHelpers';
 
 /**
  * Làm sạch chuỗi thông báo lỗi kỹ thuật để tránh lộ mã HTTP, enum, hoặc tiền tố hệ thống trên giao diện
@@ -98,6 +99,7 @@ axiosClient.interceptors.response.use(
     if (error.response?.status === 401) {
       localStorage.removeItem('token');
       localStorage.removeItem('user');
+      notifyAuthExpired();
     }
     // Tự động làm sạch error.response.data.message nếu có
     if (error.response?.data?.message) {

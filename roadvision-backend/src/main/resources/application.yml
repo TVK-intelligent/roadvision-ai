@@ -4,11 +4,13 @@ server:
 spring:
   application:
     name: roadvision-backend
+  config:
+    import: optional:file:.env.local[.properties]
 
   datasource:
     url: jdbc:mysql://localhost:3306/roadcare_db?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf-8&useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
-    username: root
-    password: 12345678
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:}
     driver-class-name: com.mysql.cj.jdbc.Driver
 
   jpa:
@@ -21,27 +23,37 @@ spring:
         format_sql: true
         dialect: org.hibernate.dialect.MySQLDialect
 
+  flyway:
+    enabled: ${ROADVISION_FLYWAY_ENABLED:true}
+    baseline-on-migrate: true
+    baseline-version: 1
+    locations: classpath:db/migration
+
   servlet:
     multipart:
       enabled: true
       max-file-size: 10MB
       max-request-size: 15MB
 
-# Cấu hình bảo mật JWT
+# Cấu hình bảo mật JWT & vận hành
 roadvision:
+  seed:
+    enabled: ${ROADVISION_SEED_ENABLED:false}
+  cors:
+    allowed-origins: ${ROADVISION_CORS_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
   jwt:
-    secret: 404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970
+    secret: ${JWT_SECRET:}
     expiration-ms: 86400000 # 24 giờ
   storage:
     upload-dir: uploads
   ai:
-    model-path: classpath:models/yolov8_multiclass_roadcare.onnx
+    model-path: classpath:models/yolo11_multiclass_roadcare.onnx
     confidence-threshold: 0.20
     iou-threshold: 0.45
     thresholds:
-      pothole: 0.42
+      pothole: 0.35
       crack: 0.22
-      flooding: 0.38
+      flooding: 0.35
       obstacle: 0.32
   gemini:
     api-key: ${GEMINI_API_KEY:}

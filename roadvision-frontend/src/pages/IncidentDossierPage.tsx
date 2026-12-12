@@ -6,41 +6,15 @@ import { routingService, RouteResult } from '../services/routingService';
 import { Incident, Team, Priority } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { AuthModal } from '../components/AuthModal';
+import { openOfficialDossierPrintWindow } from '../utils/printDossier';
 import { Timeline } from '../components/Timeline';
 import { StatusBadge } from '../components/StatusBadge';
 import { ImageCanvasWithBBox } from '../components/ImageCanvasWithBBox';
 import { LeafletMap } from '../components/LeafletMap';
 import { BeforeAfterSlider } from '../components/BeforeAfterSlider';
 import { useToast } from '../components/Toast';
-import { ArrowLeft, CheckCircle2, Star, Hammer, ThumbsUp, AlertCircle, ShieldCheck, Eye, EyeOff, RotateCcw, AlertTriangle, ShieldAlert, Info, Clock, Compass, HardHat, Camera, FileCheck, X, Send, Ruler, Calendar, MapPin, Calculator, Globe, Navigation, Car, ChevronDown, Zap } from 'lucide-react';
-
-const parseBoQFromEstimatedSize = (sizeStr?: string) => {
-  if (!sizeStr) return null;
-  const normalized = sizeStr.replace(/,/g, '.');
-  const match = normalized.match(/([\d.]+)\s*m?\s*[xX*×]\s*([\d.]+)\s*m?\s*[xX*×]\s*([\d.]+)\s*(cm|m)?/i);
-  if (match) {
-    const l = parseFloat(match[1]);
-    const w = parseFloat(match[2]);
-    let d = parseFloat(match[3]);
-    const unit = (match[4] || 'cm').toLowerCase();
-    if (unit === 'm' && d < 2) {
-      d = d * 100;
-    }
-    if (isNaN(l) || isNaN(w) || isNaN(d) || l <= 0 || w <= 0) return null;
-    const area = l * w;
-    const volume = area * (d / 100);
-    const asphalt = volume * 2.4;
-    return {
-      length: l,
-      width: w,
-      depth: d,
-      area: area.toFixed(2),
-      volume: volume.toFixed(3),
-      asphaltTons: asphalt.toFixed(2),
-    };
-  }
-  return null;
-};
+import { ArrowLeft, CheckCircle2, Star, Hammer, ThumbsUp, AlertCircle, ShieldCheck, Eye, EyeOff, RotateCcw, AlertTriangle, ShieldAlert, Info, Clock, Compass, HardHat, Camera, FileCheck, X, Send, Ruler, Calendar, MapPin, Calculator, Globe, Navigation, Car, ChevronDown, Zap, Package, Printer } from 'lucide-react';
+import { calculateBoQ, resolveBoQMaterials, parseMaterialsJson } from '../utils/boqCalculator';
 
 export const IncidentDossierPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -99,22 +73,49 @@ export const IncidentDossierPage: React.FC = () => {
   // Form từ chối
   const [rejectionReason, setRejectionReason] = useState<string>('');
 
+  const [auditLogs, setAuditLogs] = useState<
+    Array<{
+      id: number;
+      action: string;
+      fromStatus?: string | null;
+      toStatus?: string | null;
+      actorName?: string | null;
+      notes?: string | null;
+      createdAt: string;
+    }>
+  >([]);
+
   const fetchDossier = () => {
     if (!id) return;
     setLoading(true);
-    incidentApi.getIncidentById(id)
+    const trimmedId = id.trim();
+    const request =
+      isAuthenticated && /^\d+$/.test(trimmedId)
+        ? incidentApi.getIncidentById(trimmedId)
+        : incidentApi.lookupIncident(trimmedId);
+
+    request
       .then((res) => {
         setIncident(res.data);
+        if (isAuthenticated && res.data?.id) {
+          incidentApi
+            .getAuditLogs(res.data.id)
+            .then((logRes) => setAuditLogs(logRes.data || []))
+            .catch(() => setAuditLogs([]));
+        } else {
+          setAuditLogs([]);
+        }
       })
       .catch(() => {
         setIncident(null);
+        setAuditLogs([]);
       })
       .finally(() => setLoading(false));
   };
 
   useEffect(() => {
     fetchDossier();
-  }, [id]);
+  }, [id, isAuthenticated]);
 
   // Xác định xem quy trình có bỏ qua bước khảo sát thực địa hay không (Fast-Track)
   const isInspectionSkipped = useMemo(() => {
@@ -129,14 +130,14 @@ export const IncidentDossierPage: React.FC = () => {
     if (!incident) return;
     if (!isAuthenticated || !user) {
       setIsAuthModalOpen(true);
-      toast.warning('Vui lòng đăng nhập tài khoản Công Dân để đồng tình sự cố này.');
+      toast.warning('Bạn hãy đăng nhập bằng tài khoản người dân để đồng tình với sự cố này nhé.');
       return;
     }
     setIsUpvoting(true);
     try {
       const res = await incidentApi.upvoteIncident(incident.id);
       setIncident(res.data);
-      toast.success('Đã gửi ý kiến đồng tình! Mức độ khẩn cấp đã được cập nhật.');
+      toast.success('Đã ghi nhận ý kiến đồng tình của bạn!');
     } catch (e: any) {
       toast.info(getApiErrorMessage(e, 'Bạn đã đồng tình với phản ánh này rồi.'));
     } finally {
@@ -149,18 +150,18 @@ export const IncidentDossierPage: React.FC = () => {
     if (!incident) return;
     try {
       await incidentApi.updateStatus(incident.id, 'IN_PROGRESS');
+      setIncident({ ...incident, status: 'IN_PROGRESS' });
       toast.info('Đã chuyển trạng thái sang Đang thi công!', 'Bắt đầu xử lý');
     } catch (e: any) {
       toast.error(getApiErrorMessage(e, 'Lỗi khi cập nhật trạng thái'), 'Thông báo');
     }
-    setIncident({ ...incident, status: 'IN_PROGRESS' });
   };
 
   // Staff nộp ảnh nghiệm thu (Proof of Work)
   const handleResolveSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!incident || !proofFile) {
-      toast.warning('Vui lòng chọn ảnh chụp hiện trường hoàn thiện');
+      toast.warning('Bạn hãy chọn ảnh chụp hiện trường sau khi hoàn thành nhé.');
       return;
     }
 
@@ -172,11 +173,11 @@ export const IncidentDossierPage: React.FC = () => {
       const res = await incidentApi.resolveIncident(incident.id, formData);
       const updated = res.data;
       if (updated.resolution?.aiVerificationStatus === 'AI_VERIFIED_CLEAN') {
-        toast.success('Kiểm định đạt chuẩn: Mặt đường đã được hoàn trả phẳng phiu!', 'Đạt chuẩn nghiệm thu');
+        toast.success('Kiểm tra đạt yêu cầu: Mặt đường đã được sửa phẳng phiu!', 'Đạt yêu cầu');
       } else if (updated.resolution?.aiVerificationStatus === 'AI_WARNING_DEFECT_REMAINS') {
-        toast.warning(updated.resolution.aiVerificationNotes || 'Cảnh báo: Phát hiện dấu hiệu hư hỏng còn sót lại!', 'Cảnh báo kiểm định');
+        toast.warning(updated.resolution.aiVerificationNotes || 'Lưu ý: Vẫn còn dấu hiệu hư hỏng trên ảnh chụp.', 'Cần kiểm tra thêm');
       } else {
-        toast.success('Đã nộp ảnh nghiệm thu hoàn tất!', 'Nghiệm thu thành công');
+        toast.success('Đã gửi ảnh hoàn thành công việc!', 'Đã gửi');
       }
       setIncident(updated);
     } catch (e: any) {
@@ -184,14 +185,24 @@ export const IncidentDossierPage: React.FC = () => {
     }
   };
 
-  // Citizen / Admin đóng phiếu (RESOLVED -> CLOSED)
+  // Citizen / Admin đóng phiếu (RESOLVED -> CLOSED) hoặc Admin duyệt nghiệm thu 7 giai đoạn (PENDING_ACCEPTANCE -> CLOSED)
   const handleCloseSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!incident) return;
 
     try {
+      if (user?.role === 'ROLE_ADMIN' && incident.status === 'PENDING_ACCEPTANCE') {
+        const res = await incidentApi.reviewAcceptance(incident.id, {
+          approved: true,
+          notes: feedbackComments.trim() || 'Kiểm tra đạt yêu cầu và bảo đảm an toàn giao thông.',
+        });
+        toast.success('Đã xác nhận hoàn thành! Hồ sơ sự cố đã được đóng.', 'Hoàn tất');
+        setIncident(res.data);
+        return;
+      }
+
       const res = await incidentApi.closeIncident(incident.id, feedbackComments ? { rating, comments: feedbackComments } : undefined);
-      toast.success('Hồ sơ sự cố đã được chính thức đóng và lưu trữ hoàn tất.', 'Hoàn tất');
+      toast.success('Hồ sơ sự cố đã được đóng và lưu lại.', 'Hoàn tất');
       setIncident(res.data);
     } catch (e: any) {
       toast.error(getApiErrorMessage(e, 'Lỗi khi đóng sự cố'), 'Thông báo');
@@ -205,7 +216,7 @@ export const IncidentDossierPage: React.FC = () => {
 
     try {
       const res = await incidentApi.submitFeedback(incident.id, { rating, comments: feedbackComments });
-      toast.success('Cảm ơn bạn đã gửi đánh giá chất lượng phục vụ!', 'Đánh giá thành công');
+      toast.success('Cảm ơn bạn đã gửi đánh giá!', 'Đánh giá thành công');
       setIncident(res.data);
     } catch (e: any) {
       toast.error(getApiErrorMessage(e, 'Lỗi khi gửi đánh giá'), 'Thông báo');
@@ -217,14 +228,14 @@ export const IncidentDossierPage: React.FC = () => {
     e.preventDefault();
     if (!incident) return;
     if (!disputeReason.trim()) {
-      toast.warning('Vui lòng nhập lý do khiếu nại chưa đạt chuẩn');
+      toast.warning('Bạn hãy nhập lý do chưa hài lòng để chúng tôi kiểm tra lại nhé.');
       return;
     }
 
     setIsSubmittingDispute(true);
     try {
       const res = await incidentApi.disputeIncident(incident.id, { reason: disputeReason, rating });
-      toast.success('Đã gửi khiếu nại lên Ban Quản Lý! Sự cố đang chờ thẩm định để yêu cầu thi công lại.', 'Đã gửi khiếu nại');
+      toast.success('Đã gửi phản hồi! Đội điều phối sẽ xem xét và cho xử lý lại nếu cần.', 'Đã gửi phản hồi');
       setIncident(res.data);
     } catch (e: any) {
       toast.error(getApiErrorMessage(e, 'Lỗi khi gửi khiếu nại'), 'Thông báo');
@@ -233,19 +244,26 @@ export const IncidentDossierPage: React.FC = () => {
     }
   };
 
-  // Admin ra lệnh thi công lại (Rework)
+  // Admin ra lệnh thi công lại (Rework) hoặc bác bỏ nghiệm thu (PENDING_ACCEPTANCE -> REWORK_REQUIRED)
   const handleReworkSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!incident) return;
     if (!reworkInstructions || reworkInstructions.trim().length < 10) {
-      toast.warning('Chỉ đạo yêu cầu thi công lại phải chi tiết tối thiểu 10 ký tự để tổ đội khắc phục!');
+      toast.warning('Bạn hãy ghi rõ yêu cầu sửa lại tối thiểu 10 ký tự để đội thi công dễ xử lý nhé.');
       return;
     }
 
     setIsSubmittingRework(true);
     try {
-      const res = await incidentApi.reworkIncident(incident.id, { instructions: reworkInstructions, priority: 'HIGH' });
-      toast.success('Đã phát lệnh yêu cầu kỹ thuật viên thi công lại!', 'Yêu cầu làm lại');
+      const res =
+        incident.status === 'PENDING_ACCEPTANCE'
+          ? await incidentApi.reviewAcceptance(incident.id, {
+              approved: false,
+              reworkReason: reworkInstructions.trim(),
+              notes: reworkInstructions.trim(),
+            })
+          : await incidentApi.reworkIncident(incident.id, { instructions: reworkInstructions, priority: 'HIGH' });
+      toast.success('Đã gửi yêu cầu sửa lại cho kỹ thuật viên!', 'Yêu cầu làm lại');
       setIncident(res.data);
     } catch (e: any) {
       toast.error(getApiErrorMessage(e, 'Lỗi khi phát lệnh thi công lại'), 'Thông báo');
@@ -254,12 +272,18 @@ export const IncidentDossierPage: React.FC = () => {
     }
   };
 
-  // Admin duyệt nghiệm thu (chuyển PENDING_INSPECTION -> RESOLVED)
+  // Admin duyệt nghiệm thu (PENDING_ACCEPTANCE -> CLOSED hoặc PENDING_INSPECTION -> RESOLVED)
   const handleApproveInspection = async () => {
     if (!incident) return;
     try {
-      const res = await incidentApi.approveInspection(incident.id, { notes: feedbackComments });
-      toast.success('Đã phê duyệt nghiệm thu mặt đường đạt chuẩn kỹ thuật!', 'Nghiệm thu thành công');
+      const res =
+        incident.status === 'PENDING_ACCEPTANCE'
+          ? await incidentApi.reviewAcceptance(incident.id, {
+              approved: true,
+              notes: feedbackComments.trim() || 'Kiểm tra đạt yêu cầu.',
+            })
+          : await incidentApi.approveInspection(incident.id, { notes: feedbackComments });
+      toast.success('Đã xác nhận mặt đường đạt yêu cầu!', 'Nghiệm thu thành công');
       setIncident(res.data);
     } catch (e: any) {
       toast.error(getApiErrorMessage(e, 'Lỗi khi phê duyệt nghiệm thu'), 'Thông báo');
@@ -480,7 +504,9 @@ export const IncidentDossierPage: React.FC = () => {
     if (sorted.length > 0) {
       setInspectionTeamId(sorted[0].id);
     }
-    const defPri: Priority = incident?.severity === 'CRITICAL' ? 'CRITICAL' : incident?.severity === 'HIGH' ? 'HIGH' : 'NORMAL';
+    const isHotspot = Boolean(incident?.upvoteCount && incident.upvoteCount >= 5);
+    const isElevated = Boolean(incident?.upvoteCount && incident.upvoteCount >= 3);
+    const defPri: Priority = (isHotspot || incident?.severity === 'CRITICAL') ? 'CRITICAL' : (isElevated || incident?.severity === 'HIGH') ? 'HIGH' : 'NORMAL';
     setInspectionPriority(defPri);
     fetchDrivingRoutes(candidates.length > 0 ? candidates : teams, incident);
     setIsAssignInspectionOpen(true);
@@ -500,13 +526,16 @@ export const IncidentDossierPage: React.FC = () => {
     if (sorted.length > 0) {
       setConstructionTeamId(sorted[0].id);
     }
-    const defPri: Priority = incident?.severity === 'CRITICAL' ? 'CRITICAL' : incident?.severity === 'HIGH' ? 'HIGH' : 'NORMAL';
+    const isHotspot = Boolean(incident?.upvoteCount && incident.upvoteCount >= 5);
+    const isElevated = Boolean(incident?.upvoteCount && incident.upvoteCount >= 3);
+    const defPri: Priority = (isHotspot || incident?.severity === 'CRITICAL') ? 'CRITICAL' : (isElevated || incident?.severity === 'HIGH') ? 'HIGH' : 'NORMAL';
     setConstructionPriority(defPri);
-    const slaHours = incident?.severity === 'CRITICAL' ? 4 : incident?.severity === 'HIGH' ? 24 : incident?.severity === 'MEDIUM' ? 72 : 168;
+    const slaHours = (isHotspot || incident?.severity === 'CRITICAL') ? 4 : (isElevated || incident?.severity === 'HIGH') ? 24 : incident?.severity === 'MEDIUM' ? 72 : 168;
     const date = incident?.plannedDeadline
       ? new Date(incident.plannedDeadline)
       : new Date(Date.now() + slaHours * 3600 * 1000);
-    setPlannedDeadline(date.toISOString().slice(0, 16));
+    const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60 * 1000);
+    setPlannedDeadline(localDate.toISOString().slice(0, 16));
     fetchDrivingRoutes(candidates.length > 0 ? candidates : teams, incident);
     setIsAssignConstructionOpen(true);
   };
@@ -537,7 +566,7 @@ export const IncidentDossierPage: React.FC = () => {
         priority: inspectionPriority,
         notes: inspectionNotes.trim(),
       });
-      toast.success(`Đã giao nhiệm vụ khảo sát ${incident.ticketCode} cho Tổ Khảo sát!`, 'Giao việc thành công');
+      toast.success(`Đã giao khảo sát ${incident.ticketCode} cho tổ khảo sát!`, 'Giao việc thành công');
       setIsAssignInspectionOpen(false);
       fetchDossier();
     } catch (err: any) {
@@ -551,11 +580,11 @@ export const IncidentDossierPage: React.FC = () => {
     e.preventDefault();
     if (!incident) return;
     if (!constructionTeamId) {
-      toast.warning('Vui lòng chọn Tổ Thi Công phụ trách!', 'Thiếu tổ đội');
+      toast.warning('Bạn hãy chọn tổ thi công phụ trách nhé.', 'Chưa chọn tổ đội');
       return;
     }
     if (!workPlan || workPlan.trim().length < 10) {
-      toast.warning('Phương án thi công phải chi tiết tối thiểu 10 ký tự!', 'Phương án chưa đủ chi tiết');
+      toast.warning('Bạn hãy nhập phương án xử lý tối thiểu 10 ký tự nhé.', 'Phương án hơi ngắn');
       return;
     }
 
@@ -563,8 +592,8 @@ export const IncidentDossierPage: React.FC = () => {
     if (isFastTrack) {
       if (!fastTrackReason || fastTrackReason.trim().length < 10) {
         toast.warning(
-          'Bỏ qua khảo sát hiện trường (Fast-Track) bắt buộc phải có giải trình lý do khẩn cấp tối thiểu 10 ký tự!',
-          'Thiếu giải trình Fast-Track'
+          'Khi chọn xử lý nhanh bỏ qua bước khảo sát, bạn hãy ghi lý do tối thiểu 10 ký tự nhé.',
+          'Thiếu lý do xử lý nhanh'
         );
         return;
       }
@@ -573,7 +602,7 @@ export const IncidentDossierPage: React.FC = () => {
     if (plannedDeadline) {
       const deadlineDate = new Date(plannedDeadline);
       if (deadlineDate <= new Date()) {
-        toast.warning('Hạn hoàn thành thi công (Deadline) phải ở thời điểm tương lai!', 'Hạn hoàn thành không hợp lệ');
+        toast.warning('Hạn hoàn thành cần nằm ở thời điểm sau hiện tại nhé.', 'Hạn hoàn thành chưa hợp lệ');
         return;
       }
     }
@@ -590,8 +619,8 @@ export const IncidentDossierPage: React.FC = () => {
       });
       toast.success(
         isFastTrack
-          ? `Đã kích hoạt Fast-Track và giao thi công ${incident.ticketCode}!`
-          : `Đã giao nhiệm vụ thi công ${incident.ticketCode} cho Tổ Thi công!`,
+          ? `Đã bật xử lý nhanh và giao thi công ${incident.ticketCode}!`
+          : `Đã giao việc thi công ${incident.ticketCode} cho tổ thi công!`,
         'Giao việc thành công'
       );
       setIsAssignConstructionOpen(false);
@@ -607,7 +636,7 @@ export const IncidentDossierPage: React.FC = () => {
     e.preventDefault();
     if (!incident) return;
     if (!rejectionReason || rejectionReason.trim().length < 10) {
-      toast.warning('Lý do từ chối phản ánh phải cụ thể tối thiểu 10 ký tự!', 'Lý do chưa đủ');
+      toast.warning('Bạn hãy ghi rõ lý do từ chối tối thiểu 10 ký tự nhé.', 'Lý do hơi ngắn');
       return;
     }
     setIsSubmittingDispatch(true);
@@ -628,13 +657,13 @@ export const IncidentDossierPage: React.FC = () => {
     e.preventDefault();
     if (!incident) return;
     if (!inspectionRevisionReason || inspectionRevisionReason.trim().length < 10) {
-      toast.warning('Lý do yêu cầu khảo sát lại / bổ sung phương án phải chi tiết tối thiểu 10 ký tự!', 'Lý do chưa đủ');
+      toast.warning('Bạn hãy ghi rõ nội dung cần khảo sát lại tối thiểu 10 ký tự nhé.', 'Nội dung hơi ngắn');
       return;
     }
     setIsSubmittingDispatch(true);
     try {
       await incidentApi.rejectInspectionReport(incident.id, { reason: inspectionRevisionReason.trim() });
-      toast.warning(`Đã yêu cầu tổ khảo sát đo đạc / bổ sung lại phương án cho ${incident.ticketCode}`, 'Yêu cầu khảo sát lại');
+      toast.warning(`Đã gửi yêu cầu khảo sát lại cho ${incident.ticketCode}`, 'Yêu cầu khảo sát lại');
       setIsRejectInspectionOpen(false);
       setInspectionRevisionReason('');
       fetchDossier();
@@ -649,17 +678,17 @@ export const IncidentDossierPage: React.FC = () => {
     e.preventDefault();
     if (!incident) return;
     if (!delayReasonInput || delayReasonInput.trim().length < 10) {
-      toast.warning('Lý do giải trình chậm tiến độ phải chi tiết tối thiểu 10 ký tự!', 'Lý do chưa đủ');
+      toast.warning('Bạn hãy ghi rõ lý do chậm tiến độ tối thiểu 10 ký tự nhé.', 'Lý do hơi ngắn');
       return;
     }
     try {
       await incidentApi.reportDelayReason(incident.id, { delayReason: delayReasonInput.trim() });
-      toast.success('Đã gửi báo cáo giải trình chậm tiến độ cho Ban Quản lý!', 'Báo cáo chậm tiến độ');
+      toast.success('Đã gửi lý do chậm tiến độ tới đội điều phối!', 'Đã gửi báo cáo');
       setIsDelayModalOpen(false);
       setDelayReasonInput('');
       fetchDossier();
     } catch (err: any) {
-      toast.error(getApiErrorMessage(err, 'Lỗi khi gửi báo cáo giải trình'), 'Thông báo');
+      toast.error(getApiErrorMessage(err, 'Lỗi khi gửi báo cáo'), 'Thông báo');
     }
   };
 
@@ -667,7 +696,7 @@ export const IncidentDossierPage: React.FC = () => {
     if (!incident) return;
     try {
       const res = await incidentApi.verifyIncident(incident.id);
-      toast.success('Đã thẩm định và xác nhận sự cố hợp lệ!', 'Xác nhận hồ sơ');
+      toast.success('Đã xác nhận sự cố hợp lệ!', 'Xác nhận hồ sơ');
       setIncident(res.data);
     } catch (e: any) {
       toast.error(getApiErrorMessage(e, 'Lỗi khi xác nhận sự cố'), 'Thông báo');
@@ -684,7 +713,7 @@ export const IncidentDossierPage: React.FC = () => {
         <div className="w-10 h-10 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center font-bold text-lg border border-rose-200">✕</div>
         <div>
           <h2 className="font-semibold text-base text-slate-900">Không tìm thấy hồ sơ sự cố</h2>
-          <p className="text-xs text-slate-500 mt-1">Sự cố này không tồn tại trong hệ thống hoặc đã được dọn dẹp sạch sẽ.</p>
+          <p className="text-xs text-slate-500 mt-1">Sự cố này không tồn tại hoặc đã bị xóa khỏi hệ thống.</p>
         </div>
         <Link
           to="/report"
@@ -696,20 +725,75 @@ export const IncidentDossierPage: React.FC = () => {
     );
   }
 
+  const actualResolutionMaterials = parseMaterialsJson(incident.resolution?.actualMaterialsJson);
+
+  const renderActualMaterialsBlock = () => {
+    if (actualResolutionMaterials.length === 0) return null;
+    return (
+      <div className="p-3 rounded-lg bg-emerald-50/50 border border-emerald-200/80 flex flex-col gap-1.5 text-xs">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <span className="font-semibold text-emerald-950 flex items-center gap-1.5">
+            <Package className="w-3.5 h-3.5 text-emerald-600" />
+            <span>Vật tư thực tế đội thi công đã dùng:</span>
+          </span>
+          <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-white text-emerald-700 border border-emerald-200">
+            Đã hoàn thành thi công
+          </span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+          {actualResolutionMaterials.map((m, idx) => (
+            <div key={idx} className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-white border border-emerald-200/70 text-[11px]">
+              <span className="text-slate-600 truncate" title={m.note ? `${m.label} — ${m.note}` : m.label}>
+                {m.label}
+              </span>
+              <span className="font-mono font-semibold text-emerald-800 shrink-0">{m.value}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="flex flex-col gap-5 py-3">
       {/* Breadcrumbs */}
       <div className="flex items-center justify-between">
         <Link
-          to="/my-reports"
+          to={
+            user?.role === 'ROLE_ADMIN'
+              ? '/reports'
+              : user?.role === 'ROLE_STAFF'
+                ? user?.teamType === 'CONSTRUCTION'
+                  ? '/construction-tasks'
+                  : '/inspection-tasks'
+                : user?.role === 'ROLE_CITIZEN'
+                  ? '/my-reports'
+                  : '/map'
+          }
           className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-600 hover:text-blue-800 transition-colors"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Quay lại danh sách sự cố</span>
+          <span>{isAuthenticated ? 'Quay lại danh sách sự cố' : 'Quay lại bản đồ sự cố'}</span>
         </Link>
-        <span className="font-mono text-xs text-slate-500">
-          Mã phản ánh: {incident.ticketCode?.startsWith('#') ? incident.ticketCode : `#${incident.ticketCode}`}
-        </span>
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              const ok = openOfficialDossierPrintWindow(incident, auditLogs);
+              if (!ok) {
+                toast.warning('Trình duyệt đang chặn cửa sổ bật lên (Pop-up). Vui lòng cho phép để in/lưu PDF.');
+              }
+            }}
+            className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 font-semibold text-xs inline-flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
+            title="In hoặc lưu PDF Biên bản nghiệm thu chuẩn A4"
+          >
+            <Printer className="w-3.5 h-3.5 text-blue-600" />
+            <span>Xuất Biên bản / PDF</span>
+          </button>
+          <span className="font-mono text-xs text-slate-500 hidden sm:inline">
+            Mã phản ánh: {incident.ticketCode?.startsWith('#') ? incident.ticketCode : `#${incident.ticketCode}`}
+          </span>
+        </div>
       </div>
 
       {/* Header Banner */}
@@ -717,7 +801,7 @@ export const IncidentDossierPage: React.FC = () => {
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center gap-2.5 flex-wrap">
             <StatusBadge status={incident.status} />
-            <span className="font-mono text-xs font-semibold text-slate-700">TICKET: {incident.ticketCode}</span>
+            <span className="font-mono text-xs font-semibold text-slate-700">Mã: {incident.ticketCode}</span>
             <span className="text-xs text-slate-500 font-mono">
               Báo cáo: {new Date(incident.createdAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
             </span>
@@ -748,7 +832,7 @@ export const IncidentDossierPage: React.FC = () => {
                     <div className="fixed inset-0 z-30" onClick={() => setIsDispatchMenuOpen(false)} />
                     <div className="absolute right-0 mt-1.5 w-64 rounded-xl bg-white shadow-xl border border-slate-200 py-1.5 z-40 text-left animate-in fade-in zoom-in-95 duration-100">
                       <div className="px-3 py-1.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider border-b border-slate-100">
-                        Chọn luồng xử lý sự cố
+                        Chọn cách xử lý sự cố
                       </div>
 
                       <button
@@ -764,7 +848,7 @@ export const IncidentDossierPage: React.FC = () => {
                         </div>
                         <div>
                           <div className="text-xs font-semibold text-slate-800 group-hover:text-blue-700">1. Giao tổ khảo sát</div>
-                          <div className="text-[11px] text-slate-500 leading-tight mt-0.5">Xác minh hiện trường & đo đạc kỹ thuật</div>
+                          <div className="text-[11px] text-slate-500 leading-tight mt-0.5">Kiểm tra thực tế & đo đạc tại chỗ</div>
                         </div>
                       </button>
 
@@ -782,11 +866,11 @@ export const IncidentDossierPage: React.FC = () => {
                         <div>
                           <div className="text-xs font-semibold text-slate-800 group-hover:text-emerald-700 flex items-center gap-1.5">
                             <span>2. Giao thi công trực tiếp</span>
-                            {incident.severity === 'CRITICAL' && (
+                            {(incident.severity === 'CRITICAL' || Boolean(incident.upvoteCount && incident.upvoteCount >= 5)) && (
                               <span className="text-[9px] font-bold text-amber-800 bg-amber-100 px-1 py-0.2 rounded border border-amber-300">Khẩn</span>
                             )}
                           </div>
-                          <div className="text-[11px] text-slate-500 leading-tight mt-0.5">Bỏ qua khảo sát, thi công ngay</div>
+                          <div className="text-[11px] text-slate-500 leading-tight mt-0.5">Bỏ qua khảo sát, sửa chữa ngay</div>
                         </div>
                       </button>
                     </div>
@@ -797,7 +881,7 @@ export const IncidentDossierPage: React.FC = () => {
               <button
                 onClick={() => setIsRejectOpen(true)}
                 className="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-medium text-xs flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer"
-                title="Từ chối tiếp nhận nếu là ảnh rác/spam"
+                title="Từ chối nếu phản ánh không hợp lệ hoặc bị trùng"
               >
                 <X className="w-3.5 h-3.5" />
                 <span>Từ chối</span>
@@ -819,16 +903,16 @@ export const IncidentDossierPage: React.FC = () => {
               <button
                 onClick={handleOpenAssignConstructionModal}
                 className="px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-xs flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer"
-                title="Duyệt phương án kỹ thuật và Giao Tổ Thi Công (Giai đoạn 5)"
+                title="Duyệt phương án và giao đội thi công"
               >
                 <HardHat className="w-3.5 h-3.5" />
-                <span>Duyệt & Giao Thi công</span>
+                <span>Duyệt & giao thi công</span>
               </button>
 
               <button
                 onClick={() => setIsRejectInspectionOpen(true)}
                 className="px-2.5 py-1.5 rounded-md bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-800 font-medium text-xs flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer"
-                title="Từ chối phương án khảo sát, yêu cầu đo đạc lại hoặc bổ sung số liệu"
+                title="Yêu cầu đo đạc lại hoặc bổ sung thông tin"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Yêu cầu khảo sát lại</span>
@@ -858,7 +942,7 @@ export const IncidentDossierPage: React.FC = () => {
               onClick={handleUpvote}
               disabled={isUpvoting || incident.status === 'RESOLVED' || incident.status === 'CLOSED'}
               className="px-3.5 py-1.5 rounded-md bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 font-medium text-xs flex items-center gap-1.5 transition-colors disabled:opacity-60 shadow-xs cursor-pointer"
-              title="Bấm đồng tình để tăng cấp độ khẩn cấp xử lý"
+              title="Bấm đồng tình để ưu tiên xử lý sớm hơn"
             >
               <ThumbsUp className="w-3.5 h-3.5" />
               <span>{incident.upvoteCount || 1} Đồng tình</span>
@@ -874,7 +958,47 @@ export const IncidentDossierPage: React.FC = () => {
         reworkCount={incident.reworkCount}
         isDisputed={incident.flag === 'DISPUTED'}
         isInspectionSkipped={isInspectionSkipped}
+        rejectionReason={incident.rejectionReason}
       />
+
+      {/* Nhật ký luân chuyển trạng thái & thẩm định (Audit Log từ CSDL) */}
+      {auditLogs.length > 0 && (
+        <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-xs space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-800">
+              Nhật ký luân chuyển & thẩm định ({auditLogs.length})
+            </span>
+            <span className="text-[11px] text-slate-500">Ghi nhận tự động từ máy chủ</span>
+          </div>
+          <div className="divide-y divide-slate-100 max-h-52 overflow-y-auto">
+            {auditLogs.map((logItem) => (
+              <div key={logItem.id} className="py-2 flex flex-col sm:flex-row sm:items-start justify-between gap-1 text-xs">
+                <div className="space-y-0.5 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                      {logItem.action}
+                    </span>
+                    {logItem.fromStatus && logItem.toStatus && logItem.fromStatus !== logItem.toStatus && (
+                      <span className="text-[11px] text-slate-600">
+                        {logItem.fromStatus} → <strong>{logItem.toStatus}</strong>
+                      </span>
+                    )}
+                    <span className="text-[11px] text-slate-500">
+                      bởi <strong className="text-slate-700">{logItem.actorName || 'Hệ thống'}</strong>
+                    </span>
+                  </div>
+                  {logItem.notes && (
+                    <p className="text-[11px] text-slate-600 leading-relaxed">{logItem.notes}</p>
+                  )}
+                </div>
+                <span className="text-[11px] font-mono text-slate-400 shrink-0">
+                  {new Date(logItem.createdAt).toLocaleString('vi-VN')}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Bố cục 2 Cột Đối Chiếu */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
@@ -882,7 +1006,7 @@ export const IncidentDossierPage: React.FC = () => {
         <div className="md:col-span-6 flex flex-col gap-4">
           <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-xs flex flex-col gap-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-800">Hiện trường sự cố & Hộp bao AI</span>
+              <span className="text-xs font-semibold text-slate-800">Ảnh hiện trường & vùng AI nhận diện</span>
               <span className="font-mono text-xs font-medium text-blue-700">
                 {incident.aiDetection && incident.aiDetection.className !== 'NONE'
                   ? (() => {
@@ -898,15 +1022,15 @@ export const IncidentDossierPage: React.FC = () => {
                       if (counts['ROAD_OBSTACLE']) parts.push(`${counts['ROAD_OBSTACLE']} Vật cản`);
 
                       if (parts.length > 1) {
-                        return `YOLOv8 Đa sự cố: ${parts.join(' & ')} (${(incident.aiDetection.confidence * 100).toFixed(1)}%)`;
+                        return `AI nhận diện đa sự cố: ${parts.join(' & ')} (${(incident.aiDetection.confidence * 100).toFixed(1)}%)`;
                       }
                       const singleName = incident.aiDetection.className === 'POTHOLE' ? 'Ổ gà' :
                         incident.aiDetection.className === 'ROAD_CRACK' ? 'Vết nứt' :
                         incident.aiDetection.className === 'ROAD_FLOODING' ? 'Ngập úng' :
                         incident.aiDetection.className === 'ROAD_OBSTACLE' ? 'Vật cản' : incident.aiDetection.className;
-                      return `YOLOv8: ${boxes.length > 1 ? `${boxes.length} vị trí ` : ''}${singleName} (${(incident.aiDetection.confidence * 100).toFixed(1)}%)`;
+                      return `AI nhận diện: ${boxes.length > 1 ? `${boxes.length} vị trí ` : ''}${singleName} (${(incident.aiDetection.confidence * 100).toFixed(1)}%)`;
                     })()
-                  : 'YOLOv8: Không phát hiện hư hại'}
+                  : 'AI: Chưa phát hiện hư hỏng'}
               </span>
             </div>
 
@@ -927,7 +1051,7 @@ export const IncidentDossierPage: React.FC = () => {
         <div className="md:col-span-6 flex flex-col gap-4">
           <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-xs flex flex-col gap-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-800">Bản đồ không gian hiện trường</span>
+              <span className="text-xs font-semibold text-slate-800">Vị trí sự cố trên bản đồ</span>
               <span className="font-mono text-xs text-slate-500 font-medium">OpenStreetMap</span>
             </div>
 
@@ -942,13 +1066,17 @@ export const IncidentDossierPage: React.FC = () => {
               <div className="flex items-center gap-2">
                 <span>Người báo cáo: <b className="text-slate-900 font-sans">{incident.reporterName || 'Ẩn danh'}</b></span>
                 {incident.reporterReputationScore !== undefined && incident.reporterReputationScore !== null && (
-                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200" title="Điểm uy tín công dân theo hệ thống Gamification">
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200" title="Điểm uy tín của người gửi phản ánh">
                     <Star className="w-2.5 h-2.5 fill-amber-500 text-amber-500" />
                     {incident.reporterReputationScore} điểm uy tín
                   </span>
                 )}
               </div>
-              <span>SĐT: {incident.reporterPhone || 'Chưa cung cấp'}</span>
+              {incident.reporterPhone ? (
+                <span>SĐT: {incident.reporterPhone}</span>
+              ) : (
+                <span className="text-slate-400">SĐT: Đã ẩn để bảo mật</span>
+              )}
             </div>
           </div>
         </div>
@@ -963,19 +1091,19 @@ export const IncidentDossierPage: React.FC = () => {
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-bold text-sm text-amber-950">Quy trình Điều phối Nhanh (Fast-Track)</span>
+                <span className="font-bold text-sm text-amber-950">Quy trình xử lý nhanh</span>
                 <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
-                  Bỏ qua bước khảo sát thực địa
+                  Bỏ qua bước khảo sát
                 </span>
               </div>
               <p className="text-xs text-amber-800/90 mt-0.5">
-                Sự cố được Ban Điều phối phê duyệt thi công trực tiếp theo cơ chế phản ứng nhanh, bỏ qua công đoạn khảo sát đo đạc hiện trường để khẩn trương giải tỏa giao thông.
+                Sự cố này được chuyển thẳng sang sửa chữa ngay, không cần chờ khảo sát để sớm bảo đảm an toàn cho người đi đường.
               </p>
             </div>
           </div>
           <div className="text-xs text-amber-900 font-semibold px-3 py-1.5 bg-white rounded-lg border border-amber-200 shrink-0 shadow-2xs flex items-center gap-1.5">
             <HardHat className="w-4 h-4 text-emerald-600" />
-            <span>Chuyển thẳng sang Tổ thi công</span>
+            <span>Chuyển thẳng sang đội thi công</span>
           </div>
         </div>
       ) : (incident.inspection || ['INSPECTION_ASSIGNED', 'INSPECTING', 'INSPECTED'].includes(incident.status)) ? (
@@ -988,7 +1116,7 @@ export const IncidentDossierPage: React.FC = () => {
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <h3 className="text-sm font-semibold text-slate-900">
-                    Biên bản Khảo sát hiện trường & Đo đạc kỹ thuật
+                    Kết quả khảo sát hiện trường
                   </h3>
                   {incident.inspection?.version && (
                     <span className="px-1.5 py-0.5 rounded font-mono text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
@@ -997,7 +1125,7 @@ export const IncidentDossierPage: React.FC = () => {
                   )}
                   {incident.inspection?.inspectionStatus === 'REVISE_REQUESTED' ? (
                     <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-300 animate-pulse">
-                      Yêu cầu khảo sát lại / Bổ sung
+                      Cần khảo sát lại / bổ sung
                     </span>
                   ) : incident.inspection?.inspectionStatus === 'APPROVED' ? (
                     <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
@@ -1005,7 +1133,7 @@ export const IncidentDossierPage: React.FC = () => {
                     </span>
                   ) : incident.inspection ? (
                     <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
-                      Đã nộp biên bản
+                      Đã gửi kết quả
                     </span>
                   ) : (
                     <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-sky-50 text-sky-700 border border-sky-200 animate-pulse">
@@ -1014,9 +1142,9 @@ export const IncidentDossierPage: React.FC = () => {
                   )}
                 </div>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Đơn vị khảo sát: <span className="font-medium text-slate-700">{incident.inspection?.inspectionTeamName || incident.inspectionTeamName || 'Tổ Khảo Sát Hiện Trường'}</span>
+                  Đơn vị khảo sát: <span className="font-medium text-slate-700">{incident.inspection?.inspectionTeamName || incident.inspectionTeamName || 'Tổ khảo sát'}</span>
                   {incident.inspection?.inspectorName && (
-                    <span> • Cán bộ: <span className="font-medium text-slate-700">{incident.inspection.inspectorName}</span></span>
+                    <span> • Người khảo sát: <span className="font-medium text-slate-700">{incident.inspection.inspectorName}</span></span>
                   )}
                   {incident.inspection?.inspectedAt && (
                     <span> • Thời gian: <span className="font-mono text-slate-600">{new Date(incident.inspection.inspectedAt).toLocaleString('vi-VN')}</span></span>
@@ -1028,7 +1156,7 @@ export const IncidentDossierPage: React.FC = () => {
             {incident.status === 'INSPECTED' && user?.role === 'ROLE_ADMIN' && (
               <span className="text-xs font-medium text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200 flex items-center gap-1">
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>Số liệu sẵn sàng để Giao thi công</span>
+                <span>Đã đủ thông tin để giao thi công</span>
               </span>
             )}
           </div>
@@ -1038,10 +1166,10 @@ export const IncidentDossierPage: React.FC = () => {
             <div className="p-3.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-950 text-xs flex items-start gap-2.5">
               <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
               <div className="flex-1">
-                <strong className="font-semibold text-amber-900">Ban Quản lý yêu cầu đo đạc lại hoặc bổ sung phương án:</strong>
+                <strong className="font-semibold text-amber-900">Đội điều phối nhờ kiểm tra hoặc bổ sung thêm thông tin:</strong>
                 <p className="mt-1 italic font-medium text-amber-900">"{incident.inspection?.revisionReason || incident.rejectionReason}"</p>
                 <div className="text-[11px] text-amber-700 mt-1">
-                  Tổ khảo sát vui lòng kiểm tra lại hiện trường, cập nhật số liệu kích thước chính xác và nộp lại biên bản hoàn chỉnh.
+                  Tổ khảo sát hãy đo lại kích thước ngoài hiện trường và cập nhật lại báo cáo nhé.
                 </div>
               </div>
             </div>
@@ -1062,46 +1190,36 @@ export const IncidentDossierPage: React.FC = () => {
 
                   <div>
                     {(() => {
-                      const raw = incident.inspection.estimatedSize || '1.2m x 0.8m x 6cm';
-
-                      // Trường hợp 1: Có sẵn phân tách " - " (như Điểm ngập úng hoặc báo cáo mở rộng)
-                      if (raw.includes(' - ')) {
-                        const [dim, extra] = raw.split(' - ');
-                        const cleanDim = dim.replace(/\s*[xX*]\s*/g, ' × ');
+                      if (incident.inspection.noDamageFound) {
                         return (
-                          <div className="flex flex-col gap-1">
-                            <span className="font-mono text-xs sm:text-sm font-bold text-blue-900 leading-snug">
-                              {cleanDim}
-                            </span>
-                            <div className="flex items-center gap-1 flex-wrap">
-                              {extra.split(',').map((part, i) => (
-                                <span key={i} className="inline-flex items-center px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200/70 text-blue-800 font-mono text-[10px] font-semibold">
-                                  {part.trim()}
-                                </span>
-                              ))}
-                            </div>
-                          </div>
+                          <span className="inline-flex items-center px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold text-xs">
+                            Không phát hiện hư hỏng tại hiện trường
+                          </span>
                         );
                       }
 
-                      // Trường hợp 2: Kích thước tiêu chuẩn D x R x S (ví dụ: 1.2m x 0.8m x 6cm)
-                      const boq = parseBoQFromEstimatedSize(raw);
-                      if (boq) {
+                      const raw = incident.inspection.estimatedSize || '1.2m x 0.8m x 6cm';
+                      const confirmedCat = incident.inspection.confirmedCategory || incident.category;
+                      const boq = calculateBoQ({ category: confirmedCat, sizeStr: raw });
+
+                      if (boq.length > 0 || boq.areaM2 > 0) {
                         return (
                           <div className="flex flex-col gap-1">
                             <span className="font-mono text-xs sm:text-sm font-bold text-blue-900 leading-snug">
-                              {boq.length}m × {boq.width}m × {boq.depth}cm
+                              {boq.dimensionLabel} ({boq.depthLabel})
                             </span>
                             <div className="flex items-center gap-1 flex-wrap">
                               <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200/70 text-blue-800 font-mono text-[10px] font-semibold">
-                                S = {boq.area} m²
+                                S = {boq.areaStr}
                               </span>
-                              <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200/70 text-indigo-800 font-mono text-[10px] font-semibold">
-                                V = {boq.volume} m³
-                              </span>
-                              {Number(boq.asphaltTons) > 0 && (
+                              {boq.volumeM3 > 0 && (
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200/70 text-indigo-800 font-mono text-[10px] font-semibold">
+                                  V = {boq.volumeStr}
+                                </span>
+                              )}
+                              {boq.summaryBadge && (
                                 <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200/70 text-amber-800 font-mono text-[10px] font-semibold">
-                                  ~{boq.asphaltTons} tấn Bê tông nhựa
+                                  {boq.summaryBadge}
                                 </span>
                               )}
                             </div>
@@ -1109,7 +1227,6 @@ export const IncidentDossierPage: React.FC = () => {
                         );
                       }
 
-                      // Trường hợp 3: Chuỗi kích thước tự do khác (chuẩn hóa dấu nhân x -> ×)
                       return (
                         <span className="font-mono text-sm font-bold text-blue-900">
                           {raw.replace(/\s*[xX*]\s*/g, ' × ')}
@@ -1158,7 +1275,7 @@ export const IncidentDossierPage: React.FC = () => {
                     })()}
                   </div>
 
-                  <span className="text-[10px] text-slate-500">Đối chiếu và kiểm chứng AI</span>
+                  <span className="text-[10px] text-slate-500">Đã kiểm tra tại hiện trường</span>
                 </div>
 
                 {/* 3. Mức độ ảnh hưởng giao thông */}
@@ -1181,7 +1298,7 @@ export const IncidentDossierPage: React.FC = () => {
                     </span>
                   </div>
 
-                  <span className="text-[10px] text-slate-500">Cơ sở ưu tiên vật tư</span>
+                  <span className="text-[10px] text-slate-500">Căn cứ ưu tiên xử lý</span>
                 </div>
 
                 {/* 4. Tọa độ thực địa & Độ chính xác */}
@@ -1207,94 +1324,89 @@ export const IncidentDossierPage: React.FC = () => {
 
               {/* Bảng tính diện tích & khối lượng vật tư tự động (BoQ) */}
               {(() => {
-                const boq = parseBoQFromEstimatedSize(incident.inspection.estimatedSize);
-                if (!boq) return null;
+                if (incident.inspection.noDamageFound) {
+                  return (
+                    <div className="p-3 bg-emerald-50/80 rounded-lg border border-emerald-200 text-xs shadow-2xs">
+                      <div className="flex items-center gap-1.5 font-semibold text-emerald-900 mb-1">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                        <span>Kết quả khảo sát: Không thấy hư hỏng tại hiện trường</span>
+                      </div>
+                      <p className="text-emerald-800">
+                        {incident.inspection.reasonNoDamage || 'Hiện trường thông thoáng hoặc đã được khắc phục trước khi tổ khảo sát tiếp cận.'}
+                      </p>
+                    </div>
+                  );
+                }
+
+                const confirmedCat = incident.inspection.confirmedCategory || incident.category;
+                const boq = calculateBoQ({
+                  category: confirmedCat,
+                  sizeStr: incident.inspection.estimatedSize,
+                });
+                if (boq.length <= 0 && boq.areaM2 <= 0) return null;
+                const resolvedMaterials = resolveBoQMaterials(boq, incident.inspection.boqMaterialsJson);
+
                 return (
-                  <div className="p-3 bg-gradient-to-r from-blue-50/80 via-indigo-50/50 to-slate-50 rounded-lg border border-blue-200/80 text-xs shadow-2xs">
-                    <div className="flex items-center justify-between flex-wrap gap-2 mb-2">
+                  <div className="p-3 bg-gradient-to-r from-blue-50/80 via-indigo-50/50 to-slate-50 rounded-lg border border-blue-200/80 text-xs shadow-2xs flex flex-col gap-2.5">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
                       <div className="flex items-center gap-1.5 font-semibold text-blue-900">
                         <Calculator className="w-4 h-4 text-blue-600" />
-                        <span>Dự toán khối lượng & vật tư tự động từ biên bản khảo sát:</span>
+                        <span>Ước tính khối lượng & vật tư cần dùng:</span>
                       </div>
                       <span className="text-[10px] text-slate-600 font-mono bg-white/80 px-2 py-0.5 rounded border border-blue-100">
-                        Kích thước: {boq.length}m (Dài) × {boq.width}m (Rộng) × {boq.depth}cm (Sâu)
+                        {boq.dimensionLabel} · {boq.depthLabel}
                       </span>
                     </div>
+
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-center">
-                      {incident.category === 'ROAD_OBSTACLE' ? (
-                        <>
-                          <div className="bg-white p-2.5 rounded-md border border-blue-100 shadow-2xs">
-                            <span className="text-[10px] text-slate-500 block">Lòng đường chiếm dụng (S)</span>
-                            <span className="text-sm font-bold text-blue-700 font-mono">{boq.area} m²</span>
-                            <span className="text-[9px] text-slate-400 block mt-0.5">S = Dài × Rộng</span>
-                          </div>
-                          <div className="bg-white p-2.5 rounded-md border border-indigo-100 shadow-2xs">
-                            <span className="text-[10px] text-slate-500 block">Khối lượng giải tỏa ước tính</span>
-                            <span className="text-sm font-bold text-indigo-700 font-mono">{boq.volume} m³</span>
-                            <span className="text-[9px] text-slate-400 block mt-0.5">Cưa xẻ & Cẩu dọn</span>
-                          </div>
-                          <div className="bg-white p-2.5 rounded-md border border-emerald-100 shadow-2xs">
-                            <span className="text-[10px] text-slate-500 block">Phương tiện cứu hộ</span>
-                            <span className="text-sm font-bold text-emerald-700 font-mono">Cưa máy + Xe cẩu + Xe ben</span>
-                            <span className="text-[9px] text-slate-400 block mt-0.5">Giải tỏa & Dọn dẹp phế thải</span>
-                          </div>
-                        </>
-                      ) : incident.category === 'ROAD_CRACK' ? (
-                        <>
-                          <div className="bg-white p-2.5 rounded-md border border-blue-100 shadow-2xs">
-                            <span className="text-[10px] text-slate-500 block">Chiều dài trám nứt (L)</span>
-                            <span className="text-sm font-bold text-blue-700 font-mono">{boq.length} m dài</span>
-                            <span className="text-[9px] text-slate-400 block mt-0.5">Rãnh nứt cần rót matit</span>
-                          </div>
-                          <div className="bg-white p-2.5 rounded-md border border-indigo-100 shadow-2xs">
-                            <span className="text-[10px] text-slate-500 block">Diện tích vùng rạn (S)</span>
-                            <span className="text-sm font-bold text-indigo-700 font-mono">{boq.area} m²</span>
-                            <span className="text-[9px] text-slate-400 block mt-0.5">S = Dài × Rộng</span>
-                          </div>
-                          <div className="bg-white p-2.5 rounded-md border border-emerald-100 shadow-2xs">
-                            <span className="text-[10px] text-slate-500 block">Dự toán Matit Polyurethane</span>
-                            <span className="text-sm font-bold text-emerald-700 font-mono">~ {(boq.length * 0.25).toFixed(1)} kg</span>
-                            <span className="text-[9px] text-slate-400 block mt-0.5">Định mức chèn khe TCVN</span>
-                          </div>
-                        </>
-                      ) : incident.category === 'ROAD_FLOODING' ? (
-                        <>
-                          <div className="bg-white p-2.5 rounded-md border border-blue-100 shadow-2xs">
-                            <span className="text-[10px] text-slate-500 block">Diện tích ngập nước (S)</span>
-                            <span className="text-sm font-bold text-blue-700 font-mono">{boq.area} m²</span>
-                            <span className="text-[9px] text-slate-400 block mt-0.5">S = Dài × Rộng</span>
-                          </div>
-                          <div className="bg-white p-2.5 rounded-md border border-indigo-100 shadow-2xs">
-                            <span className="text-[10px] text-slate-500 block">Lượng nước ứ đọng (V)</span>
-                            <span className="text-sm font-bold text-indigo-700 font-mono">~ {boq.volume} m³</span>
-                            <span className="text-[9px] text-slate-400 block mt-0.5">V = S × Mực nước sâu</span>
-                          </div>
-                          <div className="bg-white p-2.5 rounded-md border border-emerald-100 shadow-2xs">
-                            <span className="text-[10px] text-slate-500 block">Biện pháp tiêu úng</span>
-                            <span className="text-sm font-bold text-emerald-700 font-mono">Bơm dã chiến + Khơi cống</span>
-                            <span className="text-[9px] text-slate-400 block mt-0.5">Tiêu úng khẩn cấp</span>
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          <div className="bg-white p-2.5 rounded-md border border-blue-100 shadow-2xs">
-                            <span className="text-[10px] text-slate-500 block">Diện tích cào bóc (S)</span>
-                            <span className="text-sm font-bold text-blue-700 font-mono">{boq.area} m²</span>
-                            <span className="text-[9px] text-slate-400 block mt-0.5">S = Dài × Rộng</span>
-                          </div>
-                          <div className="bg-white p-2.5 rounded-md border border-indigo-100 shadow-2xs">
-                            <span className="text-[10px] text-slate-500 block">Thể tích đào bù hoàn trả (V)</span>
-                            <span className="text-sm font-bold text-indigo-700 font-mono">{boq.volume} m³</span>
-                            <span className="text-[9px] text-slate-400 block mt-0.5">V = S × (Sâu / 100)</span>
-                          </div>
-                          <div className="bg-white p-2.5 rounded-md border border-emerald-100 shadow-2xs">
-                            <span className="text-[10px] text-slate-500 block">Dự toán Bê tông nhựa nóng (BTN)</span>
-                            <span className="text-sm font-bold text-emerald-700 font-mono">~ {boq.asphaltTons} tấn</span>
-                            <span className="text-[9px] text-slate-400 block mt-0.5">Dung trọng BTN γ ≈ 2.4 tấn/m³</span>
-                          </div>
-                        </>
-                      )}
+                      <div className="bg-white p-2.5 rounded-md border border-blue-100 shadow-2xs">
+                        <span className="text-[10px] text-slate-500 block">{boq.card1Title}</span>
+                        <span className="text-sm font-bold text-blue-700 font-mono">{boq.card1Value}</span>
+                        <span className="text-[9px] text-slate-400 block mt-0.5">{boq.card1Sub}</span>
+                      </div>
+                      <div className="bg-white p-2.5 rounded-md border border-indigo-100 shadow-2xs">
+                        <span className="text-[10px] text-slate-500 block">{boq.card2Title}</span>
+                        <span className="text-sm font-bold text-indigo-700 font-mono">{boq.card2Value}</span>
+                        <span className="text-[9px] text-slate-400 block mt-0.5">{boq.card2Sub}</span>
+                      </div>
+                      <div className="bg-white p-2.5 rounded-md border border-emerald-100 shadow-2xs">
+                        <span className="text-[10px] text-slate-500 block">{boq.card3Title}</span>
+                        <span className="text-sm font-bold text-emerald-700 font-mono">{boq.card3Value}</span>
+                        <span className="text-[9px] text-slate-400 block mt-0.5">{boq.card3Sub}</span>
+                      </div>
                     </div>
+
+                    {resolvedMaterials.items.length > 0 && (
+                      <div className="bg-white/90 rounded-md border border-blue-100/80 p-2.5 flex flex-col gap-1.5">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
+                            <Package className="w-3.5 h-3.5 text-blue-600" />
+                            <span>Vật tư & thiết bị dự kiến:</span>
+                          </div>
+                          <span
+                            className={`text-[10px] font-semibold px-2 py-0.5 rounded border ${
+                              resolvedMaterials.isCustom
+                                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                : 'bg-blue-50 text-blue-700 border-blue-200'
+                            }`}
+                          >
+                            {resolvedMaterials.isCustom ? 'Đã điều chỉnh thực địa' : 'Gợi ý mặc định'}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          {resolvedMaterials.items.map((m, idx) => (
+                            <div key={idx} className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-slate-50 border border-slate-200/70 text-[11px]">
+                              <span className="text-slate-600 truncate" title={m.note ? `${m.label} — ${m.note}` : m.label}>
+                                {m.label}
+                              </span>
+                              <span className="font-mono font-semibold text-slate-900 shrink-0">{m.value}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <span className="text-[10px] text-slate-500 italic">{boq.formulaNote}</span>
                   </div>
                 );
               })()}
@@ -1304,7 +1416,7 @@ export const IncidentDossierPage: React.FC = () => {
                 <div className="p-3 rounded-md bg-blue-50/60 border border-blue-100 flex flex-col gap-1">
                   <span className="font-semibold text-blue-900 flex items-center gap-1.5">
                     <HardHat className="w-3.5 h-3.5 text-blue-700" />
-                    Phương án kỹ thuật đề xuất từ Tổ Khảo sát:
+                    Phương án xử lý đề xuất:
                   </span>
                   <p className="text-slate-700 leading-relaxed">
                     {incident.inspection.proposedSolution || 'Cào bóc lớp hư hỏng, tưới dính bám và thảm bù bê tông nhựa hoàn trả mặt đường.'}
@@ -1314,7 +1426,7 @@ export const IncidentDossierPage: React.FC = () => {
                 <div className="p-3 rounded-md bg-slate-50 border border-slate-200 flex flex-col gap-1">
                   <span className="font-semibold text-slate-800 flex items-center gap-1.5">
                     <Info className="w-3.5 h-3.5 text-slate-600" />
-                    Ghi chú hiện trường & Đánh giá an toàn:
+                    Ghi chú hiện trường & an toàn:
                   </span>
                   <p className="text-slate-600 leading-relaxed">
                     {incident.inspection.notes || 'Đã kiểm tra hiện trường, các phương tiện đi lại cần giảm tốc độ.'}
@@ -1328,9 +1440,9 @@ export const IncidentDossierPage: React.FC = () => {
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
                       <Camera className="w-3.5 h-3.5 text-slate-600" />
-                      Ảnh chụp đo đạc và xác minh hiện trường của Tổ Khảo sát ({incident.inspection.inspectionPhotos.length} ảnh):
+                      Ảnh chụp thực tế từ tổ khảo sát ({incident.inspection.inspectionPhotos.length} ảnh):
                     </span>
-                    <span className="text-[10px] text-slate-500 italic">Lưu trữ riêng biệt với ảnh người dân ban đầu</span>
+                    <span className="text-[10px] text-slate-500 italic">Lưu riêng với ảnh người dân gửi ban đầu</span>
                   </div>
                   <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
                     {incident.inspection.inspectionPhotos.map((photo, idx) => (
@@ -1354,7 +1466,7 @@ export const IncidentDossierPage: React.FC = () => {
             <div className="p-4 rounded-md bg-sky-50 border border-sky-100 flex items-center justify-between text-xs text-sky-800">
               <div className="flex items-center gap-2">
                 <Clock className="w-4 h-4 text-sky-600 shrink-0 animate-spin" />
-                <span>Tổ khảo sát đang di chuyển đến hiện trường để tiến hành đo đạc kích thước thực tế và chụp ảnh đối chứng...</span>
+                <span>Tổ khảo sát đang trên đường tới hiện trường để kiểm tra và đo đạc...</span>
               </div>
               <span className="font-mono text-[11px] bg-white px-2 py-0.5 rounded border border-sky-200 text-sky-700 font-medium">
                 SẮP CÓ SỐ LIỆU
@@ -1374,13 +1486,13 @@ export const IncidentDossierPage: React.FC = () => {
               </div>
               <div>
                 <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-                  <span>Kế hoạch & Biện pháp thi công sửa chữa</span>
+                  <span>Kế hoạch sửa chữa</span>
                   <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                     Đã duyệt phương án
                   </span>
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Đội thi công: <span className="font-medium text-slate-700">{incident.assignedTeamName || incident.assignment?.assignedToStaffName || 'Đội Thi Công Công Trình Giao Thông'}</span>
+                  Đội thi công: <span className="font-medium text-slate-700">{incident.assignedTeamName || incident.assignment?.assignedToStaffName || 'Đội thi công'}</span>
                   {incident.inspection?.approvedByAdminName && (
                     <span> • Người duyệt: <span className="font-medium text-slate-700">{incident.inspection.approvedByAdminName}</span></span>
                   )}
@@ -1407,9 +1519,9 @@ export const IncidentDossierPage: React.FC = () => {
               <div className="flex items-start gap-2">
                 <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                 <div>
-                  <strong className="font-semibold text-xs text-rose-900 uppercase">Cảnh báo: Đã quá hạn hoàn thành thi công (SLA Overdue)</strong>
+                  <strong className="font-semibold text-xs text-rose-900 uppercase">Lưu ý: Công trình đã quá hạn dự kiến</strong>
                   <p className="text-xs text-rose-800 mt-0.5">
-                    Hạn chót là <strong>{new Date(incident.plannedDeadline).toLocaleString('vi-VN')}</strong>. Công trình đang bị chậm tiến độ so với kế hoạch đã duyệt.
+                    Hạn dự kiến là <strong>{new Date(incident.plannedDeadline).toLocaleString('vi-VN')}</strong>. Công trình đang chậm hơn so với kế hoạch.
                   </p>
                 </div>
               </div>
@@ -1420,7 +1532,7 @@ export const IncidentDossierPage: React.FC = () => {
                   className="px-3 py-1.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium flex items-center gap-1 transition-colors cursor-pointer shadow-xs"
                 >
                   <Clock className="w-3.5 h-3.5" />
-                  <span>Báo cáo lý do chậm tiến độ</span>
+                  <span>Báo cáo lý do chậm</span>
                 </button>
               )}
             </div>
@@ -1432,9 +1544,9 @@ export const IncidentDossierPage: React.FC = () => {
               <div className="flex items-center justify-between">
                 <span className="font-semibold flex items-center gap-1.5 text-slate-900">
                   <Clock className="w-3.5 h-3.5 text-amber-600" />
-                  Giải trình nguyên nhân chậm tiến độ từ Đội thi công:
+                  Lý do chậm tiến độ từ đội thi công:
                 </span>
-                <span className="font-mono text-[10px] text-slate-500">Đã gửi Ban Quản lý</span>
+                <span className="font-mono text-[10px] text-slate-500">Đã gửi điều phối</span>
               </div>
               <p className="italic text-slate-700 font-medium">"{incident.delayReason}"</p>
             </div>
@@ -1445,7 +1557,7 @@ export const IncidentDossierPage: React.FC = () => {
             <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 flex flex-col gap-1.5">
               <span className="font-semibold text-slate-900 flex items-center gap-1.5">
                 <Hammer className="w-3.5 h-3.5 text-emerald-600" />
-                Kế hoạch & Biện pháp kỹ thuật thi công:
+                Phương án sửa chữa:
               </span>
               <p className="text-slate-700 leading-relaxed">
                 {incident.workPlan || 'Tiến hành cào bóc phạm vi hư hỏng, vệ sinh lòng hố, tưới nhũ tương dính bám và thảm bù bê tông nhựa hạt mịn hoàn trả êm thuận kết cấu áo đường.'}
@@ -1456,7 +1568,7 @@ export const IncidentDossierPage: React.FC = () => {
             <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 flex flex-col gap-1.5">
               <span className="font-semibold text-slate-900 flex items-center gap-1.5">
                 <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
-                Biện pháp an toàn & Điều tiết giao thông:
+                Bảo đảm an toàn & phân luồng xe:
               </span>
               <p className="text-slate-700 leading-relaxed">
                 {incident.safetyNotes || 'Bố trí đầy đủ cọc tiêu chóp nón, biển báo hiệu công trường từ cự ly 50m, mặc áo phản quang và bố trí nhân viên hướng dẫn phân luồng phương tiện.'}
@@ -1468,15 +1580,15 @@ export const IncidentDossierPage: React.FC = () => {
 
       {/* Khu vực Hành Động Nghiệp Vụ Theo Vai Trò */}
       <div className="bg-white p-5 rounded-lg border border-slate-200 shadow-xs flex flex-col gap-4">
-        <h3 className="text-sm font-semibold text-slate-900">Hành động khắc phục và nghiệm thu</h3>
+        <h3 className="text-sm font-semibold text-slate-900">Cập nhật xử lý & nghiệm thu</h3>
 
         {/* PHA 4.1: TRẠNG THÁI ASSIGNED */}
         {incident.status === 'ASSIGNED' && (
           user?.role === 'ROLE_STAFF' ? (
             <div className="flex items-center justify-between bg-blue-50 p-3.5 rounded-lg border border-blue-200">
               <div>
-                <div className="font-semibold text-xs text-blue-900">Nhiệm vụ đã được phân công cho bạn</div>
-                <div className="text-xs text-slate-600 mt-0.5">Xác nhận khi bạn đã có mặt tại hiện trường để bắt đầu</div>
+                <div className="font-semibold text-xs text-blue-900">Bạn đã được giao xử lý sự cố này</div>
+                <div className="text-xs text-slate-600 mt-0.5">Hãy bấm bắt đầu khi bạn đã có mặt tại hiện trường nhé</div>
               </div>
               <button
                 onClick={handleStartRepair}
@@ -1492,10 +1604,10 @@ export const IncidentDossierPage: React.FC = () => {
                 <Clock className="w-4 h-4 text-slate-500 shrink-0" />
                 <div>
                   <div className="font-medium text-xs text-slate-800">
-                    Đã điều phối cho kỹ thuật viên: <span className="text-blue-700 font-semibold">{incident.assignment?.assignedToStaffName || 'Đội kỹ thuật'}</span>
+                    Đã giao cho kỹ thuật viên: <span className="text-blue-700 font-semibold">{incident.assignment?.assignedToStaffName || 'Đội kỹ thuật'}</span>
                   </div>
                   <div className="text-[11px] text-slate-500 mt-0.5">
-                    Hệ thống đang chờ kỹ thuật viên di chuyển đến hiện trường và kích hoạt trạng thái thi công.
+                    Đang chờ kỹ thuật viên tới hiện trường để bắt đầu sửa chữa.
                   </div>
                 </div>
               </div>
@@ -1515,11 +1627,11 @@ export const IncidentDossierPage: React.FC = () => {
                 <div className="flex items-center justify-between flex-wrap gap-2">
                   <div className="flex items-center gap-2 text-rose-800 font-semibold text-xs uppercase tracking-wide">
                     <AlertTriangle className="w-4 h-4 text-rose-600" />
-                    <span>Hồ sơ tái thi công: Đối chiếu hiện trạng gốc và lần sửa chưa đạt</span>
+                    <span>Sửa lại: So sánh ảnh ban đầu và lần sửa trước</span>
                   </div>
                   {Boolean(incident.reworkCount && incident.reworkCount > 0) && (
                     <span className="text-[11px] font-mono text-rose-700 font-medium bg-rose-100 px-2 py-0.5 rounded border border-rose-200">
-                      Tái thi công lần #{incident.reworkCount}
+                      Sửa lại lần #{incident.reworkCount}
                     </span>
                   )}
                 </div>
@@ -1531,7 +1643,7 @@ export const IncidentDossierPage: React.FC = () => {
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-medium text-slate-800 flex items-center gap-1.5">
                         <span className="w-4 h-4 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-[10px]">A</span>
-                        Ảnh gốc ban đầu (Phản ánh)
+                        Ảnh ban đầu (Người dân gửi)
                       </span>
                       {incident.aiDetection?.confidence ? (
                         <span className="text-[10px] font-mono text-blue-700 font-medium bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200">
@@ -1550,7 +1662,7 @@ export const IncidentDossierPage: React.FC = () => {
                       />
                     </div>
                     <span className="text-[11px] text-slate-500 italic">
-                      Hộp bao AI ban đầu xác định vị trí và quy mô hư hỏng gốc.
+                      Vùng hư hỏng ban đầu do AI khoanh vùng.
                     </span>
                   </div>
 
@@ -1559,10 +1671,10 @@ export const IncidentDossierPage: React.FC = () => {
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-medium text-rose-800 flex items-center gap-1.5">
                         <span className="w-4 h-4 rounded-full bg-rose-100 text-rose-700 flex items-center justify-center font-bold text-[10px]">B</span>
-                        Ảnh nghiệm thu vừa qua (Chưa đạt)
+                        Ảnh lần sửa trước (Chưa đạt)
                       </span>
                       <span className="text-[10px] font-mono text-rose-700 font-medium bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200">
-                        AI CẢNH BÁO
+                        CẦN SỬA THÊM
                       </span>
                     </div>
 
@@ -1583,7 +1695,7 @@ export const IncidentDossierPage: React.FC = () => {
                       />
                     </div>
                     <span className="text-[11px] text-rose-700 font-medium">
-                      {incident.resolution.aiVerificationNotes || 'Khung viền màu đánh dấu các vị trí hư hỏng còn sót lại cần xử lý dứt điểm.'}
+                      {incident.resolution.aiVerificationNotes || 'Các khung màu đánh dấu chỗ hư hỏng còn sót lại cần sửa nốt.'}
                     </span>
                   </div>
                 </div>
@@ -1591,7 +1703,7 @@ export const IncidentDossierPage: React.FC = () => {
                 {/* Lời chỉ đạo của Admin */}
                 {incident.reworkReason && (
                   <div className="p-2.5 rounded-md bg-rose-100/60 border border-rose-200 text-rose-900 text-xs leading-relaxed">
-                    <strong>Chỉ đạo thi công từ Ban Quản lý:</strong> "{incident.reworkReason}"
+                    <strong>Yêu cầu sửa lại từ quản trị viên:</strong> "{incident.reworkReason}"
                   </div>
                 )}
               </div>
@@ -1604,8 +1716,8 @@ export const IncidentDossierPage: React.FC = () => {
                   <Hammer className="w-4 h-4 text-blue-700" />
                   <span>
                     {incident.reworkCount && incident.reworkCount > 0
-                      ? `Nộp ảnh nghiệm thu mới sau khi đã khắc phục lại (Lần ${incident.reworkCount + 1})`
-                      : 'Nộp ảnh nghiệm thu hiện trường hoàn thiện'}
+                      ? `Gửi ảnh mới sau khi đã sửa lại (Lần ${incident.reworkCount + 1})`
+                      : 'Gửi ảnh sau khi sửa xong'}
                   </span>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1620,7 +1732,7 @@ export const IncidentDossierPage: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">Ghi chú vật liệu & biện pháp khắc phục</label>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">Ghi chú vật liệu & cách đã sửa</label>
                     <input
                       type="text"
                       value={proofNotes}
@@ -1635,7 +1747,7 @@ export const IncidentDossierPage: React.FC = () => {
                   className="self-end px-4 py-2 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-medium text-xs shadow-xs flex items-center gap-1.5 transition-colors"
                 >
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>Xác nhận nghiệm thu</span>
+                  <span>Gửi kết quả sửa chữa</span>
                 </button>
               </form>
             ) : (
@@ -1644,7 +1756,7 @@ export const IncidentDossierPage: React.FC = () => {
                   <div className="flex items-center gap-2">
                     <div className="w-2.5 h-2.5 rounded-full bg-blue-600"></div>
                     <span className="font-semibold text-xs text-slate-900">
-                      Đội kỹ thuật đang thi công xử lý hiện trường
+                      Đội kỹ thuật đang sửa chữa tại hiện trường
                     </span>
                   </div>
                   <span className="text-[11px] font-mono text-slate-600 bg-white border border-slate-200 px-2 py-0.5 rounded">
@@ -1654,7 +1766,7 @@ export const IncidentDossierPage: React.FC = () => {
 
                 {incident.reworkReason && (
                   <div className="p-2.5 rounded-md bg-rose-50 border border-rose-200 text-rose-800 text-xs">
-                    <strong>Đang thi công lại theo chỉ đạo:</strong> "{incident.reworkReason}"
+                    <strong>Đang sửa lại theo yêu cầu:</strong> "{incident.reworkReason}"
                     {Boolean(incident.reworkCount && incident.reworkCount > 0) && (
                       <span className="ml-2 font-mono text-[10px] font-medium px-1.5 py-0.2 rounded bg-rose-100 text-rose-800 border border-rose-200">
                         Lần {incident.reworkCount}
@@ -1664,7 +1776,7 @@ export const IncidentDossierPage: React.FC = () => {
                 )}
 
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  Kỹ thuật viên đang có mặt tại hiện trường để san phẳng và khắc phục triệt để các hư hỏng mặt đường. Sau khi hoàn thành, ảnh nghiệm thu mới sẽ được tải lên để AI và Quản trị viên thẩm định.
+                  Kỹ thuật viên đang sửa chữa tại hiện trường. Sau khi xong, ảnh kết quả mới sẽ được tải lên để mọi người kiểm tra lại.
                 </p>
               </div>
             )}
@@ -1679,10 +1791,10 @@ export const IncidentDossierPage: React.FC = () => {
                 <ShieldCheck className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />
                 <div className="flex-1">
                   <div className="font-semibold text-xs uppercase tracking-wide text-purple-800">
-                    Hồ sơ đang chờ Ban Quản trị nghiệm thu hiện trường
+                    Đang chờ quản trị viên kiểm tra kết quả
                   </div>
                   <p className="text-xs text-purple-900 mt-1">
-                    Kỹ thuật viên đã nộp ảnh bằng chứng thi công. AI đã đối chiếu sơ bộ và đưa ra đánh giá bên dưới. Quản trị viên vui lòng xác nhận đạt chuẩn hoặc chỉ đạo khắc phục lại.
+                    Kỹ thuật viên đã gửi ảnh sau khi sửa xong và hệ thống đã kiểm tra sơ bộ bên dưới. Quản trị viên hãy xem và xác nhận đạt hay cần sửa thêm nhé.
                   </p>
                 </div>
               </div>
@@ -1690,7 +1802,7 @@ export const IncidentDossierPage: React.FC = () => {
             <div className="flex items-center justify-between">
               <span className="font-semibold text-xs text-slate-900 flex items-center gap-1.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                Đối chiếu tương tác Trước & Sau thi công
+                So sánh ảnh Trước & Sau khi sửa
               </span>
               <span className="text-xs font-mono text-slate-600 bg-white border border-slate-200 px-2 py-0.5 rounded">
                 Kỹ thuật viên: {incident.resolution?.staffName || 'Đội kỹ thuật'}
@@ -1703,13 +1815,13 @@ export const IncidentDossierPage: React.FC = () => {
                 <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                 <div className="flex-1">
                   <div className="font-semibold text-xs uppercase tracking-wide text-rose-800">
-                    Sự cố đang bị khiếu nại chất lượng nghiệm thu
+                    Người dân phản hồi kết quả chưa đạt
                   </div>
                   <p className="text-xs text-rose-900 mt-1">
-                    <strong>Nội dung:</strong> "{incident.reworkReason || 'Mặt đường chưa khắc phục triệt để.'}"
+                    <strong>Nội dung:</strong> "{incident.reworkReason || 'Mặt đường chưa được sửa triệt để.'}"
                   </p>
                   <div className="text-[11px] text-slate-600 mt-0.5 italic">
-                    Hồ sơ đang chờ Ban Quản lý thẩm định để chỉ đạo thi công lại nếu cần.
+                    Đội điều phối đang xem xét để yêu cầu sửa lại nếu cần.
                   </div>
                 </div>
               </div>
@@ -1735,15 +1847,15 @@ export const IncidentDossierPage: React.FC = () => {
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-semibold text-xs">
                       {isAiClean
-                        ? 'Thẩm định nghiệm thu AI: Đạt chuẩn hoàn trả mặt đường'
-                        : 'Cảnh báo kiểm định AI: Phát hiện dấu hiệu hư hỏng còn sót lại'}
+                        ? 'Kiểm tra ảnh bằng AI: Mặt đường đã sửa đạt yêu cầu'
+                        : 'Kiểm tra ảnh bằng AI: Có thể vẫn còn hư hỏng sót lại'}
                     </span>
                   </div>
                   <p className="text-xs text-slate-600 mt-1 leading-relaxed">
                     {incident.resolution.aiVerificationNotes ||
                       (isAiClean
-                        ? 'Mặt đường sau thi công đã được trám phẳng, không còn hố sụt hoặc vết nứt kết cấu.'
-                        : 'AI phát hiện các đường rãnh hoặc điểm lún còn sót trên ảnh chụp nghiệm thu.')}
+                        ? 'Mặt đường sau khi sửa đã phẳng phiu, không còn hố sụt hay vết nứt.'
+                        : 'Hệ thống nhận thấy vẫn còn vết nứt hoặc chỗ lún trên ảnh chụp sau sửa chữa.')}
                   </p>
 
                   {/* Nút bật/tắt hiển thị khung lỗi AI */}
@@ -1754,7 +1866,7 @@ export const IncidentDossierPage: React.FC = () => {
                       className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-medium border border-amber-200 transition-colors"
                     >
                       {showDefectBoxes ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                      <span>{showDefectBoxes ? 'Ẩn khung lỗi AI' : 'Xem chi tiết khung phát hiện AI'}</span>
+                      <span>{showDefectBoxes ? 'Ẩn khung đánh dấu' : 'Xem vị trí nghi còn lỗi'}</span>
                     </button>
                   )}
                 </div>
@@ -1766,8 +1878,8 @@ export const IncidentDossierPage: React.FC = () => {
             {showDefectBoxes && incident.resolution?.proofImageUrl ? (
               <div className="flex flex-col gap-2">
                 <div className="text-xs font-mono text-slate-600 flex items-center justify-between">
-                  <span className="font-semibold text-amber-700">Vị trí cần xử lý lại phát hiện bởi AI:</span>
-                  <span>Mô hình: YOLOv8-RoadCare Active</span>
+                  <span className="font-semibold text-amber-700">Vị trí cần kiểm tra lại:</span>
+                  <span>Hệ thống nhận diện tự động</span>
                 </div>
                 <ImageCanvasWithBBox
                   imageUrl={incident.resolution.proofImageUrl}
@@ -1793,12 +1905,14 @@ export const IncidentDossierPage: React.FC = () => {
             ) : (
               <div className="min-h-[220px] w-full rounded-md border border-dashed border-slate-300 bg-slate-50 flex flex-col items-center justify-center p-6 text-center">
                 <Clock className="w-8 h-8 text-slate-400 mb-2" />
-                <span className="text-xs font-semibold text-slate-700">Chưa có ảnh nghiệm thu hoàn thiện</span>
+                <span className="text-xs font-semibold text-slate-700">Chưa có ảnh sau khi sửa xong</span>
                 <span className="text-[11px] text-slate-500 mt-1 max-w-sm">
-                  Đang chờ tổ kỹ thuật viên hiện trường thi công và nộp ảnh đối chứng sau xử lý.
+                  Đang chờ kỹ thuật viên sửa xong và tải ảnh kết quả lên.
                 </span>
               </div>
             )}
+
+            {renderActualMaterialsBlock()}
 
             {/* PHÂN QUYỀN VÀ THẨM QUYỀN ĐÁNH GIÁ NGHIỆM THU (RESOLVED) */}
 
@@ -1810,15 +1924,15 @@ export const IncidentDossierPage: React.FC = () => {
                 </div>
                 <div className="flex-1 text-xs">
                   <div className="font-semibold text-slate-900 text-sm mb-1 flex items-center gap-2">
-                    <span>Đã hoàn thành thi công và chờ nghiệm thu độc lập</span>
+                    <span>Đã sửa xong, chờ nghiệm thu</span>
                     <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[10px] font-medium border border-slate-200">Kỹ thuật viên</span>
                   </div>
                   <p className="text-slate-600 leading-relaxed">
-                    Bạn đang đăng nhập với tài khoản <span className="font-medium text-slate-800">Kỹ thuật viên thi công</span>. Theo nguyên tắc khách quan, kỹ thuật viên không tự chấm điểm hoặc tự đóng hồ sơ của chính mình.
+                    Công việc sửa chữa đã hoàn tất. Để bảo đảm khách quan, kỹ thuật viên sẽ không tự đánh giá kết quả của mình.
                   </p>
                   <div className="mt-2 pt-2 border-t border-slate-100 flex items-center gap-1.5 text-slate-500 text-[11px]">
                     <Info className="w-3.5 h-3.5 shrink-0" />
-                    <span>Hồ sơ đang chờ người dân tạo phản ánh (<b>{incident.reporterName || 'Người dân'}</b>) hoặc Quản trị viên Ban Quản lý xác nhận hoàn tất.</span>
+                    <span>Hồ sơ đang chờ người báo cáo (<b>{incident.reporterName || 'Người dân'}</b>) hoặc quản trị viên kiểm tra và xác nhận kết quả nhé.</span>
                   </div>
                 </div>
               </div>
@@ -1832,10 +1946,10 @@ export const IncidentDossierPage: React.FC = () => {
                     <div className="flex items-center justify-between flex-wrap gap-2">
                       <div className="flex items-center gap-2">
                         <ShieldAlert className="w-4 h-4 text-blue-600" />
-                        <span className="font-semibold text-xs text-slate-900">Thẩm quyền Quản trị viên: Quyết định nghiệm thu</span>
+                        <span className="font-semibold text-xs text-slate-900">Kiểm tra & xác nhận kết quả</span>
                       </div>
                       <span className="text-[11px] font-mono text-slate-600 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
-                        Admin Dispatcher
+                        Quản trị viên
                       </span>
                     </div>
 
@@ -1851,7 +1965,7 @@ export const IncidentDossierPage: React.FC = () => {
                         }`}
                       >
                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>1. Nghiệm thu đạt và đóng sự cố</span>
+                        <span>1. Đạt yêu cầu & đóng hồ sơ</span>
                       </button>
 
                       <button
@@ -1864,7 +1978,7 @@ export const IncidentDossierPage: React.FC = () => {
                         }`}
                       >
                         <RotateCcw className="w-3.5 h-3.5 text-rose-600" />
-                        <span>2. Chưa đạt - Yêu cầu thi công lại</span>
+                        <span>2. Chưa đạt - Yêu cầu sửa lại</span>
                       </button>
                     </div>
 
@@ -1873,7 +1987,7 @@ export const IncidentDossierPage: React.FC = () => {
                       /* KỊCH BẢN 1: DUYỆT ĐẠT CHUẨN & ĐÓNG PHIẾU */
                       <form onSubmit={handleCloseSubmit} className="flex flex-col gap-3 pt-1">
                         <div className="flex items-center gap-2">
-                          <span className="text-xs font-medium text-slate-700">Đánh giá chất lượng hoàn trả:</span>
+                          <span className="text-xs font-medium text-slate-700">Đánh giá chất lượng sửa chữa:</span>
                           {[1, 2, 3, 4, 5].map((star) => (
                             <button
                               type="button"
@@ -1889,13 +2003,13 @@ export const IncidentDossierPage: React.FC = () => {
 
                         <div>
                           <label className="block text-xs font-medium text-slate-700 mb-1">
-                            Ghi chú thẩm định hoàn tất mặt đường:
+                            Ghi chú kiểm tra:
                           </label>
                           <textarea
                             rows={2}
                             value={feedbackComments}
                             onChange={(e) => setFeedbackComments(e.target.value)}
-                            placeholder="Nhập ghi chú thẩm định của Quản trị viên..."
+                            placeholder="Nhập nhận xét của bạn (nếu có)..."
                             className="w-full px-3 py-2 text-xs rounded-md bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-blue-600"
                           />
                         </div>
@@ -1903,7 +2017,7 @@ export const IncidentDossierPage: React.FC = () => {
                         <div className="flex items-center justify-between flex-wrap gap-3 pt-2 border-t border-slate-100">
                           <span className="text-xs text-slate-500 flex items-center gap-1.5">
                             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                            Mặt đường hoàn trả đạt chuẩn kỹ thuật.
+                            Mặt đường đã được sửa phẳng đẹp và an toàn.
                           </span>
                           <div className="flex items-center gap-2">
                             {incident.status === 'PENDING_INSPECTION' && (
@@ -1913,7 +2027,7 @@ export const IncidentDossierPage: React.FC = () => {
                                 className="px-3 py-2 rounded-md bg-purple-600 hover:bg-purple-700 text-white font-medium text-xs shadow-xs flex items-center gap-1.5 transition-colors"
                               >
                                 <ShieldCheck className="w-4 h-4" />
-                                <span>Phê duyệt nghiệm thu</span>
+                                <span>Xác nhận đạt</span>
                               </button>
                             )}
                             <button
@@ -1921,7 +2035,7 @@ export const IncidentDossierPage: React.FC = () => {
                               className="px-4 py-2 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-medium text-xs shadow-xs flex items-center gap-1.5 transition-colors shrink-0"
                             >
                               <CheckCircle2 className="w-4 h-4" />
-                              <span>Xác nhận đóng sự cố</span>
+                              <span>Xác nhận & đóng hồ sơ</span>
                             </button>
                           </div>
                         </div>
@@ -1932,14 +2046,14 @@ export const IncidentDossierPage: React.FC = () => {
                         <div className="text-xs text-rose-800 bg-rose-50 p-2.5 rounded-md border border-rose-200 flex items-start gap-2">
                           <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                           <span>
-                            Quản trị viên từ chối nghiệm thu. Sự cố sẽ được chuyển về trạng thái <b>Đang thi công</b> để kỹ thuật viên khẩn trương khắc phục lại hiện trường.
+                            Sự cố sẽ chuyển lại về trạng thái <b>Đang thi công</b> để kỹ thuật viên sửa lại các chỗ chưa đạt.
                           </span>
                         </div>
 
                         <div>
                           <div className="flex items-center justify-between mb-1">
                             <label className="block text-xs font-medium text-slate-700">
-                              Chỉ đạo thi công khắc phục cho kỹ thuật viên: *
+                              Nội dung cần kỹ thuật viên sửa lại: *
                             </label>
                             <span className={`text-[10px] font-mono ${reworkInstructions.trim().length >= 10 ? 'text-emerald-600 font-semibold' : 'text-rose-500'}`}>
                               {reworkInstructions.trim().length}/10 ký tự tối thiểu
@@ -1977,7 +2091,7 @@ export const IncidentDossierPage: React.FC = () => {
                   <form onSubmit={handleCloseSubmit} className="flex flex-col gap-3 pt-2">
                     <div className="flex items-center justify-between flex-wrap gap-2">
                       <div className="flex items-center gap-2">
-                        <span className="text-xs font-medium text-slate-700">Chấm điểm chất lượng hoàn trả:</span>
+                        <span className="text-xs font-medium text-slate-700">Đánh giá chất lượng sửa chữa:</span>
                         {[1, 2, 3, 4, 5].map((star) => (
                           <button
                             type="button"
@@ -1995,8 +2109,8 @@ export const IncidentDossierPage: React.FC = () => {
                     <div>
                       <label className="block text-xs font-medium text-slate-700 mb-1">
                         {rating <= 3 || incident.resolution?.aiVerificationStatus === 'AI_WARNING_DEFECT_REMAINS'
-                          ? 'Nội dung phản ánh / Lý do khiếu nại chưa đạt chuẩn:'
-                          : 'Cảm nhận đóng góp ý kiến:'}
+                          ? 'Lý do bạn thấy chưa đạt:'
+                          : 'Nhận xét của bạn:'}
                       </label>
                       <textarea
                         rows={2}
@@ -2007,8 +2121,8 @@ export const IncidentDossierPage: React.FC = () => {
                         }}
                         placeholder={
                           rating <= 3 || incident.resolution?.aiVerificationStatus === 'AI_WARNING_DEFECT_REMAINS'
-                            ? 'Mô tả rõ lý do chưa đạt chuẩn (vẫn còn ổ gà, nước đọng, mặt đường gồ ghề...)'
-                            : 'Chia sẻ cảm nhận của bạn về chất lượng thi công...'
+                            ? 'Mô tả ngắn gọn chỗ chưa ổn (vẫn còn ổ gà, đọng nước, mặt đường gồ ghề...)'
+                            : 'Chia sẻ cảm nhận của bạn về kết quả sửa chữa...'
                         }
                         className="w-full px-3 py-2 text-xs rounded-md bg-white border border-slate-300 text-slate-900 focus:outline-none focus:border-blue-600"
                       />
@@ -2020,7 +2134,7 @@ export const IncidentDossierPage: React.FC = () => {
                         <>
                           <div className="text-xs text-amber-700 flex items-center gap-1.5 font-medium">
                             <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" />
-                            <span>Hiện trường chưa đạt hoặc AI cảnh báo: Bạn có quyền gửi khiếu nại để yêu cầu xử lý lại.</span>
+                            <span>Nếu thấy sửa chưa đạt, bạn có thể gửi phản hồi để đội kỹ thuật kiểm tra và xử lý lại nhé.</span>
                           </div>
                           <div className="flex items-center justify-end gap-2 flex-wrap">
                             <button
@@ -2030,13 +2144,13 @@ export const IncidentDossierPage: React.FC = () => {
                               className="px-4 py-2 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-medium text-xs shadow-xs flex items-center gap-1.5 transition-colors disabled:opacity-50"
                             >
                               <AlertTriangle className="w-4 h-4" />
-                              <span>{isSubmittingDispute ? 'Đang gửi...' : 'Không đạt - Gửi khiếu nại'}</span>
+                              <span>{isSubmittingDispute ? 'Đang gửi...' : 'Chưa đạt - Yêu cầu sửa lại'}</span>
                             </button>
                             <button
                               type="submit"
                               className="px-3.5 py-2 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium text-xs transition-colors border border-slate-300"
                             >
-                              Đồng ý đóng sự cố
+                              Vẫn đồng ý đóng hồ sơ
                             </button>
                           </div>
                         </>
@@ -2044,7 +2158,7 @@ export const IncidentDossierPage: React.FC = () => {
                         <>
                           <div className="text-xs text-emerald-700 flex items-center gap-1.5 font-medium">
                             <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
-                            <span>Mặt đường hoàn thiện đạt chuẩn. Bạn có thể đóng hồ sơ ngay hoặc gửi kèm đánh giá.</span>
+                            <span>Mặt đường đã sửa xong. Bạn có thể đóng hồ sơ và gửi đánh giá ngay bên dưới.</span>
                           </div>
                           <div className="flex items-center gap-2">
                             {incident.status === 'RESOLVED' && (
@@ -2062,7 +2176,7 @@ export const IncidentDossierPage: React.FC = () => {
                                 onClick={handleFeedbackSubmit}
                                 className="px-3.5 py-2 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-medium text-xs shadow-xs transition-colors"
                               >
-                                Gửi đánh giá dịch vụ
+                                Gửi đánh giá
                               </button>
                             )}
                           </div>
@@ -2079,7 +2193,7 @@ export const IncidentDossierPage: React.FC = () => {
                 <div className="flex-1 text-xs text-slate-600">
                   {!isAuthenticated ? (
                     <div className="flex items-center justify-between flex-wrap gap-2">
-                      <span>Vui lòng đăng nhập tài khoản người dân đã báo cáo (<b>{incident.reporterName || 'Người dân'}</b>) hoặc Quản trị viên để chấm điểm và đóng hồ sơ.</span>
+                      <span>Hãy đăng nhập bằng tài khoản của người đã báo cáo (<b>{incident.reporterName || 'Người dân'}</b>) hoặc quản trị viên để đánh giá và đóng hồ sơ nhé.</span>
                       <button
                         type="button"
                         onClick={() => setIsAuthModalOpen(true)}
@@ -2089,7 +2203,7 @@ export const IncidentDossierPage: React.FC = () => {
                       </button>
                     </div>
                   ) : (
-                    <span>Hồ sơ sự cố này được tạo bởi người dân <b>{incident.reporterName || 'Người dân'}</b>. Chỉ người tạo phản ánh hoặc Quản trị viên Ban Quản lý mới có thẩm quyền đánh giá và đóng hồ sơ.</span>
+                    <span>Phản ánh này do <b>{incident.reporterName || 'Người dân'}</b> gửi lên. Chỉ người gửi phản ánh hoặc quản trị viên mới có thể đánh giá và đóng hồ sơ nhé.</span>
                   )}
                 </div>
               </div>
@@ -2103,7 +2217,7 @@ export const IncidentDossierPage: React.FC = () => {
             <div className="flex items-center justify-between flex-wrap gap-2">
               <span className="font-semibold text-xs text-emerald-950 flex items-center gap-1.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                Đối chiếu tương tác Trước & Sau thi công (Đã nghiệm thu hoàn tất)
+                So sánh ảnh Trước & Sau khi sửa (Đã hoàn thành)
               </span>
               <div className="flex items-center gap-2">
                 {incident.resolution?.staffName && (
@@ -2113,7 +2227,7 @@ export const IncidentDossierPage: React.FC = () => {
                 )}
                 {Boolean(incident.reworkCount && incident.reworkCount > 0) && (
                   <span className="text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-300 px-2 py-0.5 rounded">
-                    Đã khắc phục qua {incident.reworkCount} lần thi công lại
+                    Đã sửa lại qua {incident.reworkCount} lần
                   </span>
                 )}
               </div>
@@ -2139,15 +2253,15 @@ export const IncidentDossierPage: React.FC = () => {
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-semibold text-xs">
                       {isAiClean
-                        ? 'Thẩm định nghiệm thu AI: Đạt chuẩn hoàn trả mặt đường (Bằng phẳng êm thuận)'
-                        : 'Cảnh báo kiểm định AI: Phát hiện dấu hiệu hư hỏng còn sót lại'}
+                        ? 'Kiểm tra ảnh bằng AI: Mặt đường đã sửa phẳng đẹp'
+                        : 'Kiểm tra ảnh bằng AI: Có thể vẫn còn hư hỏng sót lại'}
                     </span>
                   </div>
                   <p className="text-xs text-slate-600 mt-1 leading-relaxed">
                     {incident.resolution.aiVerificationNotes ||
                       (isAiClean
-                        ? 'Mặt đường sau thi công đã được trám phẳng, không còn hố sụt hoặc vết nứt kết cấu.'
-                        : 'AI phát hiện các đường rãnh hoặc điểm lún còn sót trên ảnh chụp nghiệm thu.')}
+                        ? 'Mặt đường sau khi sửa đã phẳng phiu, không còn hố sụt hay vết nứt.'
+                        : 'Hệ thống nhận thấy vẫn còn vết nứt hoặc chỗ lún trên ảnh chụp sau sửa chữa.')}
                   </p>
                 </div>
               </div>
@@ -2166,25 +2280,22 @@ export const IncidentDossierPage: React.FC = () => {
               </div>
             )}
 
-            <div className="p-3.5 rounded-lg bg-emerald-50/60 border border-emerald-200 flex items-center justify-between flex-wrap gap-3">
-              <div>
-                <div className="font-semibold text-xs text-emerald-950 flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  Sự cố đã được nghiệm thu & đóng lưu trữ thành công
-                </div>
-                <div className="text-xs text-slate-600 mt-1 flex items-center gap-2 flex-wrap">
-                  <span className="font-medium text-slate-700">Đánh giá của công dân:</span>
-                  <div className="inline-flex items-center text-amber-500">
-                    {Array.from({ length: incident.feedback?.rating || 5 }).map((_, i) => (
-                      <Star key={i} className="w-3.5 h-3.5 fill-current" />
-                    ))}
-                  </div>
-                  <span className="italic text-slate-600">"{incident.feedback?.comments || 'Mặt đường hoàn trả êm thuận, an toàn.'}"</span>
-                </div>
+            {renderActualMaterialsBlock()}
+
+            <div className="p-3.5 rounded-lg bg-emerald-50/60 border border-emerald-200">
+              <div className="font-semibold text-xs text-emerald-950 flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                Sự cố đã được sửa xong và đóng hồ sơ
               </div>
-              <span className="font-mono text-xs font-semibold text-emerald-800 bg-white border border-emerald-300 px-2.5 py-1 rounded shadow-2xs">
-                ✓ HOÀN TẤT VÒNG ĐỜI
-              </span>
+              <div className="text-xs text-slate-600 mt-1 flex items-center gap-2 flex-wrap">
+                <span className="font-medium text-slate-700">Đánh giá của người dân:</span>
+                <div className="inline-flex items-center text-amber-500">
+                  {Array.from({ length: incident.feedback?.rating || 5 }).map((_, i) => (
+                    <Star key={i} className="w-3.5 h-3.5 fill-current" />
+                  ))}
+                </div>
+                <span className="italic text-slate-600">"{incident.feedback?.comments || 'Mặt đường hoàn trả êm thuận, an toàn.'}"</span>
+              </div>
             </div>
           </div>
         )}
@@ -2232,8 +2343,8 @@ export const IncidentDossierPage: React.FC = () => {
 
                   <div>
                     <div className="flex items-center justify-between mb-2">
-                      <label className="block font-semibold text-slate-800 text-xs">Chọn Tổ Khảo Sát tiếp nhận *</label>
-                      <span className="text-xs text-blue-700 font-medium bg-blue-50 px-2 py-0.5 rounded-full border border-blue-100">{candidateTeams.length} tổ đội ứng viên</span>
+                      <label className="block font-semibold text-slate-800 text-xs">Chọn tổ khảo sát *</label>
+                      <span className="text-xs text-blue-700 font-medium bg-blue-50 px-2 py-0.5 rounded-full border border-blue-100">{candidateTeams.length} tổ đội phù hợp</span>
                     </div>
 
                     <div className="max-h-72 overflow-y-auto space-y-2.5 pr-1 border border-slate-200 rounded-xl p-2.5 bg-slate-50/60">
@@ -2260,7 +2371,7 @@ export const IncidentDossierPage: React.FC = () => {
                                 {isBest && (
                                   <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-100 border border-amber-300 px-2.5 py-0.5 rounded-full shadow-2xs">
                                     <Star className="w-3 h-3 text-amber-600 fill-amber-500" />
-                                    🏆 GỢI Ý SỐ 1
+                                    🏆 Gợi ý số 1
                                   </span>
                                 )}
                                 {isRunnerUp && !isBest && (
@@ -2268,7 +2379,7 @@ export const IncidentDossierPage: React.FC = () => {
                                     🥈 Gợi ý số 2
                                   </span>
                                 )}
-                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-full" title="Điểm phù hợp tổng hợp (Thang 100)">
+                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-full" title="Điểm phù hợp (trên 100)">
                                   🎯 {score} điểm
                                 </span>
                                 {zoneResult.isMatch ? (
@@ -2336,7 +2447,7 @@ export const IncidentDossierPage: React.FC = () => {
                                 </span>
                                 {isDrivingRoute && (
                                   <span className="text-[10px] bg-blue-100 text-blue-800 font-semibold px-2 py-0.5 rounded-full border border-blue-200">
-                                    OSRM Real-Route
+                                    Đường đi thực tế
                                   </span>
                                 )}
                               </div>
@@ -2354,7 +2465,7 @@ export const IncidentDossierPage: React.FC = () => {
                       <div>
                         <div className="font-semibold">Lưu ý: Tổ đội đang có {currentTeam.activeTaskCount} nhiệm vụ</div>
                         <div className="text-slate-700 mt-0.5">
-                          Hệ thống vẫn cho phép điều phối. Sự cố sẽ tự động xếp vào <strong>hàng đợi công việc (Job Queue)</strong> của đội để thực hiện kế tiếp.
+                          Bạn vẫn có thể giao việc cho đội này. Sự cố sẽ được xếp vào <strong>danh sách chờ</strong> của đội để làm tiếp theo.
                         </div>
                       </div>
                     </div>
@@ -2364,9 +2475,9 @@ export const IncidentDossierPage: React.FC = () => {
                     <div className="p-3 rounded-lg bg-blue-50 border border-blue-200 text-blue-900 flex items-start gap-2.5 text-xs">
                       <Globe className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
                       <div>
-                        <div className="font-semibold">Điều động chi viện ngoại vùng</div>
+                        <div className="font-semibold">Giao đội ở khu vực khác</div>
                         <div className="text-blue-800 mt-0.5">
-                          Tổ đội phụ trách <strong>{currentTeam.zoneName || 'Khu vực khác'}</strong>, sự cố tại <strong>{incident.address}</strong>. Bạn đang điều động chéo địa bàn.
+                          Đội này phụ trách <strong>{currentTeam.zoneName || 'Khu vực khác'}</strong>, trong khi sự cố ở <strong>{incident.address}</strong>.
                         </div>
                       </div>
                     </div>
@@ -2383,13 +2494,13 @@ export const IncidentDossierPage: React.FC = () => {
                           className="text-xs text-blue-600 hover:text-blue-800 font-medium inline-flex items-center gap-1.5 py-1 px-2.5 rounded-lg border border-blue-200 hover:bg-blue-50/50 transition-colors cursor-pointer w-fit"
                         >
                           <MapPin className="w-3.5 h-3.5 text-blue-600" />
-                          {showRouteMapInspection ? 'Ẩn bản đồ lộ trình di chuyển' : '🗺️ Xem lộ trình di chuyển OSRM trên bản đồ'}
+                          {showRouteMapInspection ? 'Ẩn bản đồ đường đi' : '🗺️ Xem đường đi trên bản đồ'}
                         </button>
 
                         {showRouteMapInspection && (
                           <div className="rounded-xl overflow-hidden border border-blue-200 shadow-xs">
                             <div className="bg-blue-50 px-3 py-1.5 text-xs text-blue-900 font-medium flex items-center justify-between border-b border-blue-200">
-                              <span>🗺️ Tuyến đường OSRM: Trụ sở ➔ Hiện trường ({selectedRouteInfo.distKm} km)</span>
+                              <span>🗺️ Đường đi từ trụ sở đến hiện trường ({selectedRouteInfo.distKm} km)</span>
                               <span className="text-[11px] text-blue-700">~{selectedRouteInfo.etaMinutes} phút di chuyển</span>
                             </div>
                             <div className="h-44 w-full">
@@ -2427,7 +2538,7 @@ export const IncidentDossierPage: React.FC = () => {
                     </div>
 
                     <div className="sm:col-span-2">
-                      <label className="block font-semibold mb-1 text-slate-700">Chỉ dẫn nhiệm vụ kỹ thuật</label>
+                      <label className="block font-semibold mb-1 text-slate-700">Ghi chú cho tổ khảo sát</label>
                       <textarea
                         value={inspectionNotes}
                         onChange={(e) => setInspectionNotes(e.target.value)}
@@ -2504,8 +2615,8 @@ export const IncidentDossierPage: React.FC = () => {
 
                   <div>
                     <div className="flex items-center justify-between mb-2">
-                      <label className="block font-semibold text-slate-800 text-xs">Chọn Tổ Thi Công chuyên trách *</label>
-                      <span className="text-xs text-emerald-700 font-medium bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-100">{candidateTeams.length} tổ đội ứng viên</span>
+                      <label className="block font-semibold text-slate-800 text-xs">Chọn tổ thi công *</label>
+                      <span className="text-xs text-emerald-700 font-medium bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-100">{candidateTeams.length} tổ đội phù hợp</span>
                     </div>
 
                     <div className="max-h-72 overflow-y-auto space-y-2.5 pr-1 border border-slate-200 rounded-xl p-2.5 bg-slate-50/60">
@@ -2532,7 +2643,7 @@ export const IncidentDossierPage: React.FC = () => {
                                 {isBest && (
                                   <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-100 border border-amber-300 px-2.5 py-0.5 rounded-full shadow-2xs">
                                     <Star className="w-3 h-3 text-amber-600 fill-amber-500" />
-                                    🏆 GỢI Ý SỐ 1
+                                    🏆 Gợi ý số 1
                                   </span>
                                 )}
                                 {isRunnerUp && !isBest && (
@@ -2540,7 +2651,7 @@ export const IncidentDossierPage: React.FC = () => {
                                     🥈 Gợi ý số 2
                                   </span>
                                 )}
-                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full" title="Điểm phù hợp tổng hợp (Thang 100)">
+                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full" title="Điểm phù hợp (trên 100)">
                                   🎯 {score} điểm
                                 </span>
                                 {zoneResult.isMatch ? (
@@ -2608,7 +2719,7 @@ export const IncidentDossierPage: React.FC = () => {
                                 </span>
                                 {isDrivingRoute && (
                                   <span className="text-[10px] bg-emerald-100 text-emerald-800 font-semibold px-2 py-0.5 rounded-full border border-emerald-200">
-                                    OSRM Real-Route
+                                    Đường đi thực tế
                                   </span>
                                 )}
                               </div>
@@ -2626,7 +2737,7 @@ export const IncidentDossierPage: React.FC = () => {
                       <div>
                         <div className="font-semibold">Lưu ý: Tổ đội đang bận ({currentTeam.activeTaskCount} nhiệm vụ)</div>
                         <div className="text-slate-700 mt-0.5">
-                          Hệ thống vẫn cho phép điều phối. Sự cố sẽ tự động xếp vào <strong>hàng đợi công việc (Job Queue)</strong> của đội để thực hiện kế tiếp.
+                          Bạn vẫn có thể giao việc cho đội này. Sự cố sẽ được xếp vào <strong>danh sách chờ</strong> của đội để làm tiếp theo.
                         </div>
                       </div>
                     </div>
@@ -2636,9 +2747,9 @@ export const IncidentDossierPage: React.FC = () => {
                     <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 flex items-start gap-2.5 text-xs">
                       <Globe className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                       <div>
-                        <div className="font-semibold">Điều động chi viện ngoại vùng</div>
+                        <div className="font-semibold">Giao đội ở khu vực khác</div>
                         <div className="text-emerald-800 mt-0.5">
-                          Tổ đội <strong>{currentTeam.name}</strong> phụ trách <strong>{currentTeam.zoneName || currentTeam.corridor || 'Địa bàn khác'}</strong>, sự cố tại <strong>{incident.address}</strong>. Bạn đang điều động chéo địa bàn.
+                          Đội <strong>{currentTeam.name}</strong> phụ trách <strong>{currentTeam.zoneName || currentTeam.corridor || 'khu vực khác'}</strong>, trong khi sự cố ở <strong>{incident.address}</strong>.
                         </div>
                       </div>
                     </div>
@@ -2655,13 +2766,13 @@ export const IncidentDossierPage: React.FC = () => {
                           className="text-xs text-emerald-600 hover:text-emerald-800 font-medium inline-flex items-center gap-1.5 py-1 px-2.5 rounded-lg border border-emerald-200 hover:bg-emerald-50/50 transition-colors cursor-pointer w-fit"
                         >
                           <MapPin className="w-3.5 h-3.5 text-emerald-600" />
-                          {showRouteMapConstruction ? 'Ẩn bản đồ lộ trình di chuyển' : '🗺️ Xem lộ trình di chuyển OSRM trên bản đồ'}
+                          {showRouteMapConstruction ? 'Ẩn bản đồ đường đi' : '🗺️ Xem đường đi trên bản đồ'}
                         </button>
 
                         {showRouteMapConstruction && (
                           <div className="rounded-xl overflow-hidden border border-emerald-200 shadow-xs">
                             <div className="bg-emerald-50 px-3 py-1.5 text-xs text-emerald-900 font-medium flex items-center justify-between border-b border-emerald-200">
-                              <span>🗺️ Tuyến đường OSRM: Trụ sở ➔ Hiện trường ({selectedRouteInfo.distKm} km)</span>
+                              <span>🗺️ Đường đi từ trụ sở đến hiện trường ({selectedRouteInfo.distKm} km)</span>
                               <span className="text-[11px] text-emerald-700">~{selectedRouteInfo.etaMinutes} phút di chuyển</span>
                             </div>
                             <div className="h-44 w-full">
@@ -2699,7 +2810,7 @@ export const IncidentDossierPage: React.FC = () => {
                     </div>
 
                     <div>
-                      <label className="block font-semibold mb-1 text-slate-700">Hạn hoàn thành (Deadline) *</label>
+                      <label className="block font-semibold mb-1 text-slate-700">Hạn hoàn thành dự kiến *</label>
                       <input
                         type="datetime-local"
                         value={plannedDeadline}
@@ -2714,18 +2825,18 @@ export const IncidentDossierPage: React.FC = () => {
                     <div className="p-3.5 rounded-xl bg-amber-50/90 border border-amber-300 text-xs flex flex-col gap-2 shadow-2xs">
                       <div className="flex items-center gap-2 text-amber-900 font-bold">
                         <Zap className="w-4 h-4 text-amber-600 fill-amber-500 shrink-0" />
-                        <span>Điều phối nhanh Fast-Track (Bỏ qua khảo sát hiện trường)</span>
+                        <span>Xử lý nhanh (Bỏ qua bước khảo sát)</span>
                         <span className="ml-auto text-[10px] font-semibold bg-amber-200 text-amber-950 px-2 py-0.5 rounded-full border border-amber-300">
-                          Bắt buộc giải trình
+                          Cần ghi lý do
                         </span>
                       </div>
                       <p className="text-[11px] text-amber-800 leading-relaxed">
-                        Sự cố chưa có biên bản khảo sát hiện trường. Để đảm bảo tính minh bạch và tuân thủ quy trình kiểm toán, vui lòng nêu rõ lý do khẩn cấp cần đưa tổ thi công xử lý ngay (tối thiểu 10 ký tự).
+                        Sự cố này chưa qua bước khảo sát. Bạn hãy ghi ngắn gọn lý do cần chuyển thẳng sang sửa chữa ngay (tối thiểu 10 ký tự) nhé.
                       </p>
                       <div>
                         <div className="flex items-center justify-between mb-1">
                           <label className="font-semibold text-slate-800">
-                            Giải trình lý do khẩn cấp (Fast-Track) <span className="text-rose-600">*</span>
+                            Lý do cần xử lý nhanh <span className="text-rose-600">*</span>
                           </label>
                           <span
                             className={`text-[11px] font-mono font-medium ${
@@ -2817,7 +2928,7 @@ export const IncidentDossierPage: React.FC = () => {
 
             <form onSubmit={handleRejectSubmit} className="flex flex-col gap-3.5 text-xs">
               <div className="p-3 bg-rose-50/60 rounded-md border border-rose-200 text-rose-900 text-xs">
-                ⚠️ Lý do từ chối sẽ được thông báo trực tiếp đến tài khoản người dân. Người gửi tin giả hoặc spam liên tục có thể bị trừ điểm uy tín.
+                Lý do từ chối sẽ được gửi trực tiếp tới người đã báo cáo để họ nắm thông tin.
               </div>
 
               <div>
@@ -2873,11 +2984,11 @@ export const IncidentDossierPage: React.FC = () => {
 
             <form onSubmit={handleRejectInspectionSubmit} className="flex flex-col gap-3.5 text-xs">
               <div className="p-3 bg-amber-50 rounded-md border border-amber-200 text-amber-900 text-xs">
-                Ý kiến chỉ đạo này sẽ được gửi trực tiếp qua chuông thông báo đến Tổ Khảo sát. Trạng thái sự cố sẽ chuyển về <b>INSPECTING</b> để tổ đội tiến hành đo đạc lại hoặc lập phương án điều chỉnh.
+                Yêu cầu này sẽ được gửi thông báo tới tổ khảo sát để đội kiểm tra lại và cập nhật số liệu.
               </div>
 
               <div>
-                <label className="block font-medium mb-1 text-slate-700">Lý do từ chối & Yêu cầu chỉnh sửa cụ thể * (Tối thiểu 10 ký tự)</label>
+                <label className="block font-medium mb-1 text-slate-700">Nội dung cần khảo sát lại * (Tối thiểu 10 ký tự)</label>
                 <textarea
                   value={inspectionRevisionReason}
                   onChange={(e) => setInspectionRevisionReason(e.target.value)}
@@ -2929,11 +3040,11 @@ export const IncidentDossierPage: React.FC = () => {
 
             <form onSubmit={handleDelaySubmit} className="flex flex-col gap-3.5 text-xs">
               <div className="p-3 bg-rose-50 rounded-md border border-rose-200 text-rose-900 text-xs">
-                Công trình đã vượt quá hạn chót hoàn thành theo kế hoạch đã duyệt. Vui lòng giải trình nguyên nhân khách quan để Ban Quản lý nắm bắt và hỗ trợ điều phối.
+                Công trình đã quá hạn dự kiến. Bạn hãy ghi ngắn gọn lý do để đội điều phối nắm thông tin và hỗ trợ xử lý nhé.
               </div>
 
               <div>
-                <label className="block font-medium mb-1 text-slate-700">Nguyên nhân chậm tiến độ * (Tối thiểu 10 ký tự)</label>
+                <label className="block font-medium mb-1 text-slate-700">Lý do chậm tiến độ * (Tối thiểu 10 ký tự)</label>
                 <textarea
                   value={delayReasonInput}
                   onChange={(e) => setDelayReasonInput(e.target.value)}
@@ -2957,7 +3068,7 @@ export const IncidentDossierPage: React.FC = () => {
                   className="px-4 py-1.5 rounded-md bg-rose-600 text-white font-medium hover:bg-rose-700 transition-colors shadow-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   <Send className="w-3.5 h-3.5" />
-                  <span>Gửi báo cáo giải trình</span>
+                  <span>Gửi lý do chậm</span>
                 </button>
               </div>
             </form>

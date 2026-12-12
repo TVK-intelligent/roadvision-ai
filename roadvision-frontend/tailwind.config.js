@@ -26,6 +26,13 @@ export default {
         "error-container": "#fee2e2",
         "outline-variant": "#cbd5e1",
       },
+      boxShadow: {
+        '2xs': '0 1px 1px 0 rgb(15 23 42 / 0.03)',
+        'xs': '0 1px 2px 0 rgb(15 23 42 / 0.05)',
+      },
+      backdropBlur: {
+        'xs': '2px',
+      },
       fontFamily: {
         sans: ["Inter", "-apple-system", "BlinkMacSystemFont", "'Segoe UI'", "Roboto", "sans-serif"],
         display: ["Inter", "-apple-system", "BlinkMacSystemFont", "'Segoe UI'", "Roboto", "sans-serif"],

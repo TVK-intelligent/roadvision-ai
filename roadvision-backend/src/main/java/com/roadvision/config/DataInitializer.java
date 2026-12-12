@@ -14,6 +14,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,6 +26,7 @@ import java.util.Optional;
 
 @Slf4j
 @Configuration
+@ConditionalOnProperty(name = "roadvision.seed.enabled", havingValue = "true", matchIfMissing = false)
 public class DataInitializer implements CommandLineRunner {
 
     private final UserRepository userRepository;
@@ -509,7 +511,7 @@ public class DataInitializer implements CommandLineRunner {
         User user;
         if (existing.isPresent()) {
             user = existing.get();
-            user.setPassword(passwordEncoder.encode("12345678"));
+            // Không ghi đè mật khẩu của tài khoản đã tồn tại
             user.setFullName(fullName);
             user.setPhone(phone);
             user.setRole(role);
@@ -538,28 +540,11 @@ public class DataInitializer implements CommandLineRunner {
     }
 
     private void seedStandardHanoiIncidents(User admin, User citizenAn, User citizenHung, User citizenLinh) {
-        log.info("Tiến hành dọn dẹp và khởi tạo bộ 12 sự cố chuẩn 100% tại Hà Nội (Full 7 giai đoạn vòng đời)...");
-
-        try {
-            entityManager.createNativeQuery("SET FOREIGN_KEY_CHECKS = 0").executeUpdate();
-            entityManager.createNativeQuery("TRUNCATE TABLE ai_detections").executeUpdate();
-            entityManager.createNativeQuery("TRUNCATE TABLE assignments").executeUpdate();
-            entityManager.createNativeQuery("TRUNCATE TABLE feedbacks").executeUpdate();
-            entityManager.createNativeQuery("TRUNCATE TABLE incident_evidences").executeUpdate();
-            entityManager.createNativeQuery("TRUNCATE TABLE incident_inspections").executeUpdate();
-            entityManager.createNativeQuery("TRUNCATE TABLE incident_upvotes").executeUpdate();
-            entityManager.createNativeQuery("TRUNCATE TABLE resolutions").executeUpdate();
-            entityManager.createNativeQuery("TRUNCATE TABLE patrol_sessions").executeUpdate();
-            entityManager.createNativeQuery("TRUNCATE TABLE notifications").executeUpdate();
-            entityManager.createNativeQuery("TRUNCATE TABLE incidents").executeUpdate();
-            entityManager.createNativeQuery("SET FOREIGN_KEY_CHECKS = 1").executeUpdate();
-            entityManager.flush();
-        } catch (Exception ex) {
-            log.warn("Lưu ý khi dọn dẹp bảng sự cố: {}", ex.getMessage());
-            try {
-                entityManager.createNativeQuery("SET FOREIGN_KEY_CHECKS = 1").executeUpdate();
-            } catch (Exception ignored) {}
+        if (incidentRepository.count() > 0) {
+            log.info("Cơ sở dữ liệu đã có sự cố, bỏ qua bước khởi tạo dữ liệu mẫu để bảo vệ dữ liệu vận hành.");
+            return;
         }
+        log.info("Tiến hành khởi tạo bộ 12 sự cố mẫu tại Hà Nội (Full 7 giai đoạn vòng đời)...");
 
         Team ksHanoi1 = teamRepository.findAll().stream()
                 .filter(t -> t.getName().contains("Đội Khảo Sát 1") && t.getName().contains("Hà Nội"))

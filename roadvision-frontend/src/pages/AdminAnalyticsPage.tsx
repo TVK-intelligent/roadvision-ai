@@ -6,6 +6,7 @@ import { useToast } from '../components/Toast';
 import { NATIONAL_34_PROVINCES } from '../data/national34Provinces';
 import { SelectDropdown } from '../components/SelectDropdown';
 import { ProvinceSelectDropdown } from '../components/ProvinceSelectDropdown';
+import { PageHeader } from '../components/ui/PageHeader';
 import {
   Activity,
   AlertTriangle,
@@ -49,8 +50,7 @@ export const AdminAnalyticsPage: React.FC = () => {
 
     let districtParam = 'ALL';
     if (selectedProvinceId !== 'ALL') {
-      const prov = NATIONAL_34_PROVINCES.find((p) => p.id === selectedProvinceId);
-      districtParam = prov ? prov.shortName : selectedProvinceId;
+      districtParam = selectedProvinceId;
     } else if (region !== 'ALL') {
       districtParam = region;
     }
@@ -62,7 +62,7 @@ export const AdminAnalyticsPage: React.FC = () => {
       })
       .catch((err) => {
         console.error('Lỗi khi tải dữ liệu phân tích KPI:', err);
-        toast.error('Không thể tải dữ liệu phân tích KPI.');
+        toast.error('Không thể tải dữ liệu thống kê lúc này.');
       })
       .finally(() => setLoading(false));
   };
@@ -75,7 +75,10 @@ export const AdminAnalyticsPage: React.FC = () => {
     try {
       setIsExporting(true);
       const res = await incidentApi.exportGeoJson();
-      const blob = new Blob([JSON.stringify(res.data, null, 2)], { type: 'application/json' });
+      const blob =
+        res.data instanceof Blob
+          ? res.data
+          : new Blob([JSON.stringify(res.data, null, 2)], { type: 'application/geo+json' });
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -84,9 +87,35 @@ export const AdminAnalyticsPage: React.FC = () => {
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
-      toast.success('Đã xuất thành công tệp dữ liệu GIS GeoJSON chuẩn OGC!', 'Xuất Dữ Liệu');
+      toast.success('Đã tải xuống tệp dữ liệu bản đồ (GeoJSON)!', 'Xuất dữ liệu');
     } catch {
-      toast.error('Lỗi khi xuất tệp dữ liệu GIS GeoJSON');
+      toast.error('Chưa thể xuất tệp dữ liệu bản đồ lúc này');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleExportExcel = async () => {
+    try {
+      setIsExporting(true);
+      const res = await incidentApi.exportExcel();
+      const blob =
+        res.data instanceof Blob
+          ? res.data
+          : new Blob([res.data], {
+              type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `roadvision_bao_cao_su_co_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+      toast.success('Đã tải xuống báo cáo Excel (.xlsx) định dạng chuẩn!', 'Xuất báo cáo');
+    } catch {
+      toast.error('Chưa thể xuất báo cáo Excel lúc này');
     } finally {
       setIsExporting(false);
     }
@@ -108,8 +137,9 @@ export const AdminAnalyticsPage: React.FC = () => {
   const categorySpectrum = [
     { key: 'POTHOLE', label: 'Ổ gà / Hố sụt', color: 'bg-blue-600', textColor: 'text-blue-600', count: data?.categoryCounts?.POTHOLE || 0, pct: data?.categoryPercentages?.POTHOLE || 0 },
     { key: 'ROAD_CRACK', label: 'Vết nứt mặt đường', color: 'bg-sky-500', textColor: 'text-sky-500', count: data?.categoryCounts?.ROAD_CRACK || 0, pct: data?.categoryPercentages?.ROAD_CRACK || 0 },
-    { key: 'ROAD_OBSTACLE', label: 'Chướng ngại vật', color: 'bg-amber-500', textColor: 'text-amber-500', count: data?.categoryCounts?.ROAD_OBSTACLE || 0, pct: data?.categoryPercentages?.ROAD_OBSTACLE || 0 },
     { key: 'ROAD_FLOODING', label: 'Ngập úng', color: 'bg-rose-500', textColor: 'text-rose-500', count: data?.categoryCounts?.ROAD_FLOODING || 0, pct: data?.categoryPercentages?.ROAD_FLOODING || 0 },
+    { key: 'ROAD_OBSTACLE', label: 'Chướng ngại vật', color: 'bg-amber-500', textColor: 'text-amber-500', count: data?.categoryCounts?.ROAD_OBSTACLE || 0, pct: data?.categoryPercentages?.ROAD_OBSTACLE || 0 },
+    { key: 'COMPLEX_DAMAGE', label: 'Hư hỏng phức hợp', color: 'bg-violet-600', textColor: 'text-violet-600', count: data?.categoryCounts?.COMPLEX_DAMAGE || 0, pct: data?.categoryPercentages?.COMPLEX_DAMAGE || 0 },
   ];
 
   const stream = data?.telemetricStream || [];
@@ -149,53 +179,56 @@ export const AdminAnalyticsPage: React.FC = () => {
   const citAreaD = `${citLineD} L 700,160 L 0,160 Z`;
 
   return (
-    <div className="flex flex-col gap-6 py-4">
-      {/* 1. HEADER BANNER CHUẨN ĐỒNG NHẤT VỚI DISPATCH & TEAMS */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-lg border border-slate-200 shadow-xs">
-        <div>
-          <div className="flex items-center gap-2 text-slate-500 text-xs font-semibold uppercase tracking-wide">
-            <BarChart3 className="w-4 h-4 text-blue-600" />
-            <span>Trung tâm Phân tích & Chỉ số Vận hành</span>
-          </div>
-          <h1 className="text-xl md:text-2xl font-bold text-slate-900 mt-1">
-            Báo cáo KPI & Phân tích chất lượng mạng lưới
-          </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Theo dõi hiệu suất tiếp nhận sự cố, tiến độ khắc phục và chỉ số SLA điều hành toàn diện 34 tỉnh/thành.
-          </p>
-        </div>
+    <div className="flex flex-col gap-5 pb-8">
+      {/* 1. HEADER BANNER ĐỒNG BỘ */}
+      <PageHeader
+        eyebrow="Thống kê & hiệu suất xử lý"
+        eyebrowIcon={<BarChart3 className="w-4 h-4 text-indigo-600" />}
+        eyebrowClassName="text-indigo-700"
+        title="Thống kê & báo cáo chất lượng xử lý"
+        description="Theo dõi số lượng sự cố tiếp nhận, tiến độ sửa chữa và thời gian xử lý trên cả 34 tỉnh/thành."
+        rightContent={
+          <>
+            <button
+              type="button"
+              onClick={fetchAnalytics}
+              title="Làm mới dữ liệu"
+              className="p-2 bg-white hover:bg-slate-50 text-slate-600 rounded-lg border border-slate-300 transition-colors cursor-pointer"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-blue-600' : ''}`} />
+            </button>
 
-        {/* Nút hành động chuẩn */}
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={fetchAnalytics}
-            title="Làm mới dữ liệu"
-            className="p-2 bg-white hover:bg-slate-50 text-slate-600 rounded-lg border border-slate-300 transition-colors cursor-pointer"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-blue-600' : ''}`} />
-          </button>
+            <button
+              type="button"
+              onClick={handleExportGeoJson}
+              disabled={isExporting}
+              className="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg border border-slate-300 transition-colors flex items-center gap-1.5 cursor-pointer"
+            >
+              <Download className="w-4 h-4 text-blue-600" />
+              <span>{isExporting ? 'Đang xuất...' : 'Xuất GeoJSON'}</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={handleExportGeoJson}
-            disabled={isExporting}
-            className="px-3.5 py-2 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg border border-slate-300 transition-colors flex items-center gap-1.5 cursor-pointer"
-          >
-            <Download className="w-4 h-4 text-blue-600" />
-            <span>{isExporting ? 'Đang xuất...' : 'Xuất GeoJSON'}</span>
-          </button>
+            <button
+              type="button"
+              onClick={handleExportExcel}
+              disabled={isExporting}
+              className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              <span>Xuất Excel (.xlsx)</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={handlePrint}
-            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
-          >
-            <FileSpreadsheet className="w-4 h-4" />
-            <span>In Báo Cáo KPI</span>
-          </button>
-        </div>
-      </div>
+            <button
+              type="button"
+              onClick={handlePrint}
+              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              <span>In báo cáo</span>
+            </button>
+          </>
+        }
+      />
 
       {/* 2. DẢI 5 THẺ CHỈ SỐ KPI VẬN HÀNH CHUẨN */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
@@ -215,14 +248,14 @@ export const AdminAnalyticsPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Card 2: Chờ thẩm định */}
+        {/* Card 2: Chờ kiểm tra */}
         <div className="p-4 rounded-lg bg-white border border-slate-200 shadow-xs flex items-center justify-between">
           <div>
-            <div className="text-[11px] font-medium text-slate-500">Chờ thẩm định</div>
+            <div className="text-[11px] font-medium text-slate-500">Chờ kiểm tra</div>
             <div className="text-xl font-bold text-rose-600 mt-0.5">{triageCount} vụ</div>
             <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
-              <span>Cần duyệt giao việc</span>
+              <span>Chờ phân công xử lý</span>
             </div>
           </div>
           <div className="w-9 h-9 rounded-md bg-rose-50 text-rose-600 border border-rose-100 flex items-center justify-center">
@@ -237,7 +270,7 @@ export const AdminAnalyticsPage: React.FC = () => {
             <div className="text-xl font-bold text-amber-600 mt-0.5">{inProgressCount} vụ</div>
             <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1">
               <Truck className="w-3 h-3 text-slate-400" />
-              <span>{activeCrews} tổ đội hiện trường</span>
+              <span>{activeCrews} đội đang làm việc</span>
             </div>
           </div>
           <div className="w-9 h-9 rounded-md bg-amber-50 text-amber-600 border border-amber-100 flex items-center justify-center">
@@ -248,7 +281,7 @@ export const AdminAnalyticsPage: React.FC = () => {
         {/* Card 4: Đã hoàn tất */}
         <div className="p-4 rounded-lg bg-white border border-slate-200 shadow-xs flex items-center justify-between">
           <div>
-            <div className="text-[11px] font-medium text-slate-500">Đã giải tỏa xong</div>
+            <div className="text-[11px] font-medium text-slate-500">Đã sửa chữa xong</div>
             <div className="text-xl font-bold text-emerald-600 mt-0.5">{resolvedCount.toLocaleString()} vụ</div>
             <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1">
               <CheckCircle2 className="w-3 h-3 text-emerald-600" />
@@ -261,14 +294,14 @@ export const AdminAnalyticsPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Card 5: Thời gian khắc phục trung bình (SLA) */}
+        {/* Card 5: Thời gian khắc phục trung bình */}
         <div className="p-4 rounded-lg bg-white border border-slate-200 shadow-xs flex items-center justify-between">
           <div>
-            <div className="text-[11px] font-medium text-slate-500">Thời gian sửa TB (SLA)</div>
+            <div className="text-[11px] font-medium text-slate-500">Thời gian sửa trung bình</div>
             <div className="text-xl font-bold text-blue-600 mt-0.5">{meanResolution} giờ</div>
             <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1">
               <Shield className="w-3 h-3 text-blue-500" />
-              <span className="font-semibold text-blue-700">Đạt chỉ tiêu SLA</span>
+              <span className="font-semibold text-blue-700">Đúng tiến độ mục tiêu</span>
             </div>
           </div>
           <div className="w-9 h-9 rounded-md bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center">
@@ -328,7 +361,7 @@ export const AdminAnalyticsPage: React.FC = () => {
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Hôm Nay
+                Hôm nay
               </button>
               <button
                 type="button"
@@ -339,18 +372,29 @@ export const AdminAnalyticsPage: React.FC = () => {
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                7 Ngày Qua
+                7 ngày qua
               </button>
               <button
                 type="button"
                 onClick={() => setTimeframe('30d')}
-                className={`flex-1 py-1 px-3 text-xs font-semibold rounded-md transition-all cursor-pointer ${
+                className={`flex-1 py-1 px-2.5 text-xs font-semibold rounded-md transition-all cursor-pointer ${
                   timeframe === '30d'
                     ? 'bg-white text-blue-600 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                30 Ngày Qua
+                30 ngày
+              </button>
+              <button
+                type="button"
+                onClick={() => setTimeframe('all')}
+                className={`flex-1 py-1 px-2.5 text-xs font-semibold rounded-md transition-all cursor-pointer ${
+                  timeframe === 'all'
+                    ? 'bg-white text-blue-600 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Tất cả
               </button>
             </div>
           </div>
@@ -374,13 +418,13 @@ export const AdminAnalyticsPage: React.FC = () => {
             </span>
             <span>•</span>
             <span>
-              Kỳ báo cáo: <strong className="text-blue-700 font-bold">
-                {timeframe === 'today' ? 'Hôm nay' : timeframe === '7d' ? '7 ngày gần nhất' : '30 ngày qua'}
+              Thời gian: <strong className="text-blue-700 font-bold">
+                {timeframe === 'today' ? 'Hôm nay' : timeframe === '7d' ? '7 ngày gần nhất' : timeframe === 'all' ? 'Tất cả thời gian' : '30 ngày qua'}
               </strong>
             </span>
             <span>•</span>
             <span>
-              Số liệu: <strong className="text-slate-900 font-bold">{total}</strong> sự cố ghi nhận
+              Tổng cộng: <strong className="text-slate-900 font-bold">{total}</strong> sự cố ghi nhận
             </span>
 
             {(region !== 'ALL' || selectedProvinceId !== 'ALL' || timeframe !== '30d') && (
@@ -410,20 +454,20 @@ export const AdminAnalyticsPage: React.FC = () => {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  Biểu đồ sóng thu nhận dữ liệu
+                  Biểu đồ theo thời gian
                 </span>
                 <h2 className="text-base font-bold text-slate-900 mt-0.5">
-                  Xu Hướng Tiếp Nhận Sự Cố & Tiến Độ Nghiệm Thu Mặt Đường
+                  Xu hướng tiếp nhận & hoàn thành xử lý sự cố
                 </h2>
               </div>
               <div className="flex items-center gap-4 text-xs font-semibold">
                 <div className="flex items-center gap-1.5">
                   <span className="w-3 h-3 rounded-sm bg-blue-600"></span>
-                  <span className="text-slate-800">Sự Cố Tiếp Nhận</span>
+                  <span className="text-slate-800">Sự cố tiếp nhận</span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className="w-3 h-3 rounded-sm bg-sky-500"></span>
-                  <span className="text-slate-600">Đã Nghiệm Thu</span>
+                  <span className="text-slate-600">Đã sửa xong</span>
                 </div>
               </div>
             </div>
@@ -512,33 +556,33 @@ export const AdminAnalyticsPage: React.FC = () => {
                   <>
                     <span>00:00</span>
                     <span>04:00</span>
-                    <span className="text-blue-600 font-bold">08:00 (Cao Điểm)</span>
+                    <span className="text-blue-600 font-bold">08:00 (Cao điểm)</span>
                     <span>12:00</span>
-                    <span className="text-slate-800 font-bold">16:00 (Tan Tầm)</span>
+                    <span className="text-slate-800 font-bold">16:00 (Tan tầm)</span>
                     <span>20:00</span>
-                    <span className="text-rose-600 font-bold">Hiện Tại</span>
+                    <span className="text-rose-600 font-bold">Hiện tại</span>
                   </>
                 )}
               </div>
             </div>
           </div>
 
-          {/* SECTION 2: Danh sách vé khẩn cấp cần thẩm định */}
+          {/* SECTION 2: Danh sách vé khẩn cấp cần kiểm tra */}
           <div className="p-6 rounded-xl bg-white border border-slate-200 shadow-xs flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <div>
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-rose-600">
-                  Hàng đợi ưu tiên
+                  Ưu tiên xử lý
                 </span>
                 <h3 className="text-base font-bold text-slate-900 mt-0.5">
-                  Danh Sách Vé Cần Thẩm Định & Xử Lý Khẩn Cấp
+                  Các sự cố cần kiểm tra và xử lý gấp
                 </h3>
               </div>
               <Link
                 to="/dispatch"
                 className="text-xs text-blue-600 font-semibold hover:underline flex items-center gap-1"
               >
-                <span>Xem Toàn Bộ Hàng Đợi</span>
+                <span>Xem tất cả sự cố</span>
                 <ArrowUpRight className="w-3.5 h-3.5" />
               </Link>
             </div>
@@ -547,12 +591,12 @@ export const AdminAnalyticsPage: React.FC = () => {
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 text-slate-500 font-medium uppercase text-[10px] tracking-wider border-b border-slate-200">
                   <tr>
-                    <th className="py-2.5 px-3">Mã Vé</th>
-                    <th className="py-2.5 px-3">Địa Chỉ / Vị Trí</th>
-                    <th className="py-2.5 px-3">Loại Hư Hại</th>
-                    <th className="py-2.5 px-3">Nguồn Phát Hiện</th>
-                    <th className="py-2.5 px-3">Trạng Thái</th>
-                    <th className="py-2.5 px-3 text-right">Chi Tiết</th>
+                    <th className="py-2.5 px-3">Mã phiếu</th>
+                    <th className="py-2.5 px-3">Địa chỉ / Vị trí</th>
+                    <th className="py-2.5 px-3">Loại hư hỏng</th>
+                    <th className="py-2.5 px-3">Nguồn báo</th>
+                    <th className="py-2.5 px-3">Trạng thái</th>
+                    <th className="py-2.5 px-3 text-right">Chi tiết</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -574,10 +618,10 @@ export const AdminAnalyticsPage: React.FC = () => {
                           {inc.aiDetection ? (
                             <span className="inline-flex items-center gap-1 text-blue-600 font-semibold text-[11px]">
                               <Cpu className="w-3 h-3" />
-                              YOLOv8 ({Math.round(inc.aiDetection.confidence * 100)}%)
+                              Nhận diện ảnh ({Math.round(inc.aiDetection.confidence * 100)}%)
                             </span>
                           ) : (
-                            <span className="text-[11px]">Công Dân Báo</span>
+                            <span className="text-[11px]">Người dân báo</span>
                           )}
                         </td>
                         <td className="py-2.5 px-3">
@@ -599,7 +643,7 @@ export const AdminAnalyticsPage: React.FC = () => {
                           <Link
                             to={`/incidents/${inc.id}`}
                             className="p-1 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded border border-slate-200 transition-colors inline-flex items-center"
-                            title="Xem hồ sơ sự cố"
+                            title="Xem chi tiết sự cố"
                           >
                             <Eye className="w-3.5 h-3.5" />
                           </Link>
@@ -609,7 +653,7 @@ export const AdminAnalyticsPage: React.FC = () => {
                   ) : (
                     <tr>
                       <td colSpan={6} className="py-8 text-center text-slate-400 font-medium">
-                        Không có sự cố nào cần xử lý khẩn cấp tại thời điểm này.
+                        Hiện chưa có sự cố nào cần xử lý gấp.
                       </td>
                     </tr>
                   )}
@@ -625,15 +669,15 @@ export const AdminAnalyticsPage: React.FC = () => {
           <div className="p-5 rounded-xl bg-white border border-slate-200 shadow-xs flex flex-col gap-3.5">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Phân Loại Sự Cố
+                Phân loại sự cố
               </span>
               <span className="text-xs font-bold text-slate-700">
-                {total} Phiếu Tổng Hợp
+                {total} phiếu ghi nhận
               </span>
             </div>
 
             <h3 className="text-sm font-bold text-slate-900">
-              Phổ Phân Bổ Hư Hại Mặt Đường
+              Tỷ lệ các loại hư hỏng
             </h3>
 
             {/* Thanh màu tỷ lệ tổng hợp */}
@@ -670,7 +714,7 @@ export const AdminAnalyticsPage: React.FC = () => {
           {/* Card 2: Quick Links to Operational Modules */}
           <div className="p-5 rounded-xl bg-white border border-slate-200 shadow-xs flex flex-col gap-3">
             <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-              Phím Tắt Điều Hành Trung Tâm
+              Truy cập nhanh
             </h4>
             <div className="flex flex-col gap-2">
               <Link
@@ -679,7 +723,7 @@ export const AdminAnalyticsPage: React.FC = () => {
               >
                 <div className="flex items-center gap-2.5">
                   <TrafficCone className="w-4 h-4 text-rose-600" />
-                  <span>Hàng Đợi Điều Phối Thợ (Dispatch Queue)</span>
+                  <span>Hàng đợi điều phối sự cố</span>
                 </div>
                 <ArrowUpRight className="w-4 h-4 text-slate-400" />
               </Link>
@@ -690,7 +734,7 @@ export const AdminAnalyticsPage: React.FC = () => {
               >
                 <div className="flex items-center gap-2.5">
                   <Users className="w-4 h-4 text-blue-600" />
-                  <span>Quản Lý Tổ Đội & Nhân Sự (34 Tỉnh Thành)</span>
+                  <span>Quản lý tổ đội & nhân sự (34 tỉnh thành)</span>
                 </div>
                 <ArrowUpRight className="w-4 h-4 text-slate-400" />
               </Link>
@@ -701,7 +745,7 @@ export const AdminAnalyticsPage: React.FC = () => {
               >
                 <div className="flex items-center gap-2.5">
                   <MapPin className="w-4 h-4 text-emerald-600" />
-                  <span>Bản Đồ Số GIS Toàn Cảnh (Spatial Map)</span>
+                  <span>Bản đồ sự cố toàn quốc</span>
                 </div>
                 <ArrowUpRight className="w-4 h-4 text-slate-400" />
               </Link>

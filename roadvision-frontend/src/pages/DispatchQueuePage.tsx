@@ -77,7 +77,7 @@ export const DispatchQueuePage: React.FC = () => {
 
   // Modal Từ chối
   const [isRejectModalOpen, setIsRejectModalOpen] = useState<boolean>(false);
-  const [rejectionReason, setRejectionReason] = useState<string>('Ảnh chụp không rõ ràng hoặc nằm ngoài quyền hạn quản lý');
+  const [rejectionReason, setRejectionReason] = useState<string>('Ảnh chụp chưa rõ hoặc nằm ngoài phạm vi xử lý của hệ thống');
 
   // Modal Yêu cầu khảo sát lại (Giai đoạn 5)
   const [isRejectInspectionModalOpen, setIsRejectInspectionModalOpen] = useState<boolean>(false);
@@ -92,13 +92,19 @@ export const DispatchQueuePage: React.FC = () => {
   // Lộ trình OSRM thời gian thực
   const [routeDetails, setRouteDetails] = useState<Record<number, RouteResult>>({});
 
-  const fetchIncidents = (targetPage = page, targetSize = pageSize) => {
+  const toLocalDateTimeInputValue = (date: Date) => {
+    const offsetMs = date.getTimezoneOffset() * 60 * 1000;
+    return new Date(date.getTime() - offsetMs).toISOString().slice(0, 16);
+  };
+
+  const fetchIncidents = (targetPage = page, targetSize = pageSize, overrideSearch?: string) => {
+    const activeSearch = overrideSearch !== undefined ? overrideSearch : search;
     setLoading(true);
     incidentApi
       .getIncidents({
         status: statusFilter === 'ALL' ? undefined : (statusFilter as IncidentStatus),
         category: categoryFilter === 'ALL' ? undefined : (categoryFilter as Category),
-        search: search.trim() || undefined,
+        search: activeSearch.trim() || undefined,
         page: targetPage,
         size: targetSize,
       })
@@ -156,6 +162,7 @@ export const DispatchQueuePage: React.FC = () => {
     setStatusFilter('ALL');
     setCategoryFilter('ALL');
     setPage(0);
+    fetchIncidents(0, pageSize, '');
   };
 
   // Helper tính cự ly địa lý (Haversine Formula - Đơn vị: km)
@@ -195,7 +202,7 @@ export const DispatchQueuePage: React.FC = () => {
 
     // 1. Nếu cự ly trong vòng 10km từ trụ sở trạm đóng quân -> Phản ứng nhanh
     if (distKm !== undefined && distKm <= 10.0) {
-      return { isMatch: true, districtLabel: `Bán kính phản ứng nhanh (${distKm.toFixed(1)} km)` };
+      return { isMatch: true, districtLabel: `Gần hiện trường (${distKm.toFixed(1)} km)` };
     }
 
     // 2. So khớp theo tỉnh / thành phố hoặc quận huyện
@@ -224,17 +231,17 @@ export const DispatchQueuePage: React.FC = () => {
     }
 
     if (distKm !== undefined && distKm <= 25.0) {
-      return { isMatch: true, districtLabel: `Cùng phạm vi hoạt động (${distKm.toFixed(1)} km)` };
+      return { isMatch: true, districtLabel: `Trong phạm vi hỗ trợ (${distKm.toFixed(1)} km)` };
     }
 
     if (distKm !== undefined) {
       if (distKm <= 80.0) {
-        return { isMatch: false, districtLabel: `Địa bàn lân cận (${distKm.toFixed(0)} km)` };
+        return { isMatch: false, districtLabel: `Khu vực lân cận (${distKm.toFixed(0)} km)` };
       }
       return { isMatch: false, districtLabel: `Ngoại tỉnh (${distKm.toFixed(0)} km)` };
     }
 
-    return { isMatch: false, districtLabel: 'Ngoại vùng' };
+    return { isMatch: false, districtLabel: 'Khu vực khác' };
   };
 
   // Helper xác định tọa độ sự cố
@@ -391,7 +398,7 @@ export const DispatchQueuePage: React.FC = () => {
         priority: inspectionPriority,
         notes: inspectionNotes,
       });
-      toast.success(`Đã giao khảo sát ${selectedIncident.ticketCode} cho Tổ Khảo sát!`, 'Giao việc thành công');
+      toast.success(`Đã giao khảo sát ${selectedIncident.ticketCode} cho đội khảo sát!`, 'Giao việc thành công');
       fetchIncidents(page, pageSize);
       setIsAssignInspectionModalOpen(false);
     } catch (err: any) {
@@ -401,19 +408,21 @@ export const DispatchQueuePage: React.FC = () => {
 
   const handleOpenAssignConstructionModal = (incident: Incident) => {
     setSelectedIncident(incident);
-    const slaHours = incident.severity === 'CRITICAL' ? 4 : incident.severity === 'HIGH' ? 24 : incident.severity === 'MEDIUM' ? 72 : 168;
-    const defaultPriority: Priority = incident.severity === 'CRITICAL' ? 'CRITICAL' : incident.severity === 'HIGH' ? 'HIGH' : 'NORMAL';
+    const isHotspot = Boolean(incident.upvoteCount && incident.upvoteCount >= 5);
+    const isElevated = Boolean(incident.upvoteCount && incident.upvoteCount >= 3);
+    const slaHours = (isHotspot || incident.severity === 'CRITICAL') ? 4 : (isElevated || incident.severity === 'HIGH') ? 24 : incident.severity === 'MEDIUM' ? 72 : 168;
+    const defaultPriority: Priority = incident.assignment?.priority || (isHotspot || incident.severity === 'CRITICAL' ? 'CRITICAL' : isElevated || incident.severity === 'HIGH' ? 'HIGH' : 'NORMAL');
     setConstructionPriority(defaultPriority);
     const date = incident.plannedDeadline
       ? new Date(incident.plannedDeadline)
       : new Date(Date.now() + slaHours * 3600 * 1000);
-    setPlannedDeadline(date.toISOString().slice(0, 16));
+    setPlannedDeadline(toLocalDateTimeInputValue(date));
 
-    // Nếu chưa có biên bản khảo sát hiện trường -> kích hoạt quy trình Fast-Track khẩn cấp
+    // Nếu chưa có biên bản khảo sát hiện trường -> kích hoạt quy trình xử lý nhanh khẩn cấp
     const isFastTrack = !incident.inspection;
     setFastTrackReason(
       isFastTrack
-        ? 'Sự cố khẩn cấp trên tuyến giao thông trọng điểm, cần can thiệp xử lý ngay để bảo đảm an toàn'
+        ? 'Sự cố khẩn cấp trên tuyến đường chính, cần sửa chữa ngay để đảm bảo an toàn'
         : ''
     );
 
@@ -431,11 +440,11 @@ export const DispatchQueuePage: React.FC = () => {
     if (!selectedIncident) return;
 
     if (!constructionTeamId) {
-      toast.warning('Vui lòng chọn Tổ Thi Công phụ trách!', 'Thiếu tổ đội');
+      toast.warning('Bạn chưa chọn đội thi công phụ trách.', 'Chưa chọn đội');
       return;
     }
     if (!workPlan || workPlan.trim().length < 10) {
-      toast.warning('Phương án thi công phải chi tiết tối thiểu 10 ký tự!', 'Phương án chưa đủ chi tiết');
+      toast.warning('Vui lòng mô tả phương án sửa chữa ít nhất 10 ký tự.', 'Thiếu thông tin');
       return;
     }
 
@@ -443,8 +452,8 @@ export const DispatchQueuePage: React.FC = () => {
     if (isFastTrack) {
       if (!fastTrackReason || fastTrackReason.trim().length < 10) {
         toast.warning(
-          'Bỏ qua khảo sát hiện trường (Fast-Track) bắt buộc phải có giải trình lý do khẩn cấp tối thiểu 10 ký tự!',
-          'Thiếu giải trình Fast-Track'
+          'Khi chọn xử lý nhanh (bỏ qua khảo sát), bạn vui lòng ghi rõ lý do khẩn cấp ít nhất 10 ký tự.',
+          'Cần ghi rõ lý do'
         );
         return;
       }
@@ -453,7 +462,7 @@ export const DispatchQueuePage: React.FC = () => {
     if (plannedDeadline) {
       const deadlineDate = new Date(plannedDeadline);
       if (deadlineDate <= new Date()) {
-        toast.warning('Hạn hoàn thành thi công (Deadline) phải ở thời điểm tương lai!', 'Hạn hoàn thành không hợp lệ');
+        toast.warning('Thời hạn hoàn thành cần nằm sau thời điểm hiện tại.', 'Thời hạn chưa hợp lệ');
         return;
       }
     }
@@ -470,8 +479,8 @@ export const DispatchQueuePage: React.FC = () => {
       });
       toast.success(
         isFastTrack
-          ? `Đã kích hoạt Fast-Track và giao thi công ${selectedIncident.ticketCode}!`
-          : `Đã giao thi công ${selectedIncident.ticketCode} cho Tổ Thi công!`,
+          ? `Đã bật xử lý nhanh và giao thi công ${selectedIncident.ticketCode}!`
+          : `Đã giao ${selectedIncident.ticketCode} cho đội thi công!`,
         'Giao việc thành công'
       );
       fetchIncidents(page, pageSize);
@@ -484,7 +493,7 @@ export const DispatchQueuePage: React.FC = () => {
   const handleVerifyIncident = async (incidentId: number) => {
     try {
       await incidentApi.verifyIncident(incidentId);
-      toast.success('Đã thẩm định và xác nhận sự cố hợp lệ!', 'Xác nhận hồ sơ');
+      toast.success('Đã xác nhận sự cố hợp lệ!', 'Xác nhận thành công');
       fetchIncidents(page, pageSize);
     } catch (err: any) {
       toast.error(getApiErrorMessage(err, 'Không thể xác nhận sự cố'), 'Thông báo');
@@ -496,37 +505,36 @@ export const DispatchQueuePage: React.FC = () => {
     if (!selectedIncident) return;
 
     if (!rejectionReason || rejectionReason.trim().length < 10) {
-      toast.warning('Lý do từ chối phản ánh phải cụ thể tối thiểu 10 ký tự!', 'Lý do chưa đủ');
+      toast.warning('Vui lòng nhập lý do từ chối ít nhất 10 ký tự.', 'Lý do chưa rõ');
       return;
     }
 
     try {
       await incidentApi.rejectIncident(selectedIncident.id, { rejectionReason: rejectionReason.trim() });
-      toast.warning(`Đã từ chối xử lý sự cố ${selectedIncident.ticketCode}`, 'Từ chối tiếp nhận');
+      toast.warning(`Đã từ chối phản ánh ${selectedIncident.ticketCode}`, 'Đã từ chối');
+      setIncidents((prev) =>
+        prev.map((item) =>
+          item.id === selectedIncident.id ? { ...item, status: 'REJECTED' as IncidentStatus } : item
+        )
+      );
+      setIsRejectModalOpen(false);
       fetchIncidents(page, pageSize);
     } catch (err: any) {
       toast.error(getApiErrorMessage(err, 'Không thể từ chối sự cố'), 'Thông báo');
     }
-
-    setIncidents((prev) =>
-      prev.map((item) =>
-        item.id === selectedIncident.id ? { ...item, status: 'REJECTED' as IncidentStatus } : item
-      )
-    );
-    setIsRejectModalOpen(false);
   };
 
   const handleRejectInspectionSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedIncident) return;
     if (!inspectionRevisionReason || inspectionRevisionReason.trim().length < 5) {
-      toast.warning('Vui lòng ghi rõ lý do yêu cầu khảo sát lại (tối thiểu 5 ký tự)!', 'Thiếu lý do');
+      toast.warning('Vui lòng ghi rõ lý do cần khảo sát lại (tối thiểu 5 ký tự).', 'Chưa nhập lý do');
       return;
     }
     setIsSubmittingInspectionRevision(true);
     try {
       await incidentApi.rejectInspectionReport(selectedIncident.id, { reason: inspectionRevisionReason.trim() });
-      toast.info(`Đã gửi lệnh yêu cầu Tổ khảo sát đo đạc lại cho ${selectedIncident.ticketCode}`, 'Yêu cầu khảo sát lại');
+      toast.info(`Đã gửi yêu cầu đội khảo sát kiểm tra lại ${selectedIncident.ticketCode}`, 'Đã gửi yêu cầu');
       setIsRejectInspectionModalOpen(false);
       setInspectionRevisionReason('');
       fetchIncidents(page, pageSize);
@@ -541,7 +549,7 @@ export const DispatchQueuePage: React.FC = () => {
     e.preventDefault();
     if (!selectedIncident) return;
     if (!reworkInstructions || reworkInstructions.trim().length < 5) {
-      toast.warning('Vui lòng chỉ đạo rõ nội dung cần thi công lại (tối thiểu 5 ký tự)!', 'Thiếu nội dung');
+      toast.warning('Vui lòng ghi rõ điểm cần sửa lại (tối thiểu 5 ký tự).', 'Chưa nhập nội dung');
       return;
     }
     setIsSubmittingRework(true);
@@ -549,14 +557,14 @@ export const DispatchQueuePage: React.FC = () => {
       await incidentApi.reviewAcceptance(selectedIncident.id, {
         approved: false,
         reworkReason: reworkInstructions.trim(),
-        notes: 'Yêu cầu thi công lại từ Bàn cờ Điều phối',
+        notes: 'Yêu cầu sửa chữa lại từ bảng điều phối',
       });
-      toast.info(`Đã ban hành lệnh yêu cầu Tổ thi công làm lại cho ${selectedIncident.ticketCode}`, 'Yêu cầu thi công lại');
+      toast.info(`Đã gửi yêu cầu đội thi công sửa lại ${selectedIncident.ticketCode}`, 'Yêu cầu sửa lại');
       setIsReworkModalOpen(false);
       setReworkInstructions('');
       fetchIncidents(page, pageSize);
     } catch (err: any) {
-      toast.error(getApiErrorMessage(err, 'Không thể gửi lệnh thi công lại'), 'Thông báo');
+      toast.error(getApiErrorMessage(err, 'Không thể gửi yêu cầu sửa lại'), 'Thông báo');
     } finally {
       setIsSubmittingRework(false);
     }
@@ -566,12 +574,12 @@ export const DispatchQueuePage: React.FC = () => {
     try {
       await incidentApi.reviewAcceptance(incidentId, {
         approved: true,
-        notes: 'Phê duyệt nghiệm thu đạt chuẩn từ Bàn cờ Điều phối',
+        notes: 'Xác nhận hoàn thành đạt yêu cầu từ bảng điều phối',
       });
-      toast.success('Đã phê duyệt nghiệm thu công trình đạt chuẩn kỹ thuật!', 'Nghiệm thu thành công');
+      toast.success('Đã xác nhận hoàn thành sửa chữa!', 'Nghiệm thu thành công');
       fetchIncidents(page, pageSize);
     } catch (err: any) {
-      toast.error(getApiErrorMessage(err, 'Không thể phê duyệt nghiệm thu'), 'Thông báo');
+      toast.error(getApiErrorMessage(err, 'Không thể duyệt nghiệm thu'), 'Thông báo');
     }
   };
 
@@ -588,7 +596,11 @@ export const DispatchQueuePage: React.FC = () => {
       : '---';
 
   const resolvedList = incidents.filter(
-    (i) => (i.status === 'RESOLVED' || i.status === 'CLOSED') && i.resolvedAt && i.createdAt
+    (i) =>
+      (i.status === 'RESOLVED' || i.status === 'CLOSED') &&
+      i.resolvedAt &&
+      i.createdAt &&
+      new Date(i.resolvedAt).getTime() > new Date(i.createdAt).getTime()
   );
   const avgHours =
     resolvedList.length > 0
@@ -598,7 +610,7 @@ export const DispatchQueuePage: React.FC = () => {
             return acc + diffMs / (1000 * 60 * 60);
           }, 0) / resolvedList.length
         ).toFixed(1) + ' giờ'
-      : (incidents.length > 0 ? '< 4.0 giờ' : '---');
+      : '---';
 
   return (
     <div className="flex flex-col gap-6 py-4">
@@ -607,13 +619,13 @@ export const DispatchQueuePage: React.FC = () => {
         <div>
           <div className="flex items-center gap-2 text-slate-500 text-xs font-semibold uppercase tracking-wide">
             <ShieldAlert className="w-4 h-4 text-blue-600" />
-            <span>Điều phối & Phân công hiện trường</span>
+            <span>Điều phối & phân công đội xử lý</span>
           </div>
           <h1 className="text-xl md:text-2xl font-bold text-slate-900 mt-1">
             Hàng đợi điều phối sự cố
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Thẩm định hồ sơ sự cố, phân công nhân viên kỹ thuật và kiểm soát tiến độ xử lý theo cam kết SLA.
+            Xem xét phản ánh, phân công đội khảo sát hoặc thi công và theo dõi tiến độ khắc phục.
           </p>
         </div>
 
@@ -624,7 +636,7 @@ export const DispatchQueuePage: React.FC = () => {
             className="px-3.5 py-2 rounded-md bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 flex items-center gap-1.5 font-medium text-xs transition-colors"
           >
             <BarChart3 className="w-4 h-4 text-slate-500" />
-            <span>Báo cáo KPI</span>
+            <span>Thống kê hiệu suất</span>
           </Link>
           <div className="px-3.5 py-2 rounded-md bg-slate-50 border border-slate-200 flex items-center gap-2">
             <span className="text-xs text-slate-500">Tổng sự cố:</span>
@@ -638,11 +650,11 @@ export const DispatchQueuePage: React.FC = () => {
         {/* Card 1: Critical SLA At Risk */}
         <div className="p-4 rounded-lg bg-white border border-slate-200 shadow-xs flex items-center justify-between">
           <div>
-            <div className="text-[11px] font-medium text-slate-500">Nguy cơ trễ hạn (SLA)</div>
+            <div className="text-[11px] font-medium text-slate-500">Cần ưu tiên gấp</div>
             <div className="text-xl font-bold text-rose-600 mt-0.5">
-              {incidents.filter((i) => i.severity === 'CRITICAL' || i.flag === 'DISPUTED').length} vé cảnh báo
+              {incidents.filter((i) => i.severity === 'CRITICAL' || Boolean(i.upvoteCount && i.upvoteCount >= 5) || i.flag === 'DISPUTED').length} sự cố
             </div>
-            <div className="text-[11px] text-slate-500 mt-0.5">Cần xử lý trong 24h</div>
+            <div className="text-[11px] text-slate-500 mt-0.5">Nên xử lý trong 24h</div>
           </div>
           <div className="p-2 rounded-md bg-rose-50 text-rose-600">
             <AlertTriangle className="w-4 h-4" />
@@ -652,9 +664,9 @@ export const DispatchQueuePage: React.FC = () => {
         {/* Card 2: AI Confidence Median */}
         <div className="p-4 rounded-lg bg-white border border-slate-200 shadow-xs flex items-center justify-between">
           <div>
-            <div className="text-[11px] font-medium text-slate-500">Độ tin cậy nhận diện</div>
+            <div className="text-[11px] font-medium text-slate-500">Độ chính xác nhận diện</div>
             <div className="text-xl font-bold text-slate-900 mt-0.5">{avgConfidence}</div>
-            <div className="text-[11px] text-emerald-600 font-medium mt-0.5">Phân loại tự động</div>
+            <div className="text-[11px] text-emerald-600 font-medium mt-0.5">Hỗ trợ phân loại ảnh</div>
           </div>
           <div className="p-2 rounded-md bg-blue-50 text-blue-600">
             <CheckCircle2 className="w-4 h-4" />
@@ -664,12 +676,12 @@ export const DispatchQueuePage: React.FC = () => {
         {/* Card 3: Active Crew Dispatches */}
         <div className="p-4 rounded-lg bg-white border border-slate-200 shadow-xs flex items-center justify-between">
           <div>
-            <div className="text-[11px] font-medium text-slate-500">Lực lượng bảo trì thường trực</div>
+            <div className="text-[11px] font-medium text-slate-500">Đội ngũ hiện trường</div>
             <div className="text-xl font-bold text-slate-900 mt-0.5">
-              {teams.length} tổ đội
+              {teams.length} đội
             </div>
             <div className="text-[11px] text-slate-500 mt-0.5">
-              {teams.filter((t) => t.isActive).length} đội sẵn sàng điều phối
+              {teams.filter((t) => t.isActive).length} đội đang sẵn sàng
             </div>
           </div>
           <div className="p-2 rounded-md bg-slate-100 text-slate-600">
@@ -682,7 +694,7 @@ export const DispatchQueuePage: React.FC = () => {
           <div>
             <div className="text-[11px] font-medium text-slate-500">Thời gian xử lý trung bình</div>
             <div className="text-xl font-bold text-slate-900 mt-0.5">{avgHours}</div>
-            <div className="text-[11px] text-emerald-600 font-medium mt-0.5">Đạt chuẩn cam kết</div>
+            <div className="text-[11px] text-emerald-600 font-medium mt-0.5">Đúng tiến độ dự kiến</div>
           </div>
           <div className="p-2 rounded-md bg-emerald-50 text-emerald-600">
             <Clock className="w-4 h-4" />
@@ -699,13 +711,13 @@ export const DispatchQueuePage: React.FC = () => {
             </div>
             <div>
               <div className="font-semibold text-xs text-rose-800 flex items-center gap-2">
-                <span>Cảnh báo: Có sự cố đang bị khiếu nại sau nghiệm thu</span>
+                <span>Lưu ý: Có sự cố người dân phản hồi chưa hài lòng sau sửa chữa</span>
                 <span className="px-1.5 py-0.2 rounded bg-rose-600 text-white text-[10px] font-medium">
                   {incidents.filter((i) => i.flag === 'DISPUTED').length} sự cố
                 </span>
               </div>
               <p className="text-xs text-slate-600 mt-0.5">
-                Người dân phản ánh chất lượng sau khi sửa chữa chưa đạt yêu cầu. Ban Quản Lý vui lòng kiểm tra và yêu cầu làm lại.
+                Người dân cho biết mặt đường sau khi sửa vẫn chưa ổn. Bạn hãy kiểm tra lại và điều phối xử lý bổ sung nhé.
               </p>
             </div>
           </div>
@@ -714,12 +726,61 @@ export const DispatchQueuePage: React.FC = () => {
             onClick={() => {
               setSearch('DISPUTED');
               setPage(0);
-              fetchIncidents(0, pageSize);
+              fetchIncidents(0, pageSize, 'DISPUTED');
             }}
             className="px-3 py-1.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white font-medium text-xs transition-colors flex items-center gap-1.5 shrink-0"
           >
             <Filter className="w-3.5 h-3.5" />
-            <span>Lọc vé khiếu nại</span>
+            <span>Xem các ca khiếu nại</span>
+          </button>
+        </div>
+      )}
+
+      {/* Cảnh báo & Lọc nhanh sự cố quá hạn SLA */}
+      {incidents.some(
+        (i) =>
+          i.flag === 'SLA_OVERDUE' ||
+          (i.plannedDeadline &&
+            Date.now() > new Date(i.plannedDeadline).getTime() &&
+            !['RESOLVED', 'CLOSED', 'REJECTED'].includes(i.status))
+      ) && (
+        <div className="p-4 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-between flex-wrap gap-3">
+          <div className="flex items-center gap-3">
+            <div className="p-2 rounded-md bg-amber-600 text-white">
+              <Clock className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="font-semibold text-xs text-amber-900 flex items-center gap-2">
+                <span>Cảnh báo: Có sự cố đã vượt quá hạn hoàn thành SLA</span>
+                <span className="px-1.5 py-0.2 rounded bg-amber-600 text-white text-[10px] font-medium">
+                  {
+                    incidents.filter(
+                      (i) =>
+                        i.flag === 'SLA_OVERDUE' ||
+                        (i.plannedDeadline &&
+                          Date.now() > new Date(i.plannedDeadline).getTime() &&
+                          !['RESOLVED', 'CLOSED', 'REJECTED'].includes(i.status))
+                    ).length
+                  }{' '}
+                  sự cố
+                </span>
+              </div>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Hệ thống tự động gắn cờ SLA_OVERDUE cho các hồ sơ trễ hạn để ban điều hành đôn đốc tổ đội xử lý kịp thời.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setSearch('SLA_OVERDUE');
+              setPage(0);
+              fetchIncidents(0, pageSize, 'SLA_OVERDUE');
+            }}
+            className="px-3 py-1.5 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-medium text-xs transition-colors flex items-center gap-1.5 shrink-0"
+          >
+            <Clock className="w-3.5 h-3.5" />
+            <span>Lọc quá hạn SLA</span>
           </button>
         </div>
       )}
@@ -732,7 +793,7 @@ export const DispatchQueuePage: React.FC = () => {
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
             <input
               type="text"
-              placeholder="Tìm theo mã vé (#RC-...), tên đường..."
+              placeholder="Tìm theo mã phiếu (#RC-...), tên đường..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="w-full pl-9 pr-3 py-2 rounded-md bg-white text-xs border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent font-medium text-slate-900"
@@ -748,7 +809,7 @@ export const DispatchQueuePage: React.FC = () => {
                 setPage(0);
               }}
               options={[
-                { value: 'ALL', label: 'Tất cả danh mục sự cố' },
+                { value: 'ALL', label: 'Tất cả loại sự cố' },
                 { value: 'POTHOLE', label: 'Ổ gà / Hố sụt' },
                 { value: 'ROAD_CRACK', label: 'Vết nứt mặt đường' },
                 { value: 'ROAD_FLOODING', label: 'Điểm ngập úng' },
@@ -769,20 +830,20 @@ export const DispatchQueuePage: React.FC = () => {
               searchable
               searchPlaceholder="Tìm trạng thái..."
               options={[
-                { value: 'ALL', label: 'Tất cả trạng thái xử lý' },
-                { value: 'SUBMITTED', label: '1. Mới tiếp nhận' },
-                { value: 'AI_ANALYZED', label: '2. Đã phân tích nhận diện' },
-                { value: 'VERIFIED', label: '2. Đã xác nhận hợp lệ' },
+                { value: 'ALL', label: 'Tất cả trạng thái' },
+                { value: 'SUBMITTED', label: '1. Mới gửi lên' },
+                { value: 'AI_ANALYZED', label: '2. Đã nhận diện ảnh' },
+                { value: 'VERIFIED', label: '2. Đã xác nhận' },
                 { value: 'INSPECTION_ASSIGNED', label: '3. Đã giao khảo sát' },
-                { value: 'INSPECTING', label: '4. Đang khảo sát hiện trường' },
-                { value: 'INSPECTED', label: '4. Đã lập phương án khảo sát' },
+                { value: 'INSPECTING', label: '4. Đang khảo sát' },
+                { value: 'INSPECTED', label: '4. Đã có kết quả khảo sát' },
                 { value: 'ASSIGNED', label: '5. Đã giao thi công' },
-                { value: 'IN_PROGRESS', label: '6. Đang thi công sửa chữa' },
-                { value: 'PENDING_ACCEPTANCE', label: '6. Chờ thẩm định nghiệm thu' },
-                { value: 'RESOLVED', label: '7. Đã nghiệm thu đạt chuẩn' },
-                { value: 'REWORK_REQUIRED', label: 'Yêu cầu thi công lại' },
-                { value: 'CLOSED', label: 'Đã hoàn tất & Lưu trữ' },
-                { value: 'REJECTED', label: 'Đã từ chối tiếp nhận' },
+                { value: 'IN_PROGRESS', label: '6. Đang sửa chữa' },
+                { value: 'PENDING_ACCEPTANCE', label: '6. Chờ nghiệm thu' },
+                { value: 'RESOLVED', label: '7. Đã hoàn thành' },
+                { value: 'REWORK_REQUIRED', label: 'Cần sửa lại' },
+                { value: 'CLOSED', label: 'Đã đóng hồ sơ' },
+                { value: 'REJECTED', label: 'Đã từ chối' },
               ]}
               buttonClassName="py-2"
             />
@@ -829,14 +890,14 @@ export const DispatchQueuePage: React.FC = () => {
                 <tr>
                   <td colSpan={6} className="py-12 text-center text-slate-500">
                     <div className="inline-block animate-spin rounded-full h-5 w-5 border-2 border-blue-600 border-t-transparent mb-2"></div>
-                    <div>Đang tải dữ liệu hàng đợi điều phối...</div>
+                    <div>Đang tải danh sách sự cố...</div>
                   </td>
                 </tr>
               ) : incidents.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-12 text-center text-slate-500">
                     <AlertCircle className="w-6 h-6 text-slate-400 mx-auto mb-2" />
-                    <p className="font-medium">Không tìm thấy sự cố nào phù hợp với bộ lọc hiện tại.</p>
+                    <p className="font-medium">Không có sự cố nào phù hợp với bộ lọc bạn chọn.</p>
                   </td>
                 </tr>
               ) : (
@@ -858,11 +919,11 @@ export const DispatchQueuePage: React.FC = () => {
                             to={`/incidents/${incident.id}`}
                             className="font-mono font-bold text-blue-700 hover:text-blue-800 hover:underline"
                           >
-                            #{incident.ticketCode}
+                            {incident.ticketCode}
                           </Link>
                           {isDisputed && (
                             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-semibold whitespace-nowrap">
-                              <AlertTriangle className="w-2.5 h-2.5" /> Bị khiếu nại
+                              <AlertTriangle className="w-2.5 h-2.5" /> Có khiếu nại
                             </span>
                           )}
                         </div>
@@ -894,19 +955,19 @@ export const DispatchQueuePage: React.FC = () => {
                                 </span>
                               )}
                               {incident.flag === 'POTENTIAL_DUPLICATE' && (
-                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-300 text-[10px] font-semibold" title="Phát hiện có sự cố khác cùng vị trí lân cận (<25m)">
-                                  <AlertCircle className="w-2.5 h-2.5 text-amber-600" /> Trùng lặp vị trí
+                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-300 text-[10px] font-semibold" title="Có báo cáo khác gần vị trí này (<25m)">
+                                  <AlertCircle className="w-2.5 h-2.5 text-amber-600" /> Gần điểm đã báo
                                 </span>
                               )}
                               {incident.upvoteCount != null && incident.upvoteCount > 1 && (
-                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-medium" title="Lượt công dân đồng tình">
+                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-medium" title="Lượt người dân ủng hộ">
                                   <ThumbsUp className="w-2.5 h-2.5" /> {incident.upvoteCount}
                                 </span>
                               )}
                             </div>
                             {isDisputed && incident.reworkReason && (
                               <span className="text-[11px] text-rose-700 font-medium italic mt-1 line-clamp-1 max-w-[240px]" title={incident.reworkReason}>
-                                Ý kiến dân: "{incident.reworkReason}"
+                                Phản hồi: "{incident.reworkReason}"
                               </span>
                             )}
                           </div>
@@ -942,7 +1003,7 @@ export const DispatchQueuePage: React.FC = () => {
                           <StatusBadge status={incident.status} />
                           {isDisputed && (
                             <span className="text-[10px] font-semibold text-rose-600 whitespace-nowrap">
-                              Chờ điều phối lại
+                              Cần kiểm tra lại
                             </span>
                           )}
                         </div>
@@ -962,7 +1023,7 @@ export const DispatchQueuePage: React.FC = () => {
                               </Link>
                               <Link
                                 to={`/incidents/${incident.id}`}
-                                title="Xem hồ sơ chi tiết sự cố"
+                                title="Xem chi tiết sự cố"
                                 className="w-7.5 h-7.5 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-500 hover:text-blue-600 transition-colors shrink-0 shadow-2xs"
                               >
                                 <Eye className="w-4 h-4" />
@@ -980,7 +1041,7 @@ export const DispatchQueuePage: React.FC = () => {
                                       setDispatchDropdownIncidentId(dispatchDropdownIncidentId === incident.id ? null : incident.id);
                                     }}
                                     className="h-7.5 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium text-xs inline-flex items-center gap-1.5 transition-colors shadow-2xs cursor-pointer whitespace-nowrap"
-                                    title="Chọn phương án điều phối công việc"
+                                    title="Chọn cách xử lý sự cố"
                                   >
                                     <Send className="w-3.5 h-3.5" />
                                     <span>Điều phối</span>
@@ -995,7 +1056,7 @@ export const DispatchQueuePage: React.FC = () => {
                                       />
                                       <div className="absolute right-0 mt-1.5 w-64 rounded-xl bg-white shadow-xl border border-slate-200 py-1.5 z-40 text-left animate-in fade-in zoom-in-95 duration-100">
                                         <div className="px-3 py-1.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider border-b border-slate-100">
-                                          Chọn luồng xử lý sự cố
+                                          Chọn bước xử lý tiếp theo
                                         </div>
 
                                         <button
@@ -1010,8 +1071,8 @@ export const DispatchQueuePage: React.FC = () => {
                                             <ClipboardList className="w-3.5 h-3.5" />
                                           </div>
                                           <div>
-                                            <div className="text-xs font-semibold text-slate-800 group-hover:text-blue-700">1. Giao tổ khảo sát</div>
-                                            <div className="text-[11px] text-slate-500 leading-tight mt-0.5">Xác minh hiện trường & đo đạc kỹ thuật</div>
+                                            <div className="text-xs font-semibold text-slate-800 group-hover:text-blue-700">1. Giao đội khảo sát</div>
+                                            <div className="text-[11px] text-slate-500 leading-tight mt-0.5">Kiểm tra thực tế & đo đạc hư hỏng</div>
                                           </div>
                                         </button>
 
@@ -1028,12 +1089,12 @@ export const DispatchQueuePage: React.FC = () => {
                                           </div>
                                           <div>
                                             <div className="text-xs font-semibold text-slate-800 group-hover:text-emerald-700 flex items-center gap-1.5">
-                                              <span>2. Giao thi công trực tiếp</span>
-                                              {incident.severity === 'CRITICAL' && (
+                                              <span>2. Giao thi công ngay</span>
+                                              {(incident.severity === 'CRITICAL' || Boolean(incident.upvoteCount && incident.upvoteCount >= 5)) && (
                                                 <span className="text-[9px] font-bold text-amber-800 bg-amber-100 px-1 py-0.2 rounded border border-amber-300">Khẩn</span>
                                               )}
                                             </div>
-                                            <div className="text-[11px] text-slate-500 leading-tight mt-0.5">Bỏ qua khảo sát, thi công ngay</div>
+                                            <div className="text-[11px] text-slate-500 leading-tight mt-0.5">Xử lý nhanh, không cần khảo sát trước</div>
                                           </div>
                                         </button>
 
@@ -1050,8 +1111,8 @@ export const DispatchQueuePage: React.FC = () => {
                                             <X className="w-3.5 h-3.5" />
                                           </div>
                                           <div>
-                                            <div className="text-xs font-semibold text-slate-800 group-hover:text-rose-700">3. Từ chối tiếp nhận</div>
-                                            <div className="text-[11px] text-slate-500 leading-tight mt-0.5">Không thuộc thẩm quyền hoặc thông tin sai</div>
+                                            <div className="text-xs font-semibold text-slate-800 group-hover:text-rose-700">3. Từ chối phản ánh</div>
+                                            <div className="text-[11px] text-slate-500 leading-tight mt-0.5">Ngoài phạm vi hoặc thông tin chưa đúng</div>
                                           </div>
                                         </button>
                                       </div>
@@ -1065,7 +1126,7 @@ export const DispatchQueuePage: React.FC = () => {
                                 <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
                                   <button
                                     onClick={() => handleOpenAssignConstructionModal(incident)}
-                                    title="Duyệt kết quả khảo sát và giao tổ thi công"
+                                    title="Xem kết quả khảo sát và giao đội thi công"
                                     className="h-7.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-medium transition-colors text-xs inline-flex items-center gap-1.5 shadow-2xs cursor-pointer whitespace-nowrap"
                                   >
                                     <HardHat className="w-3.5 h-3.5 shrink-0" />
@@ -1077,7 +1138,7 @@ export const DispatchQueuePage: React.FC = () => {
                                       setInspectionRevisionReason('');
                                       setIsRejectInspectionModalOpen(true);
                                     }}
-                                    title="Yêu cầu tổ khảo sát đo đạc lại hoặc bổ sung số liệu"
+                                    title="Nhờ đội khảo sát kiểm tra hoặc bổ sung thêm thông tin"
                                     className="h-7.5 px-2.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 font-medium transition-colors text-xs inline-flex items-center gap-1 shadow-2xs cursor-pointer whitespace-nowrap"
                                   >
                                     <RotateCcw className="w-3.5 h-3.5 text-amber-600 shrink-0" />
@@ -1091,7 +1152,7 @@ export const DispatchQueuePage: React.FC = () => {
                                 <div className="inline-flex items-center gap-1.5 whitespace-nowrap">
                                   <button
                                     onClick={() => handleQuickApproveAcceptance(incident.id)}
-                                    title="Phê duyệt nghiệm thu đạt chuẩn kỹ thuật"
+                                    title="Xác nhận công trình đã sửa xong đạt yêu cầu"
                                     className="h-7.5 px-3 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-medium text-xs inline-flex items-center gap-1.5 transition-colors shadow-2xs cursor-pointer whitespace-nowrap"
                                   >
                                     <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
@@ -1103,7 +1164,7 @@ export const DispatchQueuePage: React.FC = () => {
                                       setReworkInstructions('');
                                       setIsReworkModalOpen(true);
                                     }}
-                                    title="Từ chối nghiệm thu, bắt tổ thi công xử lý lại hiện trường"
+                                    title="Chưa đạt yêu cầu, nhờ đội thi công sửa lại"
                                     className="h-7.5 px-2.5 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800 font-medium transition-colors text-xs inline-flex items-center gap-1 shadow-2xs cursor-pointer whitespace-nowrap"
                                   >
                                     <RotateCcw className="w-3.5 h-3.5 text-rose-600 shrink-0" />
@@ -1115,7 +1176,7 @@ export const DispatchQueuePage: React.FC = () => {
                               {/* Nút icon xem hồ sơ chi tiết sự cố thống nhất */}
                               <Link
                                 to={`/incidents/${incident.id}`}
-                                title="Xem hồ sơ chi tiết sự cố"
+                                title="Xem chi tiết sự cố"
                                 className="w-7.5 h-7.5 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-500 hover:text-blue-600 transition-colors shrink-0 shadow-2xs"
                               >
                                 <Eye className="w-4 h-4" />
@@ -1158,7 +1219,7 @@ export const DispatchQueuePage: React.FC = () => {
                   <ClipboardList className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-base font-semibold text-slate-900">Giao nhiệm vụ khảo sát hiện trường</h3>
+                  <h3 className="text-base font-semibold text-slate-900">Giao việc cho đội khảo sát</h3>
                   <span className="font-mono text-xs text-blue-700 font-medium">{selectedIncident.ticketCode}</span>
                 </div>
               </div>
@@ -1190,8 +1251,8 @@ export const DispatchQueuePage: React.FC = () => {
 
                   <div>
                     <div className="flex items-center justify-between mb-2">
-                      <label className="block font-semibold text-slate-800 text-xs">Chọn Tổ Khảo Sát tiếp nhận *</label>
-                      <span className="text-xs text-blue-700 font-medium bg-blue-50 px-2 py-0.5 rounded-full border border-blue-100">{candidateTeams.length} tổ đội ứng viên</span>
+                      <label className="block font-semibold text-slate-800 text-xs">Chọn đội khảo sát tiếp nhận *</label>
+                      <span className="text-xs text-blue-700 font-medium bg-blue-50 px-2 py-0.5 rounded-full border border-blue-100">{candidateTeams.length} đội phù hợp</span>
                     </div>
 
                     <div className="max-h-72 overflow-y-auto space-y-2.5 pr-1 border border-slate-200 rounded-xl p-2.5 bg-slate-50/60">
@@ -1218,21 +1279,21 @@ export const DispatchQueuePage: React.FC = () => {
                                 {isBest && (
                                   <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-100 border border-amber-300 px-2.5 py-0.5 rounded-full shadow-2xs">
                                     <Star className="w-3 h-3 text-amber-600 fill-amber-500" />
-                                    🏆 GỢI Ý SỐ 1
+                                    🏆 Gợi ý tốt nhất
                                   </span>
                                 )}
                                 {isRunnerUp && !isBest && (
                                   <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700 bg-slate-100 border border-slate-300 px-2.5 py-0.5 rounded-full">
-                                    🥈 Gợi ý số 2
+                                    🥈 Gợi ý tiếp theo
                                   </span>
                                 )}
-                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-full" title="Điểm phù hợp tổng hợp (Thang 100)">
+                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-full" title="Điểm gợi ý dựa trên khoảng cách và số việc đang làm">
                                   🎯 {score} điểm
                                 </span>
                                 {zoneResult.isMatch ? (
                                   <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
                                     <MapPin className="w-3 h-3 text-emerald-600" />
-                                    Cùng địa bàn ({zoneResult.districtLabel})
+                                    Cùng khu vực ({zoneResult.districtLabel})
                                   </span>
                                 ) : (
                                   <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 bg-slate-100 border border-slate-200 px-2.5 py-0.5 rounded-full">
@@ -1242,7 +1303,7 @@ export const DispatchQueuePage: React.FC = () => {
                                 )}
                                 <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 px-2.5 py-0.5 rounded-full">
                                   <Navigation className="w-3 h-3 text-blue-600" />
-                                  {isDrivingRoute ? '🚗 Đường bộ: ' : '📍 '}Cách {distKm} km (~{etaMinutes} phút)
+                                  {isDrivingRoute ? '🚗 Theo đường bộ: ' : '📍 '}Cách {distKm} km (~{etaMinutes} phút)
                                 </span>
                               </div>
 
@@ -1272,7 +1333,7 @@ export const DispatchQueuePage: React.FC = () => {
 
                             <div className="mt-1.5 flex items-center justify-between text-xs text-slate-500 gap-3">
                               <span className="truncate flex-1" title={team.baseAddress || team.zoneName}>
-                                📍 Trụ sở: <span className="text-slate-700 font-medium">{team.baseAddress || team.zoneName || 'Hà Nội'}</span>
+                                📍 Trụ sở: <span className="text-slate-700 font-medium">{team.baseAddress || team.zoneName || 'Chưa cập nhật'}</span>
                               </span>
                               <span className="shrink-0 text-slate-600 font-medium">
                                 👤 {team.leaderName || 'Chưa có tổ trưởng'} ({team.members?.length || 0} thành viên)
@@ -1290,11 +1351,11 @@ export const DispatchQueuePage: React.FC = () => {
                               <div className="mt-2 pt-2 border-t border-blue-200/60 flex items-center justify-between text-[11px] text-blue-800">
                                 <span className="flex items-center gap-1 font-medium">
                                   <Car className="w-3.5 h-3.5 text-blue-600" />
-                                  Lộ trình: <strong>{distKm} km</strong> qua mạng lưới giao thông Hà Nội
+                                  Quãng đường dự kiến: <strong>{distKm} km</strong>
                                 </span>
                                 {isDrivingRoute && (
                                   <span className="text-[10px] bg-blue-100 text-blue-800 font-semibold px-2 py-0.5 rounded-full border border-blue-200">
-                                    OSRM Real-Route
+                                    Tuyến đường thực tế
                                   </span>
                                 )}
                               </div>
@@ -1310,9 +1371,9 @@ export const DispatchQueuePage: React.FC = () => {
                     <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 flex items-start gap-2.5 text-xs">
                       <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                       <div>
-                        <div className="font-semibold">Lưu ý: Tổ đội đang có {currentTeam.activeTaskCount} nhiệm vụ</div>
+                        <div className="font-semibold">Lưu ý: Đội này đang xử lý {currentTeam.activeTaskCount} việc khác</div>
                         <div className="text-slate-700 mt-0.5">
-                          Hệ thống vẫn cho phép điều phối. Sự cố sẽ tự động xếp vào <strong>hàng đợi công việc (Job Queue)</strong> của đội để thực hiện kế tiếp.
+                          Bạn vẫn có thể giao thêm, công việc này sẽ được xếp vào hàng đợi để đội thực hiện lần lượt.
                         </div>
                       </div>
                     </div>
@@ -1322,9 +1383,9 @@ export const DispatchQueuePage: React.FC = () => {
                     <div className="p-3 rounded-lg bg-blue-50 border border-blue-200 text-blue-900 flex items-start gap-2.5 text-xs">
                       <Globe className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
                       <div>
-                        <div className="font-semibold">Điều động chi viện ngoại vùng</div>
+                        <div className="font-semibold">Điều động hỗ trợ từ khu vực khác</div>
                         <div className="text-blue-800 mt-0.5">
-                          Tổ đội phụ trách <strong>{currentTeam.zoneName || 'Khu vực khác'}</strong>, sự cố tại <strong>{selectedIncident.address}</strong>. Bạn đang điều động chéo địa bàn.
+                          Đội này phụ trách <strong>{currentTeam.zoneName || 'khu vực khác'}</strong>, còn sự cố ở <strong>{selectedIncident.address}</strong>. Hệ thống vẫn cho phép điều động chéo khu vực.
                         </div>
                       </div>
                     </div>
@@ -1332,7 +1393,7 @@ export const DispatchQueuePage: React.FC = () => {
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div className="sm:col-span-1">
-                      <label className="block font-semibold mb-1 text-slate-700">Mức độ ưu tiên phản ứng</label>
+                      <label className="block font-semibold mb-1 text-slate-700">Mức độ ưu tiên</label>
                       <select
                         value={inspectionPriority}
                         onChange={(e) => setInspectionPriority(e.target.value as Priority)}
@@ -1346,12 +1407,12 @@ export const DispatchQueuePage: React.FC = () => {
                     </div>
 
                     <div className="sm:col-span-2">
-                      <label className="block font-semibold mb-1 text-slate-700">Ghi chú & Chỉ đạo khảo sát</label>
+                      <label className="block font-semibold mb-1 text-slate-700">Ghi chú cho đội khảo sát</label>
                       <textarea
                         rows={2}
                         value={inspectionNotes}
                         onChange={(e) => setInspectionNotes(e.target.value)}
-                        placeholder="Yêu cầu khảo sát hiện trường, kiểm tra kích thước hư hỏng..."
+                        placeholder="Nhắn nhủ đội khảo sát kiểm tra kỹ vị trí hoặc kích thước hư hỏng..."
                         className="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent"
                       />
                     </div>
@@ -1369,7 +1430,7 @@ export const DispatchQueuePage: React.FC = () => {
                       type="submit"
                       className="px-5 py-2 rounded-lg bg-blue-600 text-white font-medium hover:bg-blue-700 transition-colors shadow-sm cursor-pointer"
                     >
-                      Xác nhận giao khảo sát
+                      Giao khảo sát
                     </button>
                   </div>
                 </form>
@@ -1389,7 +1450,7 @@ export const DispatchQueuePage: React.FC = () => {
                   <HardHat className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-base font-semibold text-slate-900">Giao nhiệm vụ thi công sửa chữa</h3>
+                  <h3 className="text-base font-semibold text-slate-900">Giao việc cho đội thi công</h3>
                   <span className="font-mono text-xs text-emerald-700 font-medium">{selectedIncident.ticketCode}</span>
                 </div>
               </div>
@@ -1421,8 +1482,8 @@ export const DispatchQueuePage: React.FC = () => {
 
                   <div>
                     <div className="flex items-center justify-between mb-2">
-                      <label className="block font-semibold text-slate-800 text-xs">Chọn Tổ Thi Công chuyên trách *</label>
-                      <span className="text-xs text-emerald-700 font-medium bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-100">{candidateTeams.length} tổ đội ứng viên</span>
+                      <label className="block font-semibold text-slate-800 text-xs">Chọn đội thi công *</label>
+                      <span className="text-xs text-emerald-700 font-medium bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-100">{candidateTeams.length} đội phù hợp</span>
                     </div>
 
                     <div className="max-h-72 overflow-y-auto space-y-2.5 pr-1 border border-slate-200 rounded-xl p-2.5 bg-slate-50/60">
@@ -1449,21 +1510,21 @@ export const DispatchQueuePage: React.FC = () => {
                                 {isBest && (
                                   <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-100 border border-amber-300 px-2.5 py-0.5 rounded-full shadow-2xs">
                                     <Star className="w-3 h-3 text-amber-600 fill-amber-500" />
-                                    🏆 GỢI Ý SỐ 1
+                                    🏆 Gợi ý tốt nhất
                                   </span>
                                 )}
                                 {isRunnerUp && !isBest && (
                                   <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700 bg-slate-100 border border-slate-300 px-2.5 py-0.5 rounded-full">
-                                    🥈 Gợi ý số 2
+                                    🥈 Gợi ý tiếp theo
                                   </span>
                                 )}
-                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full" title="Điểm phù hợp tổng hợp (Thang 100)">
+                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full" title="Điểm gợi ý dựa trên khoảng cách và số việc đang làm">
                                   🎯 {score} điểm
                                 </span>
                                 {zoneResult.isMatch ? (
                                   <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
                                     <MapPin className="w-3 h-3 text-emerald-600" />
-                                    Cùng địa bàn ({zoneResult.districtLabel})
+                                    Cùng khu vực ({zoneResult.districtLabel})
                                   </span>
                                 ) : (
                                   <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 bg-slate-100 border border-slate-200 px-2.5 py-0.5 rounded-full">
@@ -1473,7 +1534,7 @@ export const DispatchQueuePage: React.FC = () => {
                                 )}
                                 <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
                                   <Navigation className="w-3 h-3 text-emerald-600" />
-                                  {isDrivingRoute ? '🚗 Đường bộ: ' : '📍 '}Cách {distKm} km (~{etaMinutes} phút)
+                                  {isDrivingRoute ? '🚗 Theo đường bộ: ' : '📍 '}Cách {distKm} km (~{etaMinutes} phút)
                                 </span>
                               </div>
 
@@ -1503,7 +1564,7 @@ export const DispatchQueuePage: React.FC = () => {
 
                             <div className="mt-1.5 flex items-center justify-between text-xs text-slate-500 gap-3">
                               <span className="truncate flex-1" title={team.baseAddress || team.zoneName}>
-                                📍 Trụ sở: <span className="text-slate-700 font-medium">{team.baseAddress || team.zoneName || 'Hà Nội'}</span>
+                                📍 Trụ sở: <span className="text-slate-700 font-medium">{team.baseAddress || team.zoneName || 'Chưa cập nhật'}</span>
                               </span>
                               <span className="shrink-0 text-slate-600 font-medium">
                                 👤 {team.leaderName || 'Chưa có tổ trưởng'} ({team.members?.length || 0} thành viên)
@@ -1521,11 +1582,11 @@ export const DispatchQueuePage: React.FC = () => {
                               <div className="mt-2 pt-2 border-t border-emerald-200/60 flex items-center justify-between text-[11px] text-emerald-800">
                                 <span className="flex items-center gap-1 font-medium">
                                   <Car className="w-3.5 h-3.5 text-emerald-600" />
-                                  Lộ trình: <strong>{distKm} km</strong> qua mạng lưới giao thông Hà Nội
+                                  Quãng đường dự kiến: <strong>{distKm} km</strong>
                                 </span>
                                 {isDrivingRoute && (
                                   <span className="text-[10px] bg-emerald-100 text-emerald-800 font-semibold px-2 py-0.5 rounded-full border border-emerald-200">
-                                    OSRM Real-Route
+                                    Tuyến đường thực tế
                                   </span>
                                 )}
                               </div>
@@ -1541,9 +1602,9 @@ export const DispatchQueuePage: React.FC = () => {
                     <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 flex items-start gap-2.5 text-xs">
                       <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                       <div>
-                        <div className="font-semibold">Lưu ý: Tổ đội đang bận ({currentTeam.activeTaskCount} nhiệm vụ)</div>
+                        <div className="font-semibold">Lưu ý: Đội này đang xử lý {currentTeam.activeTaskCount} việc khác</div>
                         <div className="text-slate-700 mt-0.5">
-                          Hệ thống vẫn cho phép điều phối. Sự cố sẽ tự động xếp vào <strong>hàng đợi công việc (Job Queue)</strong> của đội để thực hiện kế tiếp.
+                          Bạn vẫn có thể giao thêm, công việc này sẽ được xếp vào hàng đợi để đội thực hiện lần lượt.
                         </div>
                       </div>
                     </div>
@@ -1553,31 +1614,31 @@ export const DispatchQueuePage: React.FC = () => {
                     <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 flex items-start gap-2.5 text-xs">
                       <Globe className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                       <div>
-                        <div className="font-semibold">Điều động chi viện ngoại vùng</div>
+                        <div className="font-semibold">Điều động hỗ trợ từ khu vực khác</div>
                         <div className="text-emerald-800 mt-0.5">
-                          Tổ đội <strong>{currentTeam.name}</strong> phụ trách <strong>{currentTeam.zoneName || currentTeam.corridor || 'Địa bàn khác'}</strong>, sự cố tại <strong>{selectedIncident.address}</strong>. Bạn đang điều động chéo địa bàn.
+                          Đội <strong>{currentTeam.name}</strong> phụ trách <strong>{currentTeam.zoneName || currentTeam.corridor || 'khu vực khác'}</strong>, còn sự cố ở <strong>{selectedIncident.address}</strong>. Bạn đang điều động hỗ trợ chéo khu vực.
                         </div>
                       </div>
                     </div>
                   )}
 
-                  {/* Khối giải trình Fast-Track nếu bỏ qua khảo sát hiện trường */}
+                  {/* Khối giải trình xử lý nhanh nếu bỏ qua khảo sát hiện trường */}
                   {!selectedIncident?.inspection && (
                     <div className="p-3.5 rounded-xl bg-amber-50/90 border border-amber-300 text-xs flex flex-col gap-2 shadow-2xs">
                       <div className="flex items-center gap-2 text-amber-900 font-bold">
                         <Zap className="w-4 h-4 text-amber-600 fill-amber-500 shrink-0" />
-                        <span>Điều phối nhanh Fast-Track (Bỏ qua khảo sát hiện trường)</span>
+                        <span>Xử lý nhanh (Bỏ qua bước khảo sát)</span>
                         <span className="ml-auto text-[10px] font-semibold bg-amber-200 text-amber-950 px-2 py-0.5 rounded-full border border-amber-300">
-                          Bắt buộc giải trình
+                          Cần ghi rõ lý do
                         </span>
                       </div>
                       <p className="text-[11px] text-amber-800 leading-relaxed">
-                        Sự cố chưa có biên bản khảo sát hiện trường. Để đảm bảo tính minh bạch và tuân thủ quy trình kiểm toán, vui lòng nêu rõ lý do khẩn cấp cần đưa tổ thi công xử lý ngay (tối thiểu 10 ký tự).
+                        Sự cố này chưa qua bước khảo sát. Bạn vui lòng ghi ngắn gọn lý do cần sửa gấp ngay (tối thiểu 10 ký tự) để lưu hồ sơ.
                       </p>
                       <div>
                         <div className="flex items-center justify-between mb-1">
                           <label className="font-semibold text-slate-800">
-                            Giải trình lý do khẩn cấp (Fast-Track) <span className="text-rose-600">*</span>
+                            Lý do cần xử lý nhanh <span className="text-rose-600">*</span>
                           </label>
                           <span
                             className={`text-[11px] font-mono font-medium ${
@@ -1592,7 +1653,7 @@ export const DispatchQueuePage: React.FC = () => {
                           required
                           value={fastTrackReason}
                           onChange={(e) => setFastTrackReason(e.target.value)}
-                          placeholder="Ví dụ: Sự cố khẩn cấp trên tuyến huyết mạch tốc độ cao, có nguy cơ xảy ra tai nạn nghiêm trọng cần điều động thi công khắc phục ngay..."
+                          placeholder="Ví dụ: Hư hỏng nặng trên đường đông xe, cần vá sửa ngay để đảm bảo an toàn cho người đi đường..."
                           className="w-full px-3 py-2 rounded-lg bg-white border border-amber-300 font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-transparent text-xs"
                         />
                       </div>
@@ -1600,7 +1661,7 @@ export const DispatchQueuePage: React.FC = () => {
                   )}
 
                   <div>
-                    <label className="block font-semibold mb-1 text-slate-700">Phương án thi công đã phê duyệt *</label>
+                    <label className="block font-semibold mb-1 text-slate-700">Phương án sửa chữa *</label>
                     <textarea
                       rows={2}
                       value={workPlan}
@@ -1613,7 +1674,7 @@ export const DispatchQueuePage: React.FC = () => {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block font-semibold mb-1 text-slate-700">Hạn hoàn thành (Deadline)</label>
+                      <label className="block font-semibold mb-1 text-slate-700">Hạn hoàn thành dự kiến</label>
                       <input
                         type="datetime-local"
                         value={plannedDeadline}
@@ -1636,7 +1697,7 @@ export const DispatchQueuePage: React.FC = () => {
                   </div>
 
                   <div>
-                    <label className="block font-semibold mb-1 text-slate-700">Lưu ý an toàn giao thông & vật tư</label>
+                    <label className="block font-semibold mb-1 text-slate-700">Lưu ý an toàn & vật tư</label>
                     <textarea
                       rows={2}
                       value={safetyNotes}
@@ -1657,7 +1718,7 @@ export const DispatchQueuePage: React.FC = () => {
                       type="submit"
                       className="px-5 py-2 rounded-lg bg-emerald-600 text-white font-medium hover:bg-emerald-700 transition-colors shadow-sm cursor-pointer"
                     >
-                      Xác nhận giao thi công
+                      Giao thi công
                     </button>
                   </div>
                 </form>
@@ -1673,7 +1734,7 @@ export const DispatchQueuePage: React.FC = () => {
           <div className="bg-white w-full max-w-md rounded-lg border border-slate-200 shadow-xl p-6 flex flex-col gap-4 animate-in fade-in">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div>
-                <h3 className="text-sm font-semibold text-rose-700">Từ chối tiếp nhận hồ sơ</h3>
+                <h3 className="text-sm font-semibold text-rose-700">Từ chối phản ánh</h3>
                 <span className="font-mono text-xs text-slate-500">{selectedIncident.ticketCode}</span>
               </div>
               <button
@@ -1686,13 +1747,13 @@ export const DispatchQueuePage: React.FC = () => {
 
             <form onSubmit={handleRejectSubmit} className="flex flex-col gap-3 text-xs">
               <div>
-                <label className="block font-medium mb-1 text-slate-700">Lý do từ chối phản ánh *</label>
+                <label className="block font-medium mb-1 text-slate-700">Lý do từ chối *</label>
                 <textarea
                   rows={3}
                   value={rejectionReason}
                   onChange={(e) => setRejectionReason(e.target.value)}
                   required
-                  placeholder="Nhập lý do cụ thể gửi thông báo tới người dân..."
+                  placeholder="Nhập lý do rõ ràng, lịch sự để hệ thống gửi thông báo tới người dân..."
                   className="w-full px-3 py-2 rounded-md bg-white border border-slate-300 focus:outline-none focus:ring-2 focus:ring-rose-600 focus:border-transparent text-slate-900"
                 />
               </div>
@@ -1727,7 +1788,7 @@ export const DispatchQueuePage: React.FC = () => {
                   <RotateCcw className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-semibold text-amber-800">Yêu cầu Khảo sát lại</h3>
+                  <h3 className="text-sm font-semibold text-amber-800">Nhờ khảo sát lại</h3>
                   <span className="font-mono text-xs text-slate-500">{selectedIncident.ticketCode}</span>
                 </div>
               </div>
@@ -1741,18 +1802,18 @@ export const DispatchQueuePage: React.FC = () => {
 
             <form onSubmit={handleRejectInspectionSubmit} className="flex flex-col gap-3 text-xs">
               <div className="p-3 bg-amber-50 rounded-lg border border-amber-200 text-slate-700">
-                <p className="font-medium text-amber-900 mb-0.5">Lệnh yêu cầu đo đạc lại hoặc bổ sung số liệu</p>
-                <p className="text-[11px] text-slate-600">Sự cố sẽ được chuyển về trạng thái <strong>INSPECTING</strong> và thông báo khẩn tới Tổ khảo sát.</p>
+                <p className="font-medium text-amber-900 mb-0.5">Đề nghị kiểm tra hoặc bổ sung thông tin</p>
+                <p className="text-[11px] text-slate-600">Sự cố sẽ chuyển lại trạng thái <strong>Đang khảo sát</strong> và gửi thông báo ngay tới đội phụ trách.</p>
               </div>
 
               <div>
-                <label className="block font-medium mb-1 text-slate-700">Nội dung chỉ đạo / lý do yêu cầu khảo sát lại *</label>
+                <label className="block font-medium mb-1 text-slate-700">Lý do cần khảo sát lại *</label>
                 <textarea
                   rows={3}
                   value={inspectionRevisionReason}
                   onChange={(e) => setInspectionRevisionReason(e.target.value)}
                   required
-                  placeholder="Ví dụ: Kích thước độ sâu chưa chuẩn xác, yêu cầu kiểm tra lại bề rộng rãnh nứt..."
+                  placeholder="Ví dụ: Số đo độ sâu chưa rõ, nhờ đội kiểm tra lại bề rộng vết nứt..."
                   className="w-full px-3 py-2 rounded-md bg-white border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:border-transparent text-slate-900"
                 />
               </div>
@@ -1770,7 +1831,7 @@ export const DispatchQueuePage: React.FC = () => {
                   disabled={isSubmittingInspectionRevision}
                   className="px-4 py-1.5 rounded-md bg-amber-600 text-white font-medium hover:bg-amber-700 transition-colors shadow-xs cursor-pointer disabled:opacity-50"
                 >
-                  {isSubmittingInspectionRevision ? 'Đang gửi...' : 'Gửi yêu cầu đo lại'}
+                  {isSubmittingInspectionRevision ? 'Đang gửi...' : 'Gửi yêu cầu'}
                 </button>
               </div>
             </form>
@@ -1788,7 +1849,7 @@ export const DispatchQueuePage: React.FC = () => {
                   <RotateCcw className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-semibold text-rose-800">Yêu cầu Thi công lại</h3>
+                  <h3 className="text-sm font-semibold text-rose-800">Yêu cầu sửa chữa lại</h3>
                   <span className="font-mono text-xs text-slate-500">{selectedIncident.ticketCode}</span>
                 </div>
               </div>
@@ -1802,18 +1863,18 @@ export const DispatchQueuePage: React.FC = () => {
 
             <form onSubmit={handleReworkSubmit} className="flex flex-col gap-3 text-xs">
               <div className="p-3 bg-rose-50 rounded-lg border border-rose-200 text-slate-700">
-                <p className="font-medium text-rose-900 mb-0.5">Từ chối nghiệm thu chất lượng mặt đường</p>
-                <p className="text-[11px] text-slate-600">Sự cố sẽ chuyển về trạng thái <strong>REWORK_REQUIRED</strong> yêu cầu Tổ thi công ra xử lý lại dứt điểm.</p>
+                <p className="font-medium text-rose-900 mb-0.5">Chưa đạt yêu cầu nghiệm thu</p>
+                <p className="text-[11px] text-slate-600">Sự cố sẽ chuyển về trạng thái <strong>Cần sửa lại</strong> để đội thi công quay lại khắc phục hoàn chỉnh.</p>
               </div>
 
               <div>
-                <label className="block font-medium mb-1 text-slate-700">Chỉ đạo thi công khắc phục cho Tổ thi công *</label>
+                <label className="block font-medium mb-1 text-slate-700">Nội dung cần sửa lại cho đội thi công *</label>
                 <textarea
                   rows={3}
                   value={reworkInstructions}
                   onChange={(e) => setReworkInstructions(e.target.value)}
                   required
-                  placeholder="Ví dụ: Mặt đường vá nhựa chưa êm thuận, vẫn còn lún võng nguy hiểm. Bù thêm nhựa và đầm lèn lại..."
+                  placeholder="Ví dụ: Mặt đường vá nhựa chưa êm, vẫn còn chỗ lún. Nhờ đội bù thêm nhựa và đầm lại cho phẳng..."
                   className="w-full px-3 py-2 rounded-md bg-white border border-slate-300 focus:outline-none focus:ring-2 focus:ring-rose-600 focus:border-transparent text-slate-900"
                 />
               </div>
@@ -1831,7 +1892,7 @@ export const DispatchQueuePage: React.FC = () => {
                   disabled={isSubmittingRework}
                   className="px-4 py-1.5 rounded-md bg-rose-600 text-white font-medium hover:bg-rose-700 transition-colors shadow-xs cursor-pointer disabled:opacity-50"
                 >
-                  {isSubmittingRework ? 'Đang gửi...' : 'Ban hành lệnh làm lại'}
+                  {isSubmittingRework ? 'Đang gửi...' : 'Gửi yêu cầu sửa lại'}
                 </button>
               </div>
             </form>

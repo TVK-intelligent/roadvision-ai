@@ -10,7 +10,9 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "incident_evidences")
+@Table(name = "incident_evidences", indexes = {
+    @Index(name = "idx_evidence_incident_stage", columnList = "incident_id, stage, created_at")
+})
 @Getter
 @Setter
 @Builder

@@ -49,11 +49,23 @@ public class IncidentService {
     private final NotificationService notificationService;
     private final UserReputationTransactionRepository reputationTransactionRepository;
     private final UserViolationRepository violationRepository;
+    private final IncidentAuditLogRepository incidentAuditLogRepository;
+    private final SystemSettingService systemSettingService;
     private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
+    private static final java.security.SecureRandom SECURE_RANDOM = new java.security.SecureRandom();
 
     /**
      * PHA 1 & 2: TIẾP NHẬN PHẢN ÁNH & SUY LUẬN AI TỰ ĐỘNG
      */
+    public static final int TRUSTED_REPUTATION_THRESHOLD = 800;
+    public static final int RESTRICTED_REPUTATION_THRESHOLD = 100;
+    public static final int RESTRICTED_STRIKE_THRESHOLD = 3;
+    public static final int SUSPEND_STRIKE_THRESHOLD = 5;
+    public static final int DEFAULT_RATE_LIMIT_PER_10_MIN = 50;
+    public static final int RESTRICTED_RATE_LIMIT_PER_10_MIN = 3;
+    private static final java.time.format.DateTimeFormatter VI_DATETIME_FORMATTER =
+            java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
+
     @Transactional
     public IncidentResponse createIncident(IncidentCreateRequest request, MultipartFile image, Long citizenId) {
         // 1. Kiểm tra rào chắn địa lý
@@ -66,17 +78,28 @@ public class IncidentService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy người dùng với ID: " + citizenId));
 
         if (citizen.getSuspendedUntil() != null && citizen.getSuspendedUntil().isAfter(LocalDateTime.now())) {
-            throw new BadRequestException("Tài khoản của bạn đang bị tạm khóa quyền gửi báo cáo đến " 
-                    + citizen.getSuspendedUntil() + ". Lý do: " + (citizen.getSuspendReason() != null ? citizen.getSuspendReason() : "Vi phạm quy định gửi tin"));
+            String formattedUntil = citizen.getSuspendedUntil().format(VI_DATETIME_FORMATTER);
+            throw new BadRequestException("Tài khoản của bạn đang bị tạm khóa quyền gửi báo cáo đến "
+                    + formattedUntil + ". Lý do: " + (citizen.getSuspendReason() != null ? citizen.getSuspendReason() : "Vi phạm quy định gửi tin"));
         }
 
-        // 2.1 Giới hạn tần suất: tối đa 50 báo cáo trong 10 phút (tăng hạn mức phục vụ kiểm thử và demo)
+        int reputationScore = citizen.getReputationScore() != null ? citizen.getReputationScore() : 50;
+        int spamStrikes = citizen.getSpamStrikes() != null ? citizen.getSpamStrikes() : 0;
+        boolean isRestrictedUser = spamStrikes >= RESTRICTED_STRIKE_THRESHOLD
+                || reputationScore < RESTRICTED_REPUTATION_THRESHOLD;
+
+        // 2.1 Giới hạn tần suất: tài khoản diện hạn chế tối đa 3 báo cáo/10 phút, bình thường 50 báo cáo/10 phút
+        int maxReportsPer10Min = isRestrictedUser ? RESTRICTED_RATE_LIMIT_PER_10_MIN : DEFAULT_RATE_LIMIT_PER_10_MIN;
         LocalDateTime tenMinutesAgo = LocalDateTime.now().minusMinutes(10);
         long recentReportsCount = incidentRepository.countRecentReportsByCitizen(citizenId, tenMinutesAgo);
-        if (recentReportsCount >= 50) {
+        if (recentReportsCount >= maxReportsPer10Min) {
+            String rateLimitMsg = isRestrictedUser
+                    ? "Tài khoản của bạn đang thuộc diện hạn chế kiểm duyệt nên chỉ được gửi tối đa "
+                        + RESTRICTED_RATE_LIMIT_PER_10_MIN + " báo cáo trong 10 phút. Vui lòng chờ ít phút trước khi gửi tiếp."
+                    : "Bạn đã gửi quá " + DEFAULT_RATE_LIMIT_PER_10_MIN + " báo cáo trong 10 phút qua. Vui lòng chờ trước khi tiếp tục gửi phản ánh mới.";
             throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.TOO_MANY_REQUESTS,
-                    "Bạn đã gửi quá 50 báo cáo trong 10 phút qua. Vui lòng chờ trước khi tiếp tục gửi phản ánh mới.");
+                    rateLimitMsg);
         }
 
         // 2.2 Tính mã băm SHA-256 của ảnh để chống trùng lặp file (Image Hash Check)
@@ -110,18 +133,21 @@ public class IncidentService {
         String initialModerationFlag = null;
         if (isDuplicateImage) {
             initialModerationFlag = "SUSPECTED_DUPLICATE_IMAGE";
+        } else if (isRestrictedUser) {
+            initialModerationFlag = "NEEDS_MANUAL_REVIEW";
         } else if (reportsLast30Days >= 5 && ((double) rejectedLast30Days / reportsLast30Days) > 0.5) {
             initialModerationFlag = "LOW_PRIORITY_REVIEW";
-        } else if (citizen.getReputationScore() >= 80 && verifiedTotal >= 3) {
+        } else if (reputationScore >= TRUSTED_REPUTATION_THRESHOLD
+                && verifiedTotal >= 3
+                && spamStrikes < RESTRICTED_STRIKE_THRESHOLD) {
             initialModerationFlag = "TRUSTED_REPORT";
         }
 
         // 3. Lưu trữ ảnh vào thư mục upload
         String imageUrl = fileStorageService.storeFile(image, "incidents");
 
-        // 4. Sinh mã ticket ngẫu nhiên duy nhất (vd: #RC-8942)
-        int randomCode = 1000 + new Random().nextInt(9000);
-        String ticketCode = "#RC-" + randomCode;
+        // 4. Sinh mã ticket ngẫu nhiên duy nhất (6 chữ số có kiểm tra chống trùng lặp)
+        String ticketCode = generateUniqueTicketCode();
 
         // Tự động phân giải Hạt Quản Lý Đường Bộ & Tuyến phụ trách
         GeoUtil.RouteCorridorInfo corridor = GeoUtil.resolveCorridor(request.getLatitude(), request.getLongitude(), request.getAddress());
@@ -374,29 +400,9 @@ public class IncidentService {
 
         // Cộng điểm uy tín cho người dân (+50 điểm, tối đa 1000) vào Sổ cái (Ledger)
         User citizen = incident.getCitizen();
-        if (citizen != null) {
-            boolean alreadyAwarded = reputationTransactionRepository.existsByUserIdAndIncidentIdAndTransactionType(
-                    citizen.getId(), incident.getId(), ReputationTransactionType.VERIFIED_BONUS);
-            if (!alreadyAwarded) {
-                int currentScore = citizen.getReputationScore() != null ? citizen.getReputationScore() : 50;
-                int newScore = Math.min(1000, currentScore + 50);
-                citizen.setReputationScore(newScore);
-                userRepository.save(citizen);
+        awardVerifiedReputationBonus(incident);
 
-                UserReputationTransaction tx = UserReputationTransaction.builder()
-                        .user(citizen)
-                        .incident(incident)
-                        .points(50)
-                        .balanceAfter(newScore)
-                        .transactionType(ReputationTransactionType.VERIFIED_BONUS)
-                        .reason("Thưởng thẩm định phản ánh hợp lệ #" + incident.getTicketCode())
-                        .build();
-                reputationTransactionRepository.save(tx);
-                log.info("Ghi nhận Sổ cái: +50 điểm VERIFIED_BONUS cho người dùng ID {}. Điểm mới: {}", citizen.getId(), newScore);
-            }
-        }
-
-        log.info("Quản trị viên ID {} đã thẩm định xác nhận sự cố #{}", adminId, incident.getTicketCode());
+        log.info("Quản trị viên ID {} đã thẩm định xác nhận sự cố {}", adminId, incident.getTicketCode());
         if (citizen != null) {
             notificationService.notifyUser(
                 citizen.getId(),
@@ -421,6 +427,11 @@ public class IncidentService {
     @Transactional
     public IncidentResponse rejectIncident(Long incidentId, RejectionRequest request) {
         Incident incident = getIncidentEntity(incidentId);
+        if (incident.getStatus() == IncidentStatus.CLOSED
+                || incident.getStatus() == IncidentStatus.RESOLVED
+                || incident.getStatus() == IncidentStatus.REJECTED) {
+            throw new BadRequestException("Không thể từ chối sự cố đang ở trạng thái " + incident.getStatus());
+        }
         incident.setStatus(IncidentStatus.REJECTED);
         incident.setRejectionReason(request.getRejectionReason());
 
@@ -449,12 +460,12 @@ public class IncidentService {
                 citizen.setSpamStrikes((int) currentStrikes);
 
                 String actionTaken = "WARNING";
-                if (currentStrikes >= 5) {
+                if (currentStrikes >= SUSPEND_STRIKE_THRESHOLD) {
                     actionTaken = "SUSPENDED_7_DAYS";
                     citizen.setSuspendedUntil(LocalDateTime.now().plusDays(7));
-                    citizen.setSuspendReason("Tài khoản đã có từ 5 vi phạm quy định gửi tin báo. Bị tạm khóa 7 ngày.");
-                    log.warn("Tài khoản ID {} đã bị tạm khóa 7 ngày do đạt 5 vi phạm spam/tin giả!", citizen.getId());
-                } else if (currentStrikes >= 3) {
+                    citizen.setSuspendReason("Tài khoản đã có từ " + SUSPEND_STRIKE_THRESHOLD + " vi phạm quy định gửi tin báo. Bị tạm khóa 7 ngày.");
+                    log.warn("Tài khoản ID {} đã bị tạm khóa 7 ngày do đạt {} vi phạm spam/tin giả!", citizen.getId(), SUSPEND_STRIKE_THRESHOLD);
+                } else if (currentStrikes >= RESTRICTED_STRIKE_THRESHOLD) {
                     actionTaken = "RESTRICTED";
                     log.warn("Tài khoản ID {} bị đưa vào diện hạn chế kiểm duyệt (strike {})", citizen.getId(), currentStrikes);
                 }
@@ -496,7 +507,9 @@ public class IncidentService {
             );
         }
 
-        return mapToResponse(incidentRepository.save(incident));
+        Incident saved = incidentRepository.save(incident);
+        recordAuditLog(saved, "REJECTED", null, IncidentStatus.REJECTED, null, request.getRejectionReason());
+        return mapToResponse(saved);
     }
 
     /**
@@ -504,18 +517,44 @@ public class IncidentService {
      */
     @Transactional
     public IncidentResponse updateStatus(Long incidentId, IncidentStatus newStatus, Long userId) {
+        if (newStatus == null) {
+            throw new BadRequestException("Trạng thái mới không được để trống");
+        }
         Incident incident = getIncidentEntity(incidentId);
+        User actor = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thông tin người dùng"));
 
-        // Kiểm tra hợp lệ chuyển trạng thái (cho phép chuyển IN_PROGRESS từ ASSIGNED, PENDING_INSPECTION hoặc khi làm lại từ RESOLVED)
-        if (newStatus == IncidentStatus.IN_PROGRESS && 
-            incident.getStatus() != IncidentStatus.ASSIGNED && 
-            incident.getStatus() != IncidentStatus.RESOLVED &&
-            incident.getStatus() != IncidentStatus.PENDING_INSPECTION) {
-            throw new BadRequestException("Chỉ có thể chuyển sang IN_PROGRESS từ trạng thái ASSIGNED, PENDING_INSPECTION hoặc RESOLVED");
+        if (incident.getStatus() == IncidentStatus.CLOSED || incident.getStatus() == IncidentStatus.REJECTED) {
+            throw new BadRequestException("Không thể thay đổi trạng thái của sự cố đã đóng hoặc đã bị từ chối");
         }
 
+        if (actor.getRole() == Role.ROLE_STAFF) {
+            if (newStatus != IncidentStatus.IN_PROGRESS) {
+                throw new AccessDeniedException("Kỹ thuật viên chỉ được phép chuyển trạng thái sang IN_PROGRESS thông qua API này");
+            }
+            if (incident.getAssignedTeam() != null) {
+                verifyStaffBelongsToTeam(userId, incident.getAssignedTeam(), "cập nhật tiến độ thi công");
+            } else if (incident.getAssignment() == null
+                    || incident.getAssignment().getAssignedToStaff() == null
+                    || !incident.getAssignment().getAssignedToStaff().getId().equals(userId)) {
+                throw new AccessDeniedException("Bạn không được phân công xử lý sự cố này");
+            }
+        }
+
+        // Kiểm tra hợp lệ chuyển trạng thái (cho phép chuyển IN_PROGRESS từ ASSIGNED, REWORK_REQUIRED, PENDING_INSPECTION hoặc RESOLVED)
+        if (newStatus == IncidentStatus.IN_PROGRESS &&
+            incident.getStatus() != IncidentStatus.ASSIGNED &&
+            incident.getStatus() != IncidentStatus.REWORK_REQUIRED &&
+            incident.getStatus() != IncidentStatus.RESOLVED &&
+            incident.getStatus() != IncidentStatus.PENDING_INSPECTION) {
+            throw new BadRequestException("Chỉ có thể chuyển sang IN_PROGRESS từ trạng thái ASSIGNED, REWORK_REQUIRED, PENDING_INSPECTION hoặc RESOLVED");
+        }
+
+        IncidentStatus previousStatus = incident.getStatus();
         incident.setStatus(newStatus);
-        return mapToResponse(incidentRepository.save(incident));
+        Incident saved = incidentRepository.save(incident);
+        recordAuditLog(saved, "STATUS_CHANGE", previousStatus, newStatus, userId, null);
+        return mapToResponse(saved);
     }
 
     /**
@@ -526,6 +565,16 @@ public class IncidentService {
         Incident incident = getIncidentEntity(incidentId);
         User staff = userRepository.findById(staffId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thông tin kỹ thuật viên"));
+
+        if (staff.getRole() != Role.ROLE_ADMIN) {
+            if (incident.getAssignedTeam() != null) {
+                verifyStaffBelongsToTeam(staffId, incident.getAssignedTeam(), "nộp nghiệm thu sự cố");
+            } else if (incident.getAssignment() == null
+                    || incident.getAssignment().getAssignedToStaff() == null
+                    || !incident.getAssignment().getAssignedToStaff().getId().equals(staffId)) {
+                throw new AccessDeniedException("Bạn không thuộc tổ đội hoặc không được phân công xử lý sự cố này");
+            }
+        }
 
         if (incident.getStatus() != IncidentStatus.IN_PROGRESS && incident.getStatus() != IncidentStatus.ASSIGNED) {
             throw new BadRequestException("Sự cố phải ở trạng thái đang thi công mới có thể nộp nghiệm thu");
@@ -670,6 +719,34 @@ public class IncidentService {
     }
 
     /**
+     * Thưởng +50 điểm uy tín vào Sổ cái khi phản ánh được thẩm định / chấp nhận điều phối xử lý (Idempotent)
+     */
+    private void awardVerifiedReputationBonus(Incident incident) {
+        User citizen = incident.getCitizen();
+        if (citizen != null) {
+            boolean alreadyAwarded = reputationTransactionRepository.existsByUserIdAndIncidentIdAndTransactionType(
+                    citizen.getId(), incident.getId(), ReputationTransactionType.VERIFIED_BONUS);
+            if (!alreadyAwarded) {
+                int currentScore = citizen.getReputationScore() != null ? citizen.getReputationScore() : 50;
+                int newScore = Math.min(1000, currentScore + 50);
+                citizen.setReputationScore(newScore);
+                userRepository.save(citizen);
+
+                UserReputationTransaction tx = UserReputationTransaction.builder()
+                        .user(citizen)
+                        .incident(incident)
+                        .points(50)
+                        .balanceAfter(newScore)
+                        .transactionType(ReputationTransactionType.VERIFIED_BONUS)
+                        .reason("Thưởng thẩm định phản ánh hợp lệ " + incident.getTicketCode())
+                        .build();
+                reputationTransactionRepository.save(tx);
+                log.info("Ghi nhận Sổ cái: +50 điểm VERIFIED_BONUS cho người dùng ID {}. Điểm mới: {}", citizen.getId(), newScore);
+            }
+        }
+    }
+
+    /**
      * Thưởng +100 điểm uy tín vào Sổ cái khi nghiệm thu & đóng hồ sơ thành công (Idempotent)
      */
     private void awardClosedReputationBonus(Incident incident) {
@@ -689,7 +766,7 @@ public class IncidentService {
                         .points(100)
                         .balanceAfter(newScore)
                         .transactionType(ReputationTransactionType.CLOSED_BONUS)
-                        .reason("Thưởng nghiệm thu & đóng hồ sơ thành công sự cố #" + incident.getTicketCode())
+                        .reason("Thưởng nghiệm thu & đóng hồ sơ thành công sự cố " + incident.getTicketCode())
                         .build();
                 reputationTransactionRepository.save(tx);
                 log.info("Ghi nhận Sổ cái: +100 điểm CLOSED_BONUS cho người dân ID {}. Điểm mới: {}", citizen.getId(), newScore);
@@ -875,6 +952,47 @@ public class IncidentService {
                 .map(this::mapToResponse);
     }
 
+    @Transactional
+    public IncidentResponse updateCitizenIncident(Long incidentId, CitizenIncidentUpdateRequest req, Long citizenId) {
+        Incident incident = getIncidentEntity(incidentId);
+        if (incident.getCitizen() == null || !incident.getCitizen().getId().equals(citizenId)) {
+            throw new AccessDeniedException("Bạn chỉ có quyền chỉnh sửa phản ánh do chính mình gửi");
+        }
+        if (incident.getStatus() != IncidentStatus.SUBMITTED && incident.getStatus() != IncidentStatus.AI_ANALYZED) {
+            throw new BadRequestException("Chỉ có thể chỉnh sửa khi phản ánh đang chờ tiếp nhận (chưa điều phối)");
+        }
+        if (req.getTitle() != null && !req.getTitle().isBlank()) {
+            incident.setTitle(req.getTitle().trim());
+        }
+        if (req.getDescription() != null) {
+            incident.setDescription(req.getDescription().trim());
+        }
+        if (req.getAddress() != null) {
+            incident.setAddress(req.getAddress().trim());
+        }
+        if (req.getCategory() != null) {
+            incident.setCategory(req.getCategory());
+        }
+        if (req.getSeverity() != null) {
+            incident.setSeverity(req.getSeverity());
+        }
+        return mapToResponse(incidentRepository.save(incident));
+    }
+
+    @Transactional
+    public IncidentResponse withdrawCitizenIncident(Long incidentId, Long citizenId) {
+        Incident incident = getIncidentEntity(incidentId);
+        if (incident.getCitizen() == null || !incident.getCitizen().getId().equals(citizenId)) {
+            throw new AccessDeniedException("Bạn chỉ có quyền thu hồi phản ánh do chính mình gửi");
+        }
+        if (incident.getStatus() != IncidentStatus.SUBMITTED && incident.getStatus() != IncidentStatus.AI_ANALYZED) {
+            throw new BadRequestException("Chỉ có thể thu hồi khi phản ánh chưa được phân công / điều phối");
+        }
+        incident.setStatus(IncidentStatus.REJECTED);
+        incident.setRejectionReason("Người dân tự thu hồi phản ánh khi chưa điều phối");
+        return mapToResponse(incidentRepository.save(incident));
+    }
+
     @Transactional(readOnly = true)
     public Page<IncidentResponse> getAssignedToStaff(Long staffId, Pageable pageable) {
         return incidentRepository.findByAssignedStaffId(staffId, pageable)
@@ -895,6 +1013,51 @@ public class IncidentService {
     private Incident getIncidentEntity(Long id) {
         return incidentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sự cố với ID: " + id));
+    }
+
+    private void verifyStaffBelongsToTeam(Long staffId, Team targetTeam, String actionLabel) {
+        User actor = userRepository.findById(staffId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thông tin người dùng"));
+        if (actor.getRole() == Role.ROLE_ADMIN) {
+            return;
+        }
+        if (targetTeam == null) {
+            throw new AccessDeniedException("Sự cố chưa được phân công cho tổ đội nào để " + actionLabel);
+        }
+        if (actor.getTeam() == null || !actor.getTeam().getId().equals(targetTeam.getId())) {
+            throw new AccessDeniedException("Bạn không thuộc tổ đội [" + targetTeam.getName() + "] được giao để " + actionLabel);
+        }
+    }
+
+    private void notifyTeamMembersOrStaff(Team team, String title, String message, String type, Incident incident) {
+        if (team != null) {
+            List<User> members = userRepository.findByTeamId(team.getId());
+            if (members != null && !members.isEmpty()) {
+                for (User member : members) {
+                    if (Boolean.TRUE.equals(member.getIsActive())) {
+                        notificationService.notifyUser(member.getId(), title, message, type, incident);
+                    }
+                }
+                return;
+            }
+        }
+        notificationService.notifyStaff(title, message, type, incident);
+    }
+
+    private boolean canViewReporterPhone(Incident i) {
+        org.springframework.security.core.Authentication auth =
+                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !auth.isAuthenticated() || auth instanceof org.springframework.security.authentication.AnonymousAuthenticationToken) {
+            return false;
+        }
+        boolean isPrivileged = auth.getAuthorities().stream().anyMatch(a ->
+                "ROLE_ADMIN".equals(a.getAuthority()) || "ROLE_STAFF".equals(a.getAuthority()));
+        if (isPrivileged) {
+            return true;
+        }
+        String principalName = auth.getName();
+        return principalName != null && i.getCitizen() != null &&
+                principalName.equals(i.getCitizen().getEmail());
     }
 
     private IncidentResponse mapToResponse(Incident i) {
@@ -923,7 +1086,7 @@ public class IncidentService {
                 .upvoteCount(i.getUpvoteCount() != null ? i.getUpvoteCount() : 1)
                 .citizenId(i.getCitizen().getId())
                 .reporterName(i.getCitizen().getFullName())
-                .reporterPhone(i.getCitizen().getPhone())
+                .reporterPhone(canViewReporterPhone(i) ? i.getCitizen().getPhone() : null)
                 .reporterReputationScore(i.getCitizen().getReputationScore())
                 .imageSha256(i.getImageSha256())
                 .createdAt(i.getCreatedAt())
@@ -998,6 +1161,7 @@ public class IncidentService {
                     .aiVerificationConfidence(i.getResolution().getAiVerificationConfidence())
                     .aiVerificationDetectionsJson(rawProofJson)
                     .aiVerificationNotes(i.getResolution().getAiVerificationNotes())
+                    .actualMaterialsJson(i.getResolution().getActualMaterialsJson())
                     .verificationBoxes(proofBoxes)
                     .resolvedAt(i.getResolution().getResolvedAt())
                     .build());
@@ -1048,6 +1212,7 @@ public class IncidentService {
                     .proposedSolution(insp.getProposedSolution())
                     .noDamageFound(insp.getNoDamageFound())
                     .reasonNoDamage(insp.getReasonNoDamage())
+                    .boqMaterialsJson(insp.getBoqMaterialsJson())
                     .notes(insp.getNotes())
                     .inspectionStatus(insp.getInspectionStatus())
                     .version(insp.getVersion())
@@ -1091,6 +1256,9 @@ public class IncidentService {
     @Transactional
     public IncidentResponse assignInspection(Long incidentId, InspectionAssignRequest req, Long adminId) {
         Incident incident = getIncidentEntity(incidentId);
+        if (incident.getStatus() == IncidentStatus.CLOSED || incident.getStatus() == IncidentStatus.REJECTED) {
+            throw new BadRequestException("Không thể giao khảo sát cho sự cố đã đóng hoặc đã từ chối");
+        }
         Team team = teamRepository.findById(req.getTeamId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tổ đội khảo sát ID: " + req.getTeamId()));
 
@@ -1108,6 +1276,8 @@ public class IncidentService {
         incident.setInspectionTeam(team);
         incident.setStatus(IncidentStatus.INSPECTION_ASSIGNED);
         incident.setFlag(null);
+        // Nếu Admin điều phối thẳng từ SUBMITTED/AI_ANALYZED sang khảo sát thì vẫn thưởng +50đ xác minh (Idempotent)
+        awardVerifiedReputationBonus(incident);
 
         IncidentInspection inspection = incident.getInspection();
         if (inspection == null) {
@@ -1137,28 +1307,24 @@ public class IncidentService {
             assignment.setNotes(req.getNotes());
             assignment.setAssignedAt(LocalDateTime.now());
             assignmentRepository.save(assignment);
-            notificationService.notifyStaff(
-                "Nhiệm vụ khảo sát mới: " + incident.getTicketCode(),
-                "Tổ [" + team.getName() + "] được giao nhiệm vụ khảo sát thực địa sự cố tại: " + incident.getAddress(),
-                "WARNING",
-                incident
-            );
             incident.setAssignment(assignment);
-        notificationService.notifyStaff(
-            "Nhiệm vụ thi công mới: " + incident.getTicketCode(),
-            "Tổ [" + team.getName() + "] được giao thi công sửa chữa sự cố tại: " + incident.getAddress(),
-            "URGENT",
+        }
+
+        notifyTeamMembersOrStaff(
+            team,
+            "Nhiệm vụ khảo sát mới: " + incident.getTicketCode(),
+            "Tổ [" + team.getName() + "] được giao nhiệm vụ khảo sát thực địa sự cố tại: " + incident.getAddress(),
+            "WARNING",
             incident
         );
         if (incident.getCitizen() != null) {
             notificationService.notifyUser(
                 incident.getCitizen().getId(),
-                "Triển khai thi công: " + incident.getTicketCode(),
-                "Sự cố mặt đường của bạn đã được chuyển cho Tổ Thi công tiến hành xử lý.",
+                "Đang cử tổ khảo sát: " + incident.getTicketCode(),
+                "Sự cố mặt đường của bạn đã được phân công cho Tổ Khảo sát [" + team.getName() + "] đến đo đạc thực địa.",
                 "INFO",
                 incident
             );
-        }
         }
 
         return mapToResponse(incidentRepository.save(incident));
@@ -1170,6 +1336,7 @@ public class IncidentService {
     @Transactional
     public IncidentResponse startInspecting(Long incidentId, Long staffId) {
         Incident incident = getIncidentEntity(incidentId);
+        verifyStaffBelongsToTeam(staffId, incident.getInspectionTeam(), "bắt đầu khảo sát");
         if (incident.getStatus() != IncidentStatus.INSPECTION_ASSIGNED) {
             throw new BadRequestException("Chỉ có thể bắt đầu khảo sát khi sự cố ở trạng thái INSPECTION_ASSIGNED");
         }
@@ -1187,8 +1354,16 @@ public class IncidentService {
         }
 
         Incident incident = getIncidentEntity(incidentId);
+        if (incident.getStatus() != IncidentStatus.INSPECTION_ASSIGNED && incident.getStatus() != IncidentStatus.INSPECTING) {
+            throw new BadRequestException("Chỉ có thể lập hoặc cập nhật biên bản khi sự cố đang ở trạng thái chờ/đang khảo sát");
+        }
+        verifyStaffBelongsToTeam(staffId, incident.getInspectionTeam(), "nộp biên bản khảo sát");
+
         User inspector = userRepository.findById(staffId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy nhân viên khảo sát"));
+
+        boolean isDraft = "DRAFT".equalsIgnoreCase(req.getInspectionStatus());
+        IncidentInspection existingInspection = incident.getInspection();
 
         // 1. Kiểm tra tọa độ GPS khảo sát
         BigDecimal lat = req.getActualLatitude() != null ? req.getActualLatitude() : incident.getLatitude();
@@ -1197,36 +1372,65 @@ public class IncidentService {
             throw new BadRequestException("Tọa độ GPS khảo sát không hợp lệ hoặc nằm ngoài phạm vi bảo trì");
         }
 
-        // 2. Kiểm tra ảnh hiện trường
-        long validPhotosCount = (photos != null) ? photos.stream().filter(p -> p != null && !p.isEmpty()).count() : 0;
-        boolean noDamage = req.getNoDamageFound() != null && req.getNoDamageFound();
-
-        if (noDamage) {
-            if (req.getReasonNoDamage() == null || req.getReasonNoDamage().trim().length() < 10) {
-                throw new BadRequestException("Khi báo cáo không phát hiện hư hỏng, bắt buộc giải trình lý do chi tiết tối thiểu 10 ký tự");
+        // 2. Tính ảnh giữ lại từ bản nháp / lần sửa trước + ảnh mới tải lên
+        List<String> existingPhotoList = new java.util.ArrayList<>();
+        if (existingInspection != null
+                && existingInspection.getInspectionPhotos() != null
+                && !existingInspection.getInspectionPhotos().isBlank()) {
+            for (String existingUrl : existingInspection.getInspectionPhotos().split(",")) {
+                if (!existingUrl.isBlank()) {
+                    existingPhotoList.add(existingUrl.trim());
+                }
             }
-            if (validPhotosCount == 0) {
-                throw new BadRequestException("Bắt buộc tải lên ít nhất 1 ảnh chụp hiện trường chứng minh không có hư hỏng");
+        }
+        List<String> keptExistingPhotos = new java.util.ArrayList<>();
+        if (req.getRetainedPhotoUrls() != null) {
+            java.util.Set<String> allowed = new java.util.HashSet<>(req.getRetainedPhotoUrls().stream()
+                    .filter(u -> u != null && !u.isBlank())
+                    .map(String::trim)
+                    .toList());
+            for (String url : existingPhotoList) {
+                if (allowed.contains(url)) {
+                    keptExistingPhotos.add(url);
+                }
             }
         } else {
-            if (validPhotosCount == 0) {
-                throw new BadRequestException("Bắt buộc tải lên ít nhất 1 ảnh chụp hiện trạng khảo sát thực tế tại hiện trường");
-            }
-            if (req.getConfirmedCategory() == null) {
-                throw new BadRequestException("Vui lòng xác nhận loại hư hỏng thực tế (ổ gà, vết nứt, ngập úng...)");
-            }
-            if (req.getActualSeverity() == null) {
-                throw new BadRequestException("Vui lòng đánh giá mức độ nghiêm trọng thực tế (Cao, Trung bình, Thấp)");
-            }
-            if (req.getEstimatedSize() == null || req.getEstimatedSize().trim().isEmpty() || req.getEstimatedSize().trim().equals("0 x 0 x 0")) {
-                throw new BadRequestException("Vui lòng cung cấp số liệu kích thước đo đạc thực tế (Dài x Rộng x Sâu)");
-            }
-            if (req.getProposedSolution() == null || req.getProposedSolution().trim().length() < 10) {
-                throw new BadRequestException("Đề xuất phương án kỹ thuật phải cụ thể tối thiểu 10 ký tự (ví dụ: cào bóc, tưới dính bám, thảm BTN...)");
+            keptExistingPhotos.addAll(existingPhotoList);
+        }
+
+        long validPhotosCount = (photos != null) ? photos.stream().filter(p -> p != null && !p.isEmpty()).count() : 0;
+        long totalPhotoCount = validPhotosCount + keptExistingPhotos.size();
+        boolean noDamage = Boolean.TRUE.equals(req.getNoDamageFound());
+
+        // Chỉ bắt buộc đầy đủ ảnh, kích thước, phương án khi nộp chính thức (SUBMITTED)
+        if (!isDraft) {
+            if (noDamage) {
+                if (req.getReasonNoDamage() == null || req.getReasonNoDamage().trim().length() < 10) {
+                    throw new BadRequestException("Khi báo cáo không phát hiện hư hỏng, bắt buộc giải trình lý do chi tiết tối thiểu 10 ký tự");
+                }
+                if (totalPhotoCount == 0) {
+                    throw new BadRequestException("Bắt buộc tải lên ít nhất 1 ảnh chụp hiện trường chứng minh không có hư hỏng");
+                }
+            } else {
+                if (totalPhotoCount == 0) {
+                    throw new BadRequestException("Bắt buộc tải lên ít nhất 1 ảnh chụp hiện trạng khảo sát thực tế tại hiện trường");
+                }
+                if (req.getConfirmedCategory() == null) {
+                    throw new BadRequestException("Vui lòng xác nhận loại hư hỏng thực tế (ổ gà, vết nứt, ngập úng...)");
+                }
+                if (req.getActualSeverity() == null) {
+                    throw new BadRequestException("Vui lòng đánh giá mức độ nghiêm trọng thực tế (Khẩn cấp, Nghiêm trọng, Trung bình, Nhẹ)");
+                }
+                if (req.getEstimatedSize() == null || req.getEstimatedSize().trim().isEmpty() || req.getEstimatedSize().trim().equals("0 x 0 x 0")) {
+                    throw new BadRequestException("Vui lòng cung cấp số liệu kích thước đo đạc thực tế (Dài x Rộng x Sâu)");
+                }
+                if (req.getProposedSolution() == null || req.getProposedSolution().trim().length() < 10) {
+                    throw new BadRequestException("Đề xuất phương án kỹ thuật phải cụ thể tối thiểu 10 ký tự (ví dụ: cào bóc, tưới dính bám, thảm BTN...)");
+                }
             }
         }
 
-        // Kiểm tra dung lượng và định dạng ảnh
+        // Kiểm tra dung lượng và định dạng ảnh tải lên
         if (photos != null) {
             for (MultipartFile photo : photos) {
                 if (photo != null && !photo.isEmpty()) {
@@ -1241,7 +1445,7 @@ public class IncidentService {
             }
         }
 
-        IncidentInspection inspection = incident.getInspection();
+        IncidentInspection inspection = existingInspection;
         if (inspection == null) {
             inspection = IncidentInspection.builder()
                     .incident(incident)
@@ -1254,21 +1458,28 @@ public class IncidentService {
         inspection.setActualLongitude(lng);
         if (req.getConfirmedCategory() != null) inspection.setConfirmedCategory(req.getConfirmedCategory());
         if (req.getActualSeverity() != null) inspection.setActualSeverity(req.getActualSeverity());
-        inspection.setEstimatedSize(req.getEstimatedSize());
-        inspection.setTrafficImpact(req.getTrafficImpact());
-        inspection.setProposedSolution(req.getProposedSolution());
+        if (req.getEstimatedSize() != null) inspection.setEstimatedSize(req.getEstimatedSize());
+        if (req.getTrafficImpact() != null) inspection.setTrafficImpact(req.getTrafficImpact());
+        if (req.getProposedSolution() != null) inspection.setProposedSolution(req.getProposedSolution());
         inspection.setNoDamageFound(noDamage);
         inspection.setReasonNoDamage(req.getReasonNoDamage());
-        inspection.setNotes(req.getNotes());
+        if (noDamage) {
+            inspection.setBoqMaterialsJson(null);
+        } else if (req.getBoqMaterialsJson() != null) {
+            inspection.setBoqMaterialsJson(
+                    req.getBoqMaterialsJson().isBlank() ? null : req.getBoqMaterialsJson().trim()
+            );
+        }
+        if (req.getNotes() != null) inspection.setNotes(req.getNotes());
         inspection.setInspectedAt(LocalDateTime.now());
 
-        // Lưu các ảnh khảo sát
-        List<String> photoUrls = new java.util.ArrayList<>();
+        // Đồng bộ danh sách ảnh giữ lại + ảnh mới tải lên (cho phép xóa bớt ảnh đã lưu từ bản nháp)
+        List<String> finalPhotoUrls = new java.util.ArrayList<>(keptExistingPhotos);
         if (photos != null && !photos.isEmpty()) {
             for (MultipartFile photo : photos) {
-                if (!photo.isEmpty()) {
+                if (photo != null && !photo.isEmpty()) {
                     String url = fileStorageService.storeFile(photo, "inspections");
-                    photoUrls.add(url);
+                    finalPhotoUrls.add(url);
 
                     IncidentEvidence ev = IncidentEvidence.builder()
                             .incident(incident)
@@ -1282,23 +1493,26 @@ public class IncidentService {
                     incidentEvidenceRepository.save(ev);
                 }
             }
-            inspection.setInspectionPhotos(String.join(",", photoUrls));
+        }
+        if (req.getRetainedPhotoUrls() != null || !finalPhotoUrls.isEmpty()) {
+            inspection.setInspectionPhotos(finalPhotoUrls.isEmpty() ? null : String.join(",", finalPhotoUrls));
         }
 
         incidentInspectionRepository.save(inspection);
         incident.setInspection(inspection);
 
-        if (req.getConfirmedCategory() != null) {
-            incident.setCategory(req.getConfirmedCategory());
-        }
-        if (req.getActualSeverity() != null) {
-            incident.setSeverity(req.getActualSeverity());
+        if (!noDamage) {
+            if (req.getConfirmedCategory() != null) {
+                incident.setCategory(req.getConfirmedCategory());
+            }
+            if (req.getActualSeverity() != null) {
+                incident.setSeverity(req.getActualSeverity());
+            }
         }
         incident.setLatitude(lat);
         incident.setLongitude(lng);
 
         inspection.setGpsAccuracy(req.getGpsAccuracy());
-        boolean isDraft = "DRAFT".equalsIgnoreCase(req.getInspectionStatus());
         if (isDraft) {
             inspection.setInspectionStatus("DRAFT");
             incident.setStatus(IncidentStatus.INSPECTING);
@@ -1310,11 +1524,16 @@ public class IncidentService {
                 inspection.setVersion(inspection.getVersion() + 1);
             }
             incident.setStatus(IncidentStatus.INSPECTED);
+            incident.setFlag(noDamage ? "NO_DAMAGE_REPORTED" : null);
             incident.setRejectionReason(null); // Đã chỉnh sửa bổ sung, xóa lý do yêu cầu sửa đổi cũ
             notificationService.notifyAdmins(
-                "Biên bản khảo sát hoàn tất: " + incident.getTicketCode(),
-                "Tổ kỹ thuật đã nộp biên bản đo đạc và đề xuất phương án thi công. Sẵn sàng điều phối giao việc.",
-                "SUCCESS",
+                noDamage
+                    ? "Khảo sát báo không có hư hỏng: " + incident.getTicketCode()
+                    : "Biên bản khảo sát hoàn tất: " + incident.getTicketCode(),
+                noDamage
+                    ? "Tổ khảo sát báo cáo không phát hiện hư hỏng tại hiện trường. Đang chờ Admin xác nhận."
+                    : "Tổ kỹ thuật đã nộp biên bản đo đạc và đề xuất phương án thi công. Sẵn sàng điều phối giao việc.",
+                noDamage ? "WARNING" : "SUCCESS",
                 incident
             );
         }
@@ -1338,6 +1557,9 @@ public class IncidentService {
         }
 
         Incident incident = getIncidentEntity(incidentId);
+        if (incident.getStatus() == IncidentStatus.CLOSED || incident.getStatus() == IncidentStatus.REJECTED) {
+            throw new BadRequestException("Không thể giao thi công cho sự cố đã đóng hoặc đã từ chối");
+        }
         Team team = teamRepository.findById(req.getTeamId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tổ đội thi công ID: " + req.getTeamId()));
         User admin = userRepository.findById(adminId)
@@ -1357,6 +1579,8 @@ public class IncidentService {
         incident.setPlannedDeadline(req.getPlannedDeadline());
         incident.setSafetyNotes(req.getSafetyNotes());
         incident.setStatus(IncidentStatus.ASSIGNED);
+        // Nếu Admin điều phối Fast-Track thẳng sang thi công từ SUBMITTED/AI_ANALYZED thì vẫn thưởng +50đ xác minh (Idempotent)
+        awardVerifiedReputationBonus(incident);
 
         // Xử lý nhánh Fast-Track bỏ qua khảo sát đối với sự cố khẩn cấp
         if (Boolean.TRUE.equals(req.getIsFastTrack()) || incident.getInspection() == null) {
@@ -1391,7 +1615,8 @@ public class IncidentService {
         assignmentRepository.save(assignment);
         incident.setAssignment(assignment);
 
-        notificationService.notifyStaff(
+        notifyTeamMembersOrStaff(
+            team,
             "Nhiệm vụ thi công mới: " + incident.getTicketCode(),
             "Tổ [" + team.getName() + "] được giao thi công sửa chữa sự cố tại: " + incident.getAddress(),
             "URGENT",
@@ -1439,7 +1664,8 @@ public class IncidentService {
 
         // Bắn thông báo cho tổ khảo sát
         if (incident.getInspectionTeam() != null) {
-            notificationService.notifyStaff(
+            notifyTeamMembersOrStaff(
+                incident.getInspectionTeam(),
                 "Yêu cầu khảo sát lại: " + incident.getTicketCode(),
                 "Ban Quản lý từ chối phương án khảo sát và yêu cầu đo đạc/bổ sung: \"" + reason.trim() + "\"",
                 "WARNING",
@@ -1459,7 +1685,10 @@ public class IncidentService {
             throw new BadRequestException("Lý do giải trình chậm tiến độ phải chi tiết tối thiểu 10 ký tự");
         }
         Incident incident = getIncidentEntity(incidentId);
-        if (incident.getStatus() != IncidentStatus.ASSIGNED && incident.getStatus() != IncidentStatus.IN_PROGRESS) {
+        verifyStaffBelongsToTeam(staffId, incident.getAssignedTeam(), "báo cáo chậm tiến độ");
+        if (incident.getStatus() != IncidentStatus.ASSIGNED
+                && incident.getStatus() != IncidentStatus.IN_PROGRESS
+                && incident.getStatus() != IncidentStatus.REWORK_REQUIRED) {
             throw new BadRequestException("Chỉ có thể báo cáo chậm tiến độ khi đang trong giai đoạn thi công");
         }
 
@@ -1482,6 +1711,7 @@ public class IncidentService {
     @Transactional
     public IncidentResponse startConstruction(Long incidentId, Long staffId) {
         Incident incident = getIncidentEntity(incidentId);
+        verifyStaffBelongsToTeam(staffId, incident.getAssignedTeam(), "bắt đầu thi công");
         if (incident.getStatus() != IncidentStatus.ASSIGNED && incident.getStatus() != IncidentStatus.REWORK_REQUIRED) {
             throw new BadRequestException("Chỉ có thể bắt đầu thi công khi sự cố ở trạng thái ASSIGNED hoặc REWORK_REQUIRED");
         }
@@ -1510,6 +1740,10 @@ public class IncidentService {
         }
 
         Incident incident = getIncidentEntity(incidentId);
+        if (incident.getStatus() == IncidentStatus.CLOSED || incident.getStatus() == IncidentStatus.REJECTED) {
+            throw new BadRequestException("Không thể nộp ảnh bằng chứng cho sự cố đã đóng hoặc đã bị từ chối");
+        }
+        verifyStaffBelongsToTeam(staffId, incident.getAssignedTeam(), "nộp ảnh bằng chứng thi công");
         User uploader = userRepository.findById(staffId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy nhân viên"));
 
@@ -1581,7 +1815,13 @@ public class IncidentService {
      */
     @Transactional
     public IncidentResponse submitForAcceptance(Long incidentId, MultipartFile file, String notes, BigDecimal lat, BigDecimal lng, Long staffId) {
+        return submitForAcceptance(incidentId, file, notes, lat, lng, null, staffId);
+    }
+
+    @Transactional
+    public IncidentResponse submitForAcceptance(Long incidentId, MultipartFile file, String notes, BigDecimal lat, BigDecimal lng, String actualMaterialsJson, Long staffId) {
         Incident incident = getIncidentEntity(incidentId);
+        verifyStaffBelongsToTeam(staffId, incident.getAssignedTeam(), "nộp hồ sơ nghiệm thu");
 
         // 1. Kiểm tra trạng thái sự cố
         if (incident.getStatus() != IncidentStatus.IN_PROGRESS && incident.getStatus() != IncidentStatus.REWORK_REQUIRED) {
@@ -1603,6 +1843,9 @@ public class IncidentService {
         // 3. Kiểm tra nội dung báo cáo nghiệm thu
         if (notes == null || notes.trim().length() < 15) {
             throw new BadRequestException("Báo cáo hoàn thành & ghi chú nghiệm thu phải chi tiết tối thiểu 15 ký tự (mô tả kết quả khắc phục, độ êm thuận...)");
+        }
+        if (actualMaterialsJson != null && actualMaterialsJson.length() > 4000) {
+            throw new BadRequestException("Danh sách vật tư thực tế vượt quá giới hạn cho phép (tối đa 4000 ký tự)");
         }
 
         User staff = userRepository.findById(staffId)
@@ -1638,6 +1881,9 @@ public class IncidentService {
         resolution.setStaff(staff);
         resolution.setProofImageUrl(proofUrl);
         resolution.setNotes(notes.trim());
+        if (actualMaterialsJson != null) {
+            resolution.setActualMaterialsJson(actualMaterialsJson.isBlank() ? null : actualMaterialsJson.trim());
+        }
         resolution.setResolvedAt(LocalDateTime.now());
 
         // 🌟 CHẠY MÔ HÌNH AI YOLOV8 QUÉT THẨM ĐỊNH ẢNH HOÀN THÀNH
@@ -1702,6 +1948,11 @@ public class IncidentService {
     @Transactional
     public IncidentResponse reviewAcceptance(Long incidentId, AcceptanceReviewRequest req, Long adminId) {
         Incident incident = getIncidentEntity(incidentId);
+        if (incident.getStatus() != IncidentStatus.PENDING_ACCEPTANCE
+                && incident.getStatus() != IncidentStatus.PENDING_INSPECTION) {
+            throw new BadRequestException("Chỉ có thể thẩm định nghiệm thu khi hồ sơ đang chờ nghiệm thu (PENDING_ACCEPTANCE)");
+        }
+        IncidentStatus previousStatus = incident.getStatus();
         if (req.getApproved() != null && req.getApproved()) {
             incident.setStatus(IncidentStatus.CLOSED);
             incident.setClosedAt(LocalDateTime.now());
@@ -1716,6 +1967,15 @@ public class IncidentService {
         }
 
         Incident savedIncident = incidentRepository.save(incident);
+        boolean approved = req.getApproved() != null && req.getApproved();
+        recordAuditLog(
+                savedIncident,
+                approved ? "ACCEPTANCE_APPROVED" : "REWORK_REQUESTED",
+                previousStatus,
+                savedIncident.getStatus(),
+                adminId,
+                approved ? req.getNotes() : req.getReworkReason()
+        );
         if (req.getApproved() != null && req.getApproved()) {
             awardClosedReputationBonus(savedIncident);
             if (savedIncident.getCitizen() != null) {
@@ -1727,14 +1987,16 @@ public class IncidentService {
                     savedIncident
                 );
             }
-            notificationService.notifyStaff(
+            notifyTeamMembersOrStaff(
+                savedIncident.getAssignedTeam(),
                 "Nghiệm thu được duyệt: " + savedIncident.getTicketCode(),
                 "Hồ sơ thi công " + savedIncident.getTicketCode() + " đã được Quản trị viên duyệt nghiệm thu đạt chuẩn.",
                 "SUCCESS",
                 savedIncident
             );
         } else {
-            notificationService.notifyStaff(
+            notifyTeamMembersOrStaff(
+                savedIncident.getAssignedTeam(),
                 "Yêu cầu sửa lại (Rework): " + savedIncident.getTicketCode(),
                 "Hồ sơ nghiệm thu " + savedIncident.getTicketCode() + " chưa đạt yêu cầu. Lý do: " + req.getReworkReason(),
                 "URGENT",
@@ -1755,7 +2017,8 @@ public class IncidentService {
             return NearbyIncidentCheckResponse.builder().hasNearbyDuplicate(false).build();
         }
 
-        double radius = (radiusMeters != null && radiusMeters > 0) ? radiusMeters : 25.0;
+        double defaultRadius = (systemSettingService != null) ? systemSettingService.getDuplicateRadiusMeters() : 25.0;
+        double radius = (radiusMeters != null && radiusMeters > 0) ? Math.min(radiusMeters, 500.0) : defaultRadius;
 
         // Bounding box xấp xỉ 1.5 lần bán kính để tối ưu hóa truy vấn SQL
         double deltaLat = (radius * 1.5) / 111000.0;
@@ -1812,6 +2075,14 @@ public class IncidentService {
     @Transactional
     public IncidentResponse upvoteIncident(Long incidentId, Long userId) {
         Incident incident = getIncidentEntity(incidentId);
+        if (incident.getStatus() == IncidentStatus.CLOSED
+                || incident.getStatus() == IncidentStatus.RESOLVED
+                || incident.getStatus() == IncidentStatus.REJECTED) {
+            throw new BadRequestException("Không thể đồng tình với sự cố đã hoàn thành, đã đóng hoặc đã bị từ chối");
+        }
+        if (incident.getCitizen() != null && incident.getCitizen().getId().equals(userId)) {
+            throw new BadRequestException("Bạn không thể tự đồng tình với phản ánh do chính mình gửi");
+        }
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thông tin người dùng với ID: " + userId));
 
@@ -1832,36 +2103,132 @@ public class IncidentService {
         int currentUpvotes = (incident.getUpvoteCount() != null ? incident.getUpvoteCount() : 1) + 1;
         incident.setUpvoteCount(currentUpvotes);
 
-        // Tự động leo thang độ ưu tiên và mức độ nghiêm trọng theo phản ánh đám đông:
-        // >= 5 lượt upvote: Khẩn cấp (CRITICAL)
-        // >= 3 lượt upvote: Cao (HIGH)
+        // Tự động leo thang độ ưu tiên điều phối và thời hạn xử lý theo phản ánh đám đông:
+        // Lưu ý kiến trúc: GIỮ NGUYÊN Severity (mức độ hư hại vật lý do AI / cán bộ khảo sát đo đạc)
+        // Mà chỉ nâng Priority (Độ ưu tiên điều phối) và rút ngắn plannedDeadline (SLA cam kết xử lý)
         if (currentUpvotes >= 5) {
-            incident.setSeverity(Severity.CRITICAL);
             incident.setPlannedDeadline(LocalDateTime.now().plusHours(4));
             if (incident.getAssignment() != null) {
                 incident.getAssignment().setPriority(com.roadvision.enums.Priority.CRITICAL);
             }
-            log.info("Sự cố #{} tự động leo thang lên mức CRITICAL do có {} lượt đồng tình",
+            log.info("Sự cố #{} tự động leo thang ưu tiên điều phối CRITICAL (SLA 4h) do có {} lượt đồng tình cộng đồng",
                     incident.getTicketCode(), currentUpvotes);
             notificationService.notifyAdmins(
-                "🚨 [LEO THANG BÁO ĐỘNG ĐỎ] Sự cố " + incident.getTicketCode(),
-                "Sự cố [" + incident.getTitle() + "] đạt " + currentUpvotes + " lượt upvote cộng đồng! Tự động leo thang CRITICAL (SLA 4h).",
+                "🚨 [ĐIỂM NÓNG GIAO THÔNG] Sự cố " + incident.getTicketCode(),
+                "Sự cố [" + incident.getTitle() + "] đạt " + currentUpvotes + " lượt đồng tình cộng đồng! Tự động nâng ưu tiên điều phối khẩn cấp (SLA 4h).",
                 "URGENT",
                 incident
             );
         } else if (currentUpvotes >= 3) {
-            if (incident.getSeverity() == Severity.LOW || incident.getSeverity() == Severity.MEDIUM) {
-                incident.setSeverity(Severity.HIGH);
-                incident.setPlannedDeadline(LocalDateTime.now().plusHours(24));
-            }
+            incident.setPlannedDeadline(LocalDateTime.now().plusHours(24));
             if (incident.getAssignment() != null && incident.getAssignment().getPriority() == com.roadvision.enums.Priority.NORMAL) {
                 incident.getAssignment().setPriority(com.roadvision.enums.Priority.HIGH);
             }
-            log.info("Sự cố #{} tự động leo thang lên mức HIGH do có {} lượt đồng tình",
+            log.info("Sự cố #{} tự động nâng ưu tiên điều phối HIGH (SLA 24h) do có {} lượt đồng tình cộng đồng",
                     incident.getTicketCode(), currentUpvotes);
         }
 
         return mapToResponse(incidentRepository.save(incident));
+    }
+
+    private static final java.util.Set<String> NORTH_PROVINCES = java.util.Set.of(
+            "HANOI", "HAIPHONG", "LAICHAU", "DIENBIEN", "SONLA", "CAOBANG", "LANGSON",
+            "QUANGNINH", "THANHHOA", "NGHEAN", "HATINH", "TUYENQUANG", "LAOCAI",
+            "THAINGUYEN", "PHUTHO", "BACNINH", "HUNGYEN", "NINHBINH"
+    );
+
+    private static final java.util.Set<String> CENTRAL_PROVINCES = java.util.Set.of(
+            "DANANG", "HUE", "QUANGTRI", "QUANGNGAI", "GIALAI", "KHANHHOA", "LAMDONG", "DAKLAK"
+    );
+
+    private static final java.util.Set<String> SOUTH_PROVINCES = java.util.Set.of(
+            "TPHCM", "CANTHO", "DONGNAI", "TAYNINH", "VINHLONG", "DONGTHAP", "ANGIANG", "CAMAU"
+    );
+
+    private static final java.util.Map<String, String> PROVINCE_NAME_TO_CODE = java.util.Map.ofEntries(
+            java.util.Map.entry("hà nội", "HANOI"),
+            java.util.Map.entry("tp. hồ chí minh", "TPHCM"),
+            java.util.Map.entry("hồ chí minh", "TPHCM"),
+            java.util.Map.entry("hải phòng", "HAIPHONG"),
+            java.util.Map.entry("đà nẵng", "DANANG"),
+            java.util.Map.entry("cần thơ", "CANTHO"),
+            java.util.Map.entry("huế", "HUE"),
+            java.util.Map.entry("lai châu", "LAICHAU"),
+            java.util.Map.entry("điện biên", "DIENBIEN"),
+            java.util.Map.entry("sơn la", "SONLA"),
+            java.util.Map.entry("cao bằng", "CAOBANG"),
+            java.util.Map.entry("lạng sơn", "LANGSON"),
+            java.util.Map.entry("quảng ninh", "QUANGNINH"),
+            java.util.Map.entry("thanh hóa", "THANHHOA"),
+            java.util.Map.entry("nghệ an", "NGHEAN"),
+            java.util.Map.entry("hà tĩnh", "HATINH"),
+            java.util.Map.entry("tuyên quang", "TUYENQUANG"),
+            java.util.Map.entry("lào cai", "LAOCAI"),
+            java.util.Map.entry("thái nguyên", "THAINGUYEN"),
+            java.util.Map.entry("phú thọ", "PHUTHO"),
+            java.util.Map.entry("bắc ninh", "BACNINH"),
+            java.util.Map.entry("hưng yên", "HUNGYEN"),
+            java.util.Map.entry("ninh bình", "NINHBINH"),
+            java.util.Map.entry("quảng trị", "QUANGTRI"),
+            java.util.Map.entry("quảng ngãi", "QUANGNGAI"),
+            java.util.Map.entry("gia lai", "GIALAI"),
+            java.util.Map.entry("khánh hòa", "KHANHHOA"),
+            java.util.Map.entry("lâm đồng", "LAMDONG"),
+            java.util.Map.entry("đắk lắk", "DAKLAK"),
+            java.util.Map.entry("đồng nai", "DONGNAI"),
+            java.util.Map.entry("tây ninh", "TAYNINH"),
+            java.util.Map.entry("vĩnh long", "VINHLONG"),
+            java.util.Map.entry("đồng tháp", "DONGTHAP"),
+            java.util.Map.entry("an giang", "ANGIANG"),
+            java.util.Map.entry("cà mau", "CAMAU")
+    );
+
+    private boolean matchesDistrictFilter(Incident i, String district) {
+        String filter = district.trim();
+        String corridor = i.getRouteCorridor() != null ? i.getRouteCorridor().trim().toUpperCase() : "";
+        String addr = i.getAddress() != null ? i.getAddress().toLowerCase() : "";
+
+        if ("NORTH".equalsIgnoreCase(filter)) {
+            if (!corridor.isEmpty()) return NORTH_PROVINCES.contains(corridor);
+            return addr.contains("hà nội") || addr.contains("hải phòng") || addr.contains("quảng ninh")
+                    || addr.contains("bắc ninh") || addr.contains("nghệ an") || addr.contains("lào cai")
+                    || addr.contains("thanh hóa") || addr.contains("hà tĩnh");
+        }
+        if ("CENTRAL".equalsIgnoreCase(filter)) {
+            if (!corridor.isEmpty()) return CENTRAL_PROVINCES.contains(corridor);
+            return addr.contains("đà nẵng") || addr.contains("huế") || addr.contains("khánh hòa")
+                    || addr.contains("lâm đồng") || addr.contains("đắk lắk") || addr.contains("gia lai")
+                    || addr.contains("quảng trị") || addr.contains("quảng ngãi");
+        }
+        if ("SOUTH".equalsIgnoreCase(filter)) {
+            if (!corridor.isEmpty()) return SOUTH_PROVINCES.contains(corridor);
+            return addr.contains("hồ chí minh") || addr.contains("cần thơ") || addr.contains("đồng nai")
+                    || addr.contains("tây ninh") || addr.contains("vĩnh long") || addr.contains("đồng tháp")
+                    || addr.contains("an giang") || addr.contains("cà mau");
+        }
+
+        // Map tên tỉnh tiếng Việt sang mã tỉnh chuẩn để tránh khớp nhầm tên đường (vd: "Xa lộ Hà Nội" ở TP.HCM)
+        String mappedCode = PROVINCE_NAME_TO_CODE.get(filter.toLowerCase());
+        if (mappedCode != null) {
+            if (!corridor.isEmpty()) {
+                return mappedCode.equalsIgnoreCase(corridor);
+            }
+            return addr.endsWith(filter.toLowerCase()) || addr.contains(", " + filter.toLowerCase());
+        }
+
+        if (!corridor.isEmpty() && filter.equalsIgnoreCase(corridor)) {
+            return true;
+        }
+        if ("KHU_1".equalsIgnoreCase(filter)) {
+            return "KHU_1".equalsIgnoreCase(corridor) || NORTH_PROVINCES.contains(corridor);
+        } else if ("KHU_2".equalsIgnoreCase(filter)) {
+            return "KHU_2".equalsIgnoreCase(corridor) || addr.contains("thanh hóa") || addr.contains("nghệ an") || addr.contains("hà tĩnh") || addr.contains("huế");
+        } else if ("KHU_3".equalsIgnoreCase(filter)) {
+            return "KHU_3".equalsIgnoreCase(corridor) || CENTRAL_PROVINCES.contains(corridor);
+        } else if ("KHU_4".equalsIgnoreCase(filter)) {
+            return "KHU_4".equalsIgnoreCase(corridor) || SOUTH_PROVINCES.contains(corridor);
+        }
+        return addr.contains(filter.toLowerCase());
     }
 
     /**
@@ -1869,55 +2236,77 @@ public class IncidentService {
      */
     @Transactional(readOnly = true)
     public AdminAnalyticsResponse getAdminAnalytics(String timeframe, String district) {
-        List<Incident> allIncidents = incidentRepository.findAll();
+        List<Incident> regionalIncidents = incidentRepository.findAll();
 
         if (district != null && !district.isBlank() && !"ALL".equalsIgnoreCase(district)) {
-            allIncidents = allIncidents.stream()
-                    .filter(i -> {
-                        if (district.equalsIgnoreCase(i.getRouteCorridor())) {
-                            return true;
-                        }
-                        if (i.getAddress() == null) return false;
-                        String addr = i.getAddress().toLowerCase();
-                        if ("KHU_1".equalsIgnoreCase(district)) {
-                            return "KHU_1".equalsIgnoreCase(i.getRouteCorridor()) || addr.contains("hà nội") || addr.contains("hải phòng") || addr.contains("hà nam") || addr.contains("quảng ninh") || addr.contains("bắc ninh");
-                        } else if ("KHU_2".equalsIgnoreCase(district)) {
-                            return "KHU_2".equalsIgnoreCase(i.getRouteCorridor()) || addr.contains("thanh hóa") || addr.contains("nghệ an") || addr.contains("hà tĩnh") || addr.contains("huế");
-                        } else if ("KHU_3".equalsIgnoreCase(district)) {
-                            return "KHU_3".equalsIgnoreCase(i.getRouteCorridor()) || addr.contains("đà nẵng") || addr.contains("quảng nam") || addr.contains("bình định") || addr.contains("khánh hòa") || addr.contains("đắk lắk");
-                        } else if ("KHU_4".equalsIgnoreCase(district)) {
-                            return "KHU_4".equalsIgnoreCase(i.getRouteCorridor()) || addr.contains("hồ chí minh") || addr.contains("hcm") || addr.contains("cần thơ") || addr.contains("bình dương") || addr.contains("đồng nai");
-                        } else if ("QL1A".equalsIgnoreCase(district)) {
-                            return addr.contains("ql1a") || addr.contains("quốc lộ 1") || addr.contains("tránh") || addr.contains("thanh liêm") || addr.contains("phủ lý");
-                        } else if ("QL21".equalsIgnoreCase(district)) {
-                            return addr.contains("ql21") || addr.contains("21") || addr.contains("494") || addr.contains("kim bảng");
-                        }
-                        return addr.contains(district.toLowerCase());
-                    })
+            regionalIncidents = regionalIncidents.stream()
+                    .filter(i -> matchesDistrictFilter(i, district))
                     .toList();
         }
 
+        // Tính tốc độ tăng trưởng thực tế so với chu kỳ trước & lọc dữ liệu theo timeframe
+        LocalDateTime now = LocalDateTime.now();
+        boolean isAllTime = timeframe == null || timeframe.isBlank() || "all".equalsIgnoreCase(timeframe);
+        int days = "today".equalsIgnoreCase(timeframe) ? 1 : "7d".equalsIgnoreCase(timeframe) ? 7 : 30;
+        LocalDateTime currentPeriodStart = "today".equalsIgnoreCase(timeframe)
+                ? now.toLocalDate().atStartOfDay()
+                : now.minusDays(days);
+        LocalDateTime previousPeriodStart = currentPeriodStart.minusDays(days);
+
+        long currentPeriodCount = regionalIncidents.stream()
+                .filter(i -> i.getCreatedAt() != null && !i.getCreatedAt().isBefore(currentPeriodStart))
+                .count();
+        long previousPeriodCount = regionalIncidents.stream()
+                .filter(i -> i.getCreatedAt() != null && !i.getCreatedAt().isBefore(previousPeriodStart) && i.getCreatedAt().isBefore(currentPeriodStart))
+                .count();
+
+        double totalGrowthPercent;
+        if (previousPeriodCount == 0) {
+            totalGrowthPercent = currentPeriodCount > 0 ? 100.0 : 0.0;
+        } else {
+            totalGrowthPercent = Math.round(((double) (currentPeriodCount - previousPeriodCount) * 100.0 / previousPeriodCount) * 10.0) / 10.0;
+        }
+
+        List<Incident> allIncidents = isAllTime
+                ? regionalIncidents
+                : regionalIncidents.stream()
+                        .filter(i -> i.getCreatedAt() != null && !i.getCreatedAt().isBefore(currentPeriodStart))
+                        .toList();
+
         long total = allIncidents.size();
         long triagePending = allIncidents.stream()
-                .filter(i -> i.getStatus() == IncidentStatus.SUBMITTED || i.getStatus() == IncidentStatus.AI_ANALYZED || i.getStatus() == IncidentStatus.VERIFIED || "NEEDS_MANUAL_REVIEW".equals(i.getFlag()))
+                .filter(i -> i.getStatus() == IncidentStatus.SUBMITTED
+                        || i.getStatus() == IncidentStatus.AI_ANALYZED
+                        || i.getStatus() == IncidentStatus.VERIFIED)
                 .count();
         long inProgress = allIncidents.stream()
-                .filter(i -> i.getStatus() == IncidentStatus.IN_PROGRESS || i.getStatus() == IncidentStatus.ASSIGNED || i.getStatus() == IncidentStatus.PENDING_INSPECTION)
+                .filter(i -> i.getStatus() == IncidentStatus.INSPECTION_ASSIGNED
+                        || i.getStatus() == IncidentStatus.INSPECTING
+                        || i.getStatus() == IncidentStatus.INSPECTED
+                        || i.getStatus() == IncidentStatus.ASSIGNED
+                        || i.getStatus() == IncidentStatus.IN_PROGRESS
+                        || i.getStatus() == IncidentStatus.PENDING_INSPECTION
+                        || i.getStatus() == IncidentStatus.PENDING_ACCEPTANCE
+                        || i.getStatus() == IncidentStatus.REWORK_REQUIRED)
                 .count();
         long resolved = allIncidents.stream()
                 .filter(i -> i.getStatus() == IncidentStatus.RESOLVED || i.getStatus() == IncidentStatus.CLOSED)
                 .count();
 
-        double clearanceRate = total > 0 ? ((double) resolved * 100.0 / total) : 100.0;
+        double clearanceRate = total > 0 ? ((double) resolved * 100.0 / total) : 0.0;
         clearanceRate = Math.round(clearanceRate * 10.0) / 10.0;
 
         int activeCrews = (int) allIncidents.stream()
-                .filter(i -> i.getStatus() == IncidentStatus.IN_PROGRESS && i.getAssignment() != null && i.getAssignment().getAssignedToStaff() != null)
-                .map(i -> i.getAssignment().getAssignedToStaff().getId())
+                .filter(i -> (i.getStatus() == IncidentStatus.IN_PROGRESS || i.getStatus() == IncidentStatus.INSPECTING)
+                        && (i.getAssignedTeam() != null || i.getInspectionTeam() != null
+                        || (i.getAssignment() != null && i.getAssignment().getAssignedToStaff() != null)))
+                .map(i -> i.getAssignedTeam() != null ? "C-" + i.getAssignedTeam().getId()
+                        : i.getInspectionTeam() != null ? "I-" + i.getInspectionTeam().getId()
+                        : "S-" + i.getAssignment().getAssignedToStaff().getId())
                 .distinct()
                 .count();
-        if (activeCrews == 0) {
-            activeCrews = Math.max(1, userRepository.findByRole(Role.ROLE_STAFF).size());
+        if (activeCrews == 0 && inProgress > 0) {
+            activeCrews = 1;
         }
 
         double totalResolutionHours = 0;
@@ -1971,26 +2360,6 @@ public class IncidentService {
         }
         double aiAccuracy = aiCount > 0 ? (totalConfidence / aiCount) * 100.0 : 0.0;
         long avgLatency = aiCount > 0 ? Math.max(1, totalLatency / aiCount) : 0L;
-
-        // Tính tốc độ tăng trưởng thực tế so với chu kỳ trước
-        int days = "today".equalsIgnoreCase(timeframe) ? 1 : "7d".equalsIgnoreCase(timeframe) ? 7 : 30;
-        LocalDateTime now = LocalDateTime.now();
-        LocalDateTime currentPeriodStart = now.minusDays(days);
-        LocalDateTime previousPeriodStart = currentPeriodStart.minusDays(days);
-
-        long currentPeriodCount = allIncidents.stream()
-                .filter(i -> i.getCreatedAt() != null && i.getCreatedAt().isAfter(currentPeriodStart))
-                .count();
-        long previousPeriodCount = allIncidents.stream()
-                .filter(i -> i.getCreatedAt() != null && i.getCreatedAt().isAfter(previousPeriodStart) && i.getCreatedAt().isBefore(currentPeriodStart))
-                .count();
-
-        double totalGrowthPercent;
-        if (previousPeriodCount == 0) {
-            totalGrowthPercent = currentPeriodCount > 0 ? 100.0 : 0.0;
-        } else {
-            totalGrowthPercent = Math.round(((double)(currentPeriodCount - previousPeriodCount) * 100.0 / previousPeriodCount) * 10.0) / 10.0;
-        }
 
         // Luồng viễn trắc phân bổ theo khung giờ thực tế dựa trên createdAt của sự cố
         java.util.List<AdminAnalyticsResponse.StreamPoint> streamPoints = new java.util.ArrayList<>();
@@ -2172,11 +2541,11 @@ public class IncidentService {
         citizen.setSpamStrikes((int) currentStrikes);
 
         String actionTaken = "WARNING";
-        if (currentStrikes >= 5) {
+        if (currentStrikes >= SUSPEND_STRIKE_THRESHOLD) {
             actionTaken = "SUSPENDED_7_DAYS";
             citizen.setSuspendedUntil(LocalDateTime.now().plusDays(7));
-            citizen.setSuspendReason("Tài khoản đạt 5 vi phạm. Phát hiện gian lận nghiêm trọng: " + req.getReason());
-        } else if (currentStrikes >= 3) {
+            citizen.setSuspendReason("Tài khoản đạt " + SUSPEND_STRIKE_THRESHOLD + " vi phạm. Phát hiện gian lận nghiêm trọng: " + req.getReason());
+        } else if (currentStrikes >= RESTRICTED_STRIKE_THRESHOLD) {
             actionTaken = "RESTRICTED";
         }
         userRepository.save(citizen);
@@ -2221,21 +2590,166 @@ public class IncidentService {
     }
 
     /**
+     * TÁC VỤ ĐỊNH KỲ (15 PHÚT): CẢNH BÁO & LEO THANG SLA QUÁ HẠN (SLA ESCALATION JOB)
+     * - Quá hạn (plannedDeadline < now): gắn cờ SLA_OVERDUE, gửi thông báo URGENT cho Admin & đội phụ trách, ghi Audit Log.
+     * - Sắp đến hạn (còn <= 2 giờ): gắn cờ SLA_WARNING, gửi thông báo WARNING cho đội phụ trách.
+     */
+    @Scheduled(fixedRate = 900_000)
+    @Transactional
+    public int escalateSlaBreaches() {
+        List<Incident> activeWithDeadline = incidentRepository.findActiveIncidentsWithDeadline();
+        if (activeWithDeadline == null || activeWithDeadline.isEmpty()) {
+            return 0;
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime warningCutoff = now.plusHours(2);
+        int escalatedCount = 0;
+
+        for (Incident inc : activeWithDeadline) {
+            LocalDateTime deadline = inc.getPlannedDeadline();
+            if (deadline == null) continue;
+
+            Team responsibleTeam = inc.getAssignedTeam() != null ? inc.getAssignedTeam() : inc.getInspectionTeam();
+
+            if (deadline.isBefore(now)) {
+                if (!"SLA_OVERDUE".equals(inc.getFlag())) {
+                    inc.setFlag("SLA_OVERDUE");
+                    incidentRepository.save(inc);
+                    recordAuditLog(inc, "SLA_OVERDUE", inc.getStatus(), inc.getStatus(), null,
+                            "Sự cố đã quá hạn SLA cam kết (" + deadline + ")");
+                    notificationService.notifyAdmins(
+                            "⏰ [QUÁ HẠN SLA] Sự cố " + inc.getTicketCode(),
+                            "Sự cố [" + inc.getTitle() + "] đã vượt quá hạn hoàn thành SLA (" + deadline + "). Cần đôn đốc xử lý ngay!",
+                            "URGENT",
+                            inc
+                    );
+                    if (responsibleTeam != null) {
+                        notifyTeamMembersOrStaff(
+                                responsibleTeam,
+                                "⏰ [QUÁ HẠN SLA] " + inc.getTicketCode(),
+                                "Nhiệm vụ [" + inc.getTitle() + "] đã quá hạn SLA! Vui lòng cập nhật tiến độ hoặc báo cáo lý do chậm.",
+                                "URGENT",
+                                inc
+                        );
+                    }
+                    escalatedCount++;
+                }
+            } else if (deadline.isBefore(warningCutoff)) {
+                if (!"SLA_OVERDUE".equals(inc.getFlag()) && !"SLA_WARNING".equals(inc.getFlag())) {
+                    inc.setFlag("SLA_WARNING");
+                    incidentRepository.save(inc);
+                    if (responsibleTeam != null) {
+                        notifyTeamMembersOrStaff(
+                                responsibleTeam,
+                                "⚠️ [SẮP ĐẾN HẠN SLA] " + inc.getTicketCode(),
+                                "Nhiệm vụ [" + inc.getTitle() + "] còn dưới 2 giờ là đến hạn hoàn thành SLA (" + deadline + ").",
+                                "WARNING",
+                                inc
+                        );
+                    }
+                    escalatedCount++;
+                }
+            }
+        }
+
+        if (escalatedCount > 0) {
+            log.info("SLA Escalation Job đã cảnh báo/leo thang {} sự cố.", escalatedCount);
+        }
+        return escalatedCount;
+    }
+
+    @Transactional(readOnly = true)
+    public List<IncidentAuditLogResponse> getAuditLogs(Long incidentId) {
+        if (incidentAuditLogRepository == null) {
+            return java.util.Collections.emptyList();
+        }
+        return incidentAuditLogRepository.findByIncidentIdWithActorOrderByCreatedAtDesc(incidentId).stream()
+                .map(l -> IncidentAuditLogResponse.builder()
+                        .id(l.getId())
+                        .incidentId(incidentId)
+                        .action(l.getAction())
+                        .fromStatus(l.getFromStatus())
+                        .toStatus(l.getToStatus())
+                        .actorId(l.getActor() != null ? l.getActor().getId() : null)
+                        .actorName(l.getActor() != null ? l.getActor().getFullName() : "Hệ thống")
+                        .actorRole(l.getActor() != null && l.getActor().getRole() != null ? l.getActor().getRole().name() : null)
+                        .notes(l.getNotes())
+                        .createdAt(l.getCreatedAt())
+                        .build())
+                .collect(java.util.stream.Collectors.toList());
+    }
+
+    private void recordAuditLog(Incident incident, String action, IncidentStatus fromStatus, IncidentStatus toStatus, Long actorId, String notes) {
+        if (incidentAuditLogRepository == null || incident == null) {
+            return;
+        }
+        User actor = actorId != null ? userRepository.findById(actorId).orElse(null) : null;
+        String trimmedNotes = (notes != null && !notes.isBlank())
+                ? (notes.trim().length() > 1000 ? notes.trim().substring(0, 1000) : notes.trim())
+                : null;
+        incidentAuditLogRepository.save(IncidentAuditLog.builder()
+                .incident(incident)
+                .action(action)
+                .fromStatus(fromStatus)
+                .toStatus(toStatus)
+                .actor(actor)
+                .notes(trimmedNotes)
+                .build());
+    }
+
+    private String generateUniqueTicketCode() {
+        for (int attempt = 0; attempt < 20; attempt++) {
+            String candidate = "#RC-" + (100000 + SECURE_RANDOM.nextInt(900000));
+            if (!incidentRepository.existsByTicketCode(candidate)) {
+                return candidate;
+            }
+        }
+        return "#RC-" + (System.currentTimeMillis() % 1_000_000_000L);
+    }
+
+    /**
      * BẢNG XẾP HẠNG THI ĐUA CÔNG DÂN THEO THÁNG & ĐIỂM UY TÍN TÍCH LŨY DÀI HẠN
+     * Tối ưu batch aggregate (4 truy vấn SQL thay vì 3N+1 trên userRepository.findAll())
      */
     @Transactional(readOnly = true)
     public List<CitizenLeaderboardResponse> getCitizenLeaderboard(String period) {
         LocalDateTime startOfMonth = java.time.LocalDate.now().withDayOfMonth(1).atStartOfDay();
-        List<User> citizens = userRepository.findAll().stream()
-                .filter(u -> u.getRole() == Role.ROLE_CITIZEN)
-                .collect(java.util.stream.Collectors.toList());
+        List<User> citizens = userRepository.findByRole(Role.ROLE_CITIZEN);
+        if (citizens.isEmpty()) {
+            return java.util.Collections.emptyList();
+        }
+
+        // Batch 1: Điểm tháng theo user
+        java.util.Map<Long, Integer> monthlyPointsMap = new java.util.HashMap<>();
+        for (Object[] row : reputationTransactionRepository.getMonthlyCitizenLeaderboard(startOfMonth)) {
+            if (row != null && row.length >= 4 && row[0] instanceof Number uid && row[3] instanceof Number pts) {
+                monthlyPointsMap.put(uid.longValue(), pts.intValue());
+            }
+        }
+
+        // Batch 2: Tổng số báo cáo theo citizen
+        java.util.Map<Long, Long> reportsCountMap = new java.util.HashMap<>();
+        for (Object[] row : incidentRepository.countReportsGroupedByCitizen()) {
+            if (row != null && row.length >= 2 && row[0] instanceof Number uid && row[1] instanceof Number cnt) {
+                reportsCountMap.put(uid.longValue(), cnt.longValue());
+            }
+        }
+
+        // Batch 3: Tổng số báo cáo đã xử lý theo citizen
+        java.util.Map<Long, Long> resolvedCountMap = new java.util.HashMap<>();
+        for (Object[] row : incidentRepository.countResolvedReportsGroupedByCitizen()) {
+            if (row != null && row.length >= 2 && row[0] instanceof Number uid && row[1] instanceof Number cnt) {
+                resolvedCountMap.put(uid.longValue(), cnt.longValue());
+            }
+        }
 
         List<CitizenLeaderboardResponse> list = new java.util.ArrayList<>();
         for (User u : citizens) {
-            int monthlyPts = reputationTransactionRepository.calculateMonthlyPoints(u.getId(), startOfMonth);
+            int monthlyPts = monthlyPointsMap.getOrDefault(u.getId(), 0);
             int lifetimeReputation = u.getReputationScore() != null ? u.getReputationScore() : 50;
-            long reportsSent = incidentRepository.countReportsByCitizen(u.getId());
-            long resolvedReports = incidentRepository.countResolvedReportsByCitizen(u.getId());
+            long reportsSent = reportsCountMap.getOrDefault(u.getId(), 0L);
+            long resolvedReports = resolvedCountMap.getOrDefault(u.getId(), 0L);
 
             String tier = "TIÊU CHUẨN";
             String badgeTitle = "Công Dân Gương Mẫu";

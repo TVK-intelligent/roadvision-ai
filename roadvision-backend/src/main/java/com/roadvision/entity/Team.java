@@ -12,7 +12,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 @Entity
-@Table(name = "teams")
+@Table(name = "teams", indexes = {
+    @Index(name = "idx_teams_type_active", columnList = "team_type, is_active"),
+    @Index(name = "idx_teams_corridor", columnList = "corridor")
+})
 @Getter
 @Setter
 @Builder

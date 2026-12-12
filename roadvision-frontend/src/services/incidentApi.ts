@@ -103,6 +103,24 @@ export const incidentApi = {
     return axiosClient.get<Incident>(`/incidents/lookup/${encodeURIComponent(code)}`);
   },
 
+  // Lấy nhật ký luân chuyển trạng thái & thẩm định (Audit Log)
+  getAuditLogs: (id: number | string) => {
+    return axiosClient.get<
+      Array<{
+        id: number;
+        incidentId: number;
+        action: string;
+        fromStatus?: string | null;
+        toStatus?: string | null;
+        actorId?: number | null;
+        actorName?: string | null;
+        actorRole?: string | null;
+        notes?: string | null;
+        createdAt: string;
+      }>
+    >(`/incidents/${id}/audit-logs`);
+  },
+
   // Lấy phản ánh của công dân hiện tại
   getMyReports: (page = 0, size = 10) => {
     return axiosClient.get<PageResponse<Incident>>('/incidents/my', {
@@ -117,9 +135,68 @@ export const incidentApi = {
     });
   },
 
+  // Tải toàn bộ trang dữ liệu (tránh cắt cứng ở 100 bản ghi khi lọc/vẽ bản đồ)
+  fetchAllIncidents: async (params?: Omit<IncidentFilterParams, 'page' | 'size'>): Promise<Incident[]> => {
+    const all: Incident[] = [];
+    const pageSize = 200;
+    for (let p = 0; p < 10; p++) {
+      const res = await incidentApi.getIncidents({ ...params, page: p, size: pageSize });
+      const content = res.data?.content || [];
+      all.push(...content);
+      const totalPages = res.data?.totalPages ?? 1;
+      if (p + 1 >= totalPages || content.length < pageSize) break;
+    }
+    return all;
+  },
+
+  fetchAllAssignedToMe: async (): Promise<Incident[]> => {
+    const all: Incident[] = [];
+    const pageSize = 200;
+    for (let p = 0; p < 10; p++) {
+      const res = await incidentApi.getAssignedToMe(p, pageSize);
+      const content = res.data?.content || [];
+      all.push(...content);
+      const totalPages = res.data?.totalPages ?? 1;
+      if (p + 1 >= totalPages || content.length < pageSize) break;
+    }
+    return all;
+  },
+
+  fetchAllMyReports: async (): Promise<Incident[]> => {
+    const all: Incident[] = [];
+    const pageSize = 200;
+    for (let p = 0; p < 10; p++) {
+      const res = await incidentApi.getMyReports(p, pageSize);
+      const content = res.data?.content || [];
+      all.push(...content);
+      const totalPages = res.data?.totalPages ?? 1;
+      if (p + 1 >= totalPages || content.length < pageSize) break;
+    }
+    return all;
+  },
+
   // Pha 2.5: Quản trị viên xác nhận sự cố hợp lệ (VERIFIED)
   verifyIncident: (id: number | string) => {
     return axiosClient.post<Incident>(`/incidents/${id}/verify`);
+  },
+
+  // Công dân chỉnh sửa thông tin phản ánh khi còn PENDING
+  updateCitizenIncident: (
+    id: number | string,
+    data: {
+      title: string;
+      description?: string;
+      address?: string;
+      category?: import('../types').Category;
+      severity?: import('../types').Severity;
+    }
+  ) => {
+    return axiosClient.put<Incident>(`/incidents/${id}`, data);
+  },
+
+  // Công dân tự rút phản ánh khi còn PENDING
+  withdrawCitizenIncident: (id: number | string) => {
+    return axiosClient.post<Incident>(`/incidents/${id}/withdraw`);
   },
 
   // Pha 3: Phân công kỹ thuật viên
@@ -267,6 +344,16 @@ export const incidentApi = {
     return axiosClient.get('/admin/export-geojson', { responseType: 'blob' });
   },
 
+  // Quản trị viên: Xuất báo cáo sự cố & SLA ra tệp Excel (.xlsx) định dạng chuẩn
+  exportExcel: () => {
+    return axiosClient.get('/admin/export-excel', { responseType: 'blob' });
+  },
+
+  // Quản trị viên: Xuất báo cáo sự cố & SLA ra tệp CSV (mở trực tiếp bằng Excel)
+  exportCsv: () => {
+    return axiosClient.get('/admin/export-csv', { responseType: 'blob' });
+  },
+
   // Giám sát viễn trắc AI Model
   getAiTelemetry: () => {
     return axiosClient.get<Record<string, any>>('/ai/telemetry');
@@ -307,6 +394,11 @@ export const incidentApi = {
   // ==========================================
   // QUẢN LÝ TỔ ĐỘI & NHÂN VIÊN CHUYÊN TRÁCH
   // ==========================================
+
+  // Lấy thông tin tổ đội của nhân viên kỹ thuật hiện tại
+  getMyTeam: () => {
+    return axiosClient.get<import('../types').Team>('/staff/my-team');
+  },
 
   // Lấy danh sách toàn bộ tổ đội
   getTeams: () => {

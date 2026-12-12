@@ -19,7 +19,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status }) => {
       return (
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-sky-50 text-sky-700 border border-sky-200 text-xs font-medium whitespace-nowrap shadow-2xs">
           <span className="w-1.5 h-1.5 rounded-full bg-sky-600 shrink-0" />
-          <span>Đã phân tích AI</span>
+          <span>Đã phân tích ảnh</span>
         </span>
       );
     case 'VERIFIED':
@@ -33,7 +33,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status }) => {
       return (
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-cyan-50 text-cyan-700 border border-cyan-200 text-xs font-medium whitespace-nowrap shadow-2xs">
           <Compass className="w-3.5 h-3.5 text-cyan-600 shrink-0" />
-          <span>Giao khảo sát</span>
+          <span>Chờ khảo sát</span>
         </span>
       );
     case 'INSPECTING':
@@ -54,7 +54,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status }) => {
       return (
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-medium whitespace-nowrap shadow-2xs">
           <HardHat className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-          <span>Giao thi công</span>
+          <span>Đã giao đội sửa</span>
         </span>
       );
     case 'IN_PROGRESS':
@@ -76,7 +76,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status }) => {
       return (
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-rose-50 text-rose-700 border border-rose-200 text-xs font-medium whitespace-nowrap shadow-2xs">
           <RefreshCw className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-          <span>Yêu cầu làm lại</span>
+          <span>Cần làm lại</span>
         </span>
       );
     case 'RESOLVED':
@@ -90,14 +90,14 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status }) => {
       return (
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-300 text-xs font-medium whitespace-nowrap shadow-2xs">
           <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-          <span>Đã hoàn thành</span>
+          <span>Hoàn tất</span>
         </span>
       );
     case 'REJECTED':
       return (
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-rose-50 text-rose-700 border border-rose-200 text-xs font-medium whitespace-nowrap shadow-2xs">
           <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-          <span>Từ chối</span>
+          <span>Đã từ chối</span>
         </span>
       );
     default:
@@ -130,17 +130,17 @@ export const ModerationFlagBadge: React.FC<{ flag?: string; score?: number }> = 
       )}
       {flag === 'SUSPECTED_DUPLICATE_IMAGE' && (
         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 animate-pulse">
-          Nghi vấn ảnh trùng
+          Ảnh có thể bị trùng
         </span>
       )}
       {flag === 'LOW_PRIORITY_REVIEW' && (
         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-          Kiểm duyệt tăng cường
+          Cần kiểm tra kỹ
         </span>
       )}
       {flag === 'POTENTIAL_DUPLICATE' && (
         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-semibold bg-orange-50 text-orange-700 border border-orange-200">
-          Trùng vị trí lân cận
+          Có báo cáo gần đây
         </span>
       )}
     </div>

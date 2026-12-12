@@ -31,6 +31,7 @@ public class InspectionResponse {
     private String proposedSolution;
     private Boolean noDamageFound;
     private String reasonNoDamage;
+    private String boqMaterialsJson;
     private String notes;
     private String inspectionStatus; // DRAFT, SUBMITTED, APPROVED, REVISE_REQUESTED
     private Integer version;

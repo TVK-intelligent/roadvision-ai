@@ -8,6 +8,8 @@ import { NATIONAL_34_PROVINCES, Province34 } from '../data/national34Provinces';
 import { forwardGeocodeAddress, reverseGeocodeAddress } from '../utils/geoAddress';
 import { SelectDropdown } from '../components/SelectDropdown';
 import { ProvinceSelectDropdown } from '../components/ProvinceSelectDropdown';
+import { PageHeader } from '../components/ui/PageHeader';
+import { Pagination } from '../components/Pagination';
 import {
   Users,
   UserCheck,
@@ -102,6 +104,10 @@ export const AdminTeamsPage: React.FC = () => {
   const [staffTeamFilter, setStaffTeamFilter] = useState<string>('ALL');
   const [staffSearch, setStaffSearch] = useState<string>('');
   const [teamsDisplayMode, setTeamsDisplayMode] = useState<'GROUPED' | 'CARDS' | 'TABLE'>('GROUPED');
+  const [teamPage, setTeamPage] = useState<number>(0);
+  const [teamPageSize, setTeamPageSize] = useState<number>(12);
+  const [staffPage, setStaffPage] = useState<number>(0);
+  const [staffPageSize, setStaffPageSize] = useState<number>(10);
   const [showEmptyProvinces, setShowEmptyProvinces] = useState<boolean>(false);
   const [collapsedProvinces, setCollapsedProvinces] = useState<Record<string, boolean>>({});
   const [isTeamModalOpen, setIsTeamModalOpen] = useState<boolean>(false);
@@ -170,7 +176,7 @@ export const AdminTeamsPage: React.FC = () => {
         .filter((s) => !currentTeamMembers.some((m) => m.id === s.id))
         .map((s) => {
           const parsed = parseStaffName(s.fullName);
-          return { id: s.id, name: '[Nhân sự tự do] ' + parsed.name, email: s.email, isCurrentMember: false };
+          return { id: s.id, name: '[Chưa vào đội] ' + parsed.name, email: s.email, isCurrentMember: false };
         });
       return [...currentTeamMembers, ...freeStaff];
     }
@@ -227,7 +233,7 @@ export const AdminTeamsPage: React.FC = () => {
       setStaffList(staffRes.data || []);
     } catch (error) {
       console.error('Failed to load teams & staff data', error);
-      toast.error('Không thể tải dữ liệu tổ đội và nhân sự', 'Lỗi hệ thống');
+      toast.error('Không thể tải danh sách tổ đội và nhân sự lúc này', 'Chưa tải được dữ liệu');
     } finally {
       setLoading(false);
     }
@@ -258,14 +264,14 @@ export const AdminTeamsPage: React.FC = () => {
   // Mở modal tạo tổ đội mới tại Tỉnh
   const handleOpenCreateTeamForProvince = (prov: Province34) => {
     setEditingTeam(null);
-    const defaultAddr = prov.defaultAddress || `Trụ sở Đội Bảo trì Giao thông, ${prov.name}`;
+    const defaultAddr = prov.defaultAddress || `Trụ sở đội bảo trì giao thông, ${prov.name}`;
     setAddressSearchQuery(defaultAddr);
     setTeamFormData({
-      name: `Đội Bảo Trì Tuyến - ${prov.shortName}`,
+      name: `Đội bảo trì - ${prov.shortName}`,
       teamType: 'INSPECTION',
       corridor: prov.id,
       zoneName: prov.name,
-      description: `Phụ trách quản lý hạ tầng giao thông và duy tu mặt đường tại ${prov.name}`,
+      description: `Phụ trách kiểm tra và sửa chữa đường bộ tại ${prov.name}`,
       baseAddress: defaultAddr,
       baseLatitude: prov.center[0],
       baseLongitude: prov.center[1],
@@ -353,6 +359,24 @@ export const AdminTeamsPage: React.FC = () => {
     });
   }, [staffList, teams, staffProvinceFilter, staffRegionFilter, staffTeamFilter, staffSearch]);
 
+  useEffect(() => {
+    setTeamPage(0);
+  }, [selectedProvinceId, provinceRegionFilter, teamTypeFilter, teamSearch, teamsDisplayMode]);
+
+  useEffect(() => {
+    setStaffPage(0);
+  }, [staffProvinceFilter, staffRegionFilter, staffTeamFilter, staffSearch]);
+
+  const paginatedTeams = useMemo(() => {
+    const start = teamPage * teamPageSize;
+    return filteredTeams.slice(start, start + teamPageSize);
+  }, [filteredTeams, teamPage, teamPageSize]);
+
+  const paginatedStaff = useMemo(() => {
+    const start = staffPage * staffPageSize;
+    return filteredStaff.slice(start, start + staffPageSize);
+  }, [filteredStaff, staffPage, staffPageSize]);
+
   // KPI counts
   const kpiStats = useMemo(() => {
     const totalTeams = teams.length;
@@ -395,7 +419,7 @@ export const AdminTeamsPage: React.FC = () => {
         return (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-medium bg-cyan-50 text-cyan-700 border border-cyan-200">
             <Video className="w-3.5 h-3.5 text-cyan-600" />
-            Tuần tra camera AI
+            Tuần tra qua camera
           </span>
         );
       case 'INSPECTION':
@@ -429,7 +453,7 @@ export const AdminTeamsPage: React.FC = () => {
       ? selectedProvinceId
       : (provinceRegionFilter !== 'ALL' ? (filteredProvinces[0]?.id || 'HANOI') : 'HANOI');
     const prov = NATIONAL_34_PROVINCES.find((p) => p.id === defaultProvId);
-    const defaultAddr = prov?.defaultAddress || 'Trụ sở Hạt Quản Lý Đường Bộ';
+    const defaultAddr = prov?.defaultAddress || 'Trụ sở đội quản lý đường bộ';
     const defaultLat = prov?.center[0] || 21.0285;
     const defaultLng = prov?.center[1] || 105.8542;
 
@@ -500,7 +524,7 @@ export const AdminTeamsPage: React.FC = () => {
     if (!managingMembersTeam) return;
     const targetStaffId = staffIdParam || (selectedStaffToAdd ? Number(selectedStaffToAdd) : undefined);
     if (!targetStaffId) {
-      toast.warning('Vui lòng chọn nhân sự kỹ thuật cần thêm');
+      toast.warning('Vui lòng chọn nhân viên cần thêm vào đội');
       return;
     }
 
@@ -511,23 +535,23 @@ export const AdminTeamsPage: React.FC = () => {
       setTeams((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
       setManagingMembersTeam(updated);
       setSelectedStaffToAdd('');
-      toast.success(`Đã bổ sung nhân sự vào tổ đội ${updated.name}`);
+      toast.success(`Đã thêm nhân viên vào đội ${updated.name}`);
       const staffRes = await incidentApi.getStaffDetailedList();
       setStaffList(staffRes.data || []);
     } catch (error: any) {
       console.error(error);
-      toast.error(error.response?.data?.message || 'Không thể thêm nhân viên vào tổ đội');
+      toast.error(error.response?.data?.message || 'Không thể thêm nhân viên vào đội lúc này');
     } finally {
       setSubmitting(false);
     }
   };
 
-  // Gỡ nhân viên ra khỏi tổ đội (trở thành nhân sự tự do)
+  // Gỡ nhân viên ra khỏi tổ đội (trở thành nhân sự chưa vào đội)
   const handleRemoveMemberFromTeam = async (staffId: number, staffName: string) => {
     if (!managingMembersTeam) return;
     if (
       !window.confirm(
-        `Bạn có chắc chắn muốn đưa nhân viên "${staffName}" ra khỏi tổ đội "${managingMembersTeam.name}"?\nNhân viên sẽ chuyển về trạng thái Tự do (chưa phân đội) và sẵn sàng gán vào tổ khác.`
+        `Bạn muốn chuyển "${staffName}" ra khỏi đội "${managingMembersTeam.name}"?\nNhân viên này sẽ chuyển về trạng thái chưa phân đội và có thể thêm vào đội khác.`
       )
     ) {
       return;
@@ -539,12 +563,12 @@ export const AdminTeamsPage: React.FC = () => {
       const updated = res.data;
       setTeams((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
       setManagingMembersTeam(updated);
-      toast.success(`Đã đưa "${staffName}" ra khỏi tổ đội`);
+      toast.success(`Đã chuyển "${staffName}" ra khỏi đội`);
       const staffRes = await incidentApi.getStaffDetailedList();
       setStaffList(staffRes.data || []);
     } catch (error: any) {
       console.error(error);
-      toast.error(error.response?.data?.message || 'Không thể gỡ nhân viên khỏi tổ đội');
+      toast.error(error.response?.data?.message || 'Không thể chuyển nhân viên ra khỏi đội lúc này');
     } finally {
       setSubmitting(false);
     }
@@ -555,7 +579,7 @@ export const AdminTeamsPage: React.FC = () => {
     if (!managingMembersTeam) return;
     if (
       !window.confirm(
-        `Xác nhận chỉ định nhân sự "${staffName}" làm Tổ trưởng của tổ đội "${managingMembersTeam.name}"?`
+        `Bạn muốn chọn "${staffName}" làm đội trưởng của "${managingMembersTeam.name}"?`
       )
     ) {
       return;
@@ -567,12 +591,12 @@ export const AdminTeamsPage: React.FC = () => {
       const updated = res.data;
       setTeams((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
       setManagingMembersTeam(updated);
-      toast.success(`Đã chỉ định "${staffName}" làm Tổ trưởng`);
+      toast.success(`Đã chọn "${staffName}" làm đội trưởng`);
       const staffRes = await incidentApi.getStaffDetailedList();
       setStaffList(staffRes.data || []);
     } catch (error: any) {
       console.error(error);
-      toast.error(error.response?.data?.message || 'Không thể chỉ định tổ trưởng');
+      toast.error(error.response?.data?.message || 'Chưa thể đổi đội trưởng lúc này');
     } finally {
       setSubmitting(false);
     }
@@ -609,7 +633,7 @@ export const AdminTeamsPage: React.FC = () => {
 
     // Nếu người dùng vừa click trên map và ô input đang chứa địa chỉ đã chọn -> Xác nhận vị trí luôn
     if (teamFormData.baseAddress && trimmed === teamFormData.baseAddress.trim() && teamFormData.baseLatitude && teamFormData.baseLongitude) {
-      toast.success('Đã định vị vị trí trụ sở theo điểm chọn trên bản đồ');
+      toast.success('Đã chọn vị trí trụ sở trên bản đồ');
       return;
     }
 
@@ -627,12 +651,12 @@ export const AdminTeamsPage: React.FC = () => {
           zoneName: result.displayName.includes(',') ? result.displayName.split(',').slice(-2).join(',').trim() : prev.zoneName,
         }));
         setAddressSearchQuery(result.displayName);
-        toast.success('Đã định vị thành công vị trí trụ sở');
+        toast.success('Đã tìm thấy vị trí trụ sở');
       } else {
         toast.warning('Không tìm thấy địa chỉ này trên bản đồ');
       }
     } catch (err) {
-      toast.error('Lỗi khi tra cứu địa chỉ trên bản đồ');
+      toast.error('Chưa thể tra cứu địa chỉ lúc này');
     } finally {
       setIsSearchingAddress(false);
     }
@@ -640,10 +664,10 @@ export const AdminTeamsPage: React.FC = () => {
 
   const handleGetMyLocation = () => {
     if (!navigator.geolocation) {
-      toast.warning('Trình duyệt không hỗ trợ định vị GPS');
+      toast.warning('Trình duyệt của bạn chưa hỗ trợ định vị');
       return;
     }
-    toast.info('Đang lấy vị trí GPS hiện tại...');
+    toast.info('Đang lấy vị trí hiện tại của bạn...');
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         handleTeamBaseLocationChange(pos.coords.latitude, pos.coords.longitude);
@@ -651,7 +675,7 @@ export const AdminTeamsPage: React.FC = () => {
       },
       (err) => {
         console.warn(err);
-        toast.warning('Không thể lấy vị trí GPS hiện tại');
+        toast.warning('Chưa lấy được vị trí hiện tại');
       },
       { timeout: 8000, enableHighAccuracy: true }
     );
@@ -661,23 +685,23 @@ export const AdminTeamsPage: React.FC = () => {
   const handleSubmitTeam = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!teamFormData.name.trim()) {
-      toast.warning('Vui lòng nhập tên tổ đội');
+      toast.warning('Vui lòng nhập tên đội');
       return;
     }
     setSubmitting(true);
     try {
       if (editingTeam) {
         await incidentApi.updateTeam(editingTeam.id, teamFormData);
-        toast.success(`Đã cập nhật tổ đội: ${teamFormData.name}`);
+        toast.success(`Đã cập nhật đội: ${teamFormData.name}`);
       } else {
         await incidentApi.createTeam(teamFormData);
-        toast.success(`Đã tạo tổ đội mới: ${teamFormData.name}`);
+        toast.success(`Đã tạo đội mới: ${teamFormData.name}`);
       }
       setIsTeamModalOpen(false);
       fetchData();
     } catch (error: any) {
       console.error(error);
-      toast.error(error.response?.data?.message || 'Có lỗi xảy ra khi lưu tổ đội');
+      toast.error(error.response?.data?.message || 'Chưa thể lưu thông tin đội lúc này');
     } finally {
       setSubmitting(false);
     }
@@ -687,18 +711,18 @@ export const AdminTeamsPage: React.FC = () => {
   const handleDeleteTeam = async (team: Team) => {
     if (
       !window.confirm(
-        `Bạn có chắc chắn muốn giải thể tổ đội "${team.name}"? Các thành viên sẽ được chuyển về trạng thái Chưa phân đội.`
+        `Bạn có chắc muốn xóa đội "${team.name}"? Các thành viên trong đội sẽ chuyển về trạng thái chưa phân đội.`
       )
     ) {
       return;
     }
     try {
       await incidentApi.deleteTeam(team.id);
-      toast.success(`Đã giải thể tổ đội: ${team.name}`);
+      toast.success(`Đã xóa đội: ${team.name}`);
       fetchData();
     } catch (error: any) {
       console.error(error);
-      toast.error(error.response?.data?.message || 'Không thể xóa tổ đội');
+      toast.error(error.response?.data?.message || 'Chưa thể xóa đội lúc này');
     }
   };
 
@@ -793,13 +817,13 @@ export const AdminTeamsPage: React.FC = () => {
           isTeamLeader: staffFormData.isTeamLeader,
         };
         await incidentApi.createStaff(payload);
-        toast.success(`Đã tạo nhân viên mới: ${staffFormData.fullName} (Mật khẩu: ${payload.password})`);
+        toast.success(`Đã thêm nhân viên: ${staffFormData.fullName} (Mật khẩu: ${payload.password})`);
       }
       setIsStaffModalOpen(false);
       fetchData();
     } catch (error: any) {
       console.error(error);
-      toast.error(error.response?.data?.message || 'Có lỗi xảy ra khi lưu nhân viên');
+      toast.error(error.response?.data?.message || 'Chưa thể lưu thông tin nhân viên lúc này');
     } finally {
       setSubmitting(false);
     }
@@ -822,51 +846,47 @@ export const AdminTeamsPage: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col gap-6 py-4">
-      {/* 1. HEADER BANNER CHUẨN ĐỒNG NHẤT VỚI DISPATCH & ANALYTICS */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-lg border border-slate-200 shadow-xs">
-        <div>
-          <div className="flex items-center gap-2 text-slate-500 text-xs font-semibold uppercase tracking-wide">
-            <Users className="w-4 h-4 text-blue-600" />
-            <span>Hệ thống Nhân sự & Tổ đội Thực địa</span>
-          </div>
-          <h1 className="text-xl md:text-2xl font-bold text-slate-900 mt-1">
-            Quản lý Tổ đội chuyên trách & Nhân viên
-          </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Phân bổ tổ đội khảo sát, thi công sửa chữa cơ động và điều phối nhân sự theo từng tuyến đường huyết mạch.
-          </p>
-        </div>
-
-        {/* Nút hành động duy nhất, tự động đổi theo Tab đang chọn */}
-        <div className="flex items-center gap-2.5">
-          <button
-            onClick={fetchData}
-            title="Làm mới dữ liệu"
-            className="p-2 bg-white hover:bg-slate-50 text-slate-600 rounded-lg border border-slate-300 transition-colors cursor-pointer"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          </button>
-
-          {activeTab === 'TEAMS' ? (
+    <div className="flex flex-col gap-5 pb-8">
+      {/* 1. HEADER BANNER ĐỒNG BỘ */}
+      <PageHeader
+        eyebrow="Quản lý đội ngũ hiện trường"
+        eyebrowIcon={<Users className="w-4 h-4 text-sky-600" />}
+        eyebrowClassName="text-sky-700"
+        title="Quản lý tổ đội & nhân viên"
+        description="Sắp xếp các đội khảo sát, thi công sửa chữa và quản lý danh sách nhân viên theo từng tỉnh thành."
+        rightContent={
+          <>
             <button
-              onClick={handleOpenCreateTeam}
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+              type="button"
+              onClick={fetchData}
+              title="Làm mới dữ liệu"
+              className="p-2 bg-white hover:bg-slate-50 text-slate-600 rounded-lg border border-slate-300 transition-colors cursor-pointer"
             >
-              <Plus className="w-4 h-4" />
-              <span>Thêm Tổ Đội Mới</span>
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
-          ) : (
-            <button
-              onClick={handleOpenCreateStaff}
-              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
-            >
-              <UserPlus className="w-4 h-4" />
-              <span>Thêm Nhân Viên Mới</span>
-            </button>
-          )}
-        </div>
-      </div>
+
+            {activeTab === 'TEAMS' ? (
+              <button
+                type="button"
+                onClick={handleOpenCreateTeam}
+                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Thêm tổ đội mới</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleOpenCreateStaff}
+                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+              >
+                <UserPlus className="w-4 h-4" />
+                <span>Thêm nhân viên mới</span>
+              </button>
+            )}
+          </>
+        }
+      />
 
       {/* 2. CÁC THẺ KPI TỔNG QUAN (5 THẺ CHUYÊN MÔN HÓA) */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
@@ -879,7 +899,7 @@ export const AdminTeamsPage: React.FC = () => {
               <span>{kpiStats.assignedStaff}/{kpiStats.totalStaff} đã vào đội</span>
               {kpiStats.unassignedCount > 0 && (
                 <span className="font-semibold text-amber-700 bg-amber-50 px-1 rounded border border-amber-200">
-                  {kpiStats.unassignedCount} tự do
+                  {kpiStats.unassignedCount} chưa vào đội
                 </span>
               )}
             </div>
@@ -892,7 +912,7 @@ export const AdminTeamsPage: React.FC = () => {
         {/* Card 2: Độ phủ địa bàn toàn quốc */}
         <div className="p-4 rounded-lg bg-white border border-slate-200 shadow-xs flex items-center justify-between">
           <div>
-            <div className="text-[11px] font-medium text-slate-500">Độ phủ địa bàn toàn quốc</div>
+            <div className="text-[11px] font-medium text-slate-500">Phủ sóng toàn quốc</div>
             <div className="text-xl font-bold text-emerald-600 mt-0.5">34 / 34 Tỉnh/Thành</div>
             <div className="text-[11px] text-slate-500 mt-0.5">Mỗi tỉnh 4 Khảo sát + 4 Thi công</div>
           </div>
@@ -904,9 +924,9 @@ export const AdminTeamsPage: React.FC = () => {
         {/* Card 3: Đội Khảo sát */}
         <div className="p-4 rounded-lg bg-white border border-slate-200 shadow-xs flex items-center justify-between">
           <div>
-            <div className="text-[11px] font-medium text-slate-500">Tổ Khảo sát hiện trường</div>
+            <div className="text-[11px] font-medium text-slate-500">Đội khảo sát</div>
             <div className="text-xl font-bold text-blue-600 mt-0.5">{kpiStats.inspectionTeams} đội</div>
-            <div className="text-[11px] text-slate-500 mt-0.5">Tiếp cận thực địa & đo đạc</div>
+            <div className="text-[11px] text-slate-500 mt-0.5">Kiểm tra thực tế & đo đạc</div>
           </div>
           <div className="w-9 h-9 rounded-md bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center">
             <Compass className="w-5 h-5" />
@@ -916,9 +936,9 @@ export const AdminTeamsPage: React.FC = () => {
         {/* Card 4: Đội Thi công */}
         <div className="p-4 rounded-lg bg-white border border-slate-200 shadow-xs flex items-center justify-between">
           <div>
-            <div className="text-[11px] font-medium text-slate-500">Tổ Thi công sửa chữa</div>
+            <div className="text-[11px] font-medium text-slate-500">Đội thi công</div>
             <div className="text-xl font-bold text-amber-600 mt-0.5">{kpiStats.constructionTeams} đội</div>
-            <div className="text-[11px] text-slate-500 mt-0.5">Cào bóc & thảm vá mặt đường</div>
+            <div className="text-[11px] text-slate-500 mt-0.5">Vá đường & khắc phục hư hỏng</div>
           </div>
           <div className="w-9 h-9 rounded-md bg-amber-50 text-amber-600 border border-amber-100 flex items-center justify-center">
             <HardHat className="w-5 h-5" />
@@ -928,9 +948,9 @@ export const AdminTeamsPage: React.FC = () => {
         {/* Card 5: Cơ động khẩn cấp */}
         <div className="p-4 rounded-lg bg-white border border-slate-200 shadow-xs flex items-center justify-between">
           <div>
-            <div className="text-[11px] font-medium text-slate-500">Cơ động khẩn cấp 24/7</div>
+            <div className="text-[11px] font-medium text-slate-500">Đội cơ động 24/7</div>
             <div className="text-xl font-bold text-rose-600 mt-0.5">{kpiStats.emergencyTeams} đội</div>
-            <div className="text-[11px] text-slate-500 mt-0.5">Cứu hộ, vật cản, ngập lụt</div>
+            <div className="text-[11px] text-slate-500 mt-0.5">Xử lý cây đổ, ngập úng gấp</div>
           </div>
           <div className="w-9 h-9 rounded-md bg-rose-50 text-rose-600 border border-rose-100 flex items-center justify-center">
             <AlertTriangle className="w-5 h-5" />
@@ -949,7 +969,7 @@ export const AdminTeamsPage: React.FC = () => {
           }`}
         >
           <Building2 className="w-4 h-4" />
-          <span>Danh Sách Tổ Đội Chuyên Trách ({teams.length})</span>
+          <span>Danh sách tổ đội ({teams.length})</span>
         </button>
 
         <button
@@ -961,7 +981,7 @@ export const AdminTeamsPage: React.FC = () => {
           }`}
         >
           <Users className="w-4 h-4" />
-          <span>Danh Bạ Nhân Viên & Kỹ Thuật ({staffList.length})</span>
+          <span>Danh sách nhân viên ({staffList.length})</span>
         </button>
       </div>
 
@@ -1061,7 +1081,7 @@ export const AdminTeamsPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setTeamsDisplayMode('GROUPED')}
-                    title="Hiển thị theo Tỉnh / Thành phố"
+                    title="Gom theo tỉnh / thành phố"
                     className={`p-1.5 rounded-md transition-all flex items-center justify-center cursor-pointer ${
                       teamsDisplayMode === 'GROUPED'
                         ? 'bg-white text-blue-600 shadow-xs'
@@ -1073,7 +1093,7 @@ export const AdminTeamsPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setTeamsDisplayMode('CARDS')}
-                    title="Hiển thị Dạng Thẻ Lưới"
+                    title="Hiển thị dạng thẻ"
                     className={`p-1.5 rounded-md transition-all flex items-center justify-center cursor-pointer ${
                       teamsDisplayMode === 'CARDS'
                         ? 'bg-white text-blue-600 shadow-xs'
@@ -1085,7 +1105,7 @@ export const AdminTeamsPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setTeamsDisplayMode('TABLE')}
-                    title="Hiển thị Bảng Danh Mục"
+                    title="Hiển thị dạng bảng"
                     className={`p-1.5 rounded-md transition-all flex items-center justify-center cursor-pointer ${
                       teamsDisplayMode === 'TABLE'
                         ? 'bg-white text-blue-600 shadow-xs'
@@ -1164,7 +1184,7 @@ export const AdminTeamsPage: React.FC = () => {
                 if (activeGroup.length === 0 && emptyGroup.length === 0) {
                   return (
                     <div className="bg-white rounded-xl border border-slate-200 p-12 text-center text-xs text-slate-500">
-                      Không tìm thấy dữ liệu phù hợp với bộ lọc hiện tại.
+                      Không tìm thấy tổ đội nào phù hợp với bộ lọc.
                     </div>
                   );
                 }
@@ -1199,7 +1219,7 @@ export const AdminTeamsPage: React.FC = () => {
                                   </span>
                                   {prov.isDirectCity && (
                                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                                      ⭐ TP. Trung Ương
+                                      ⭐ TP. trực thuộc TW
                                     </span>
                                   )}
                                   <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-100">
@@ -1259,7 +1279,7 @@ export const AdminTeamsPage: React.FC = () => {
                                     <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
                                       <div className="min-w-0">
                                         <span className="text-slate-700 font-medium block truncate text-[11px]">
-                                          {team.leaderName ? `👑 ${parseStaffName(team.leaderName).name}` : 'Chưa có tổ trưởng'}
+                                          {team.leaderName ? `👑 ${parseStaffName(team.leaderName).name}` : 'Chưa có đội trưởng'}
                                         </span>
                                         <div className="mt-0.5">
                                           {team.activeTaskCount && team.activeTaskCount > 0 ? (
@@ -1279,7 +1299,7 @@ export const AdminTeamsPage: React.FC = () => {
                                           type="button"
                                           onClick={() => handleOpenEditTeam(team)}
                                           className="px-2.5 py-1 text-xs text-slate-600 hover:text-blue-700 hover:bg-blue-50 border border-slate-200 rounded-md flex items-center gap-1 cursor-pointer transition-colors"
-                                          title="Chỉnh sửa tổ đội và quản lý thành viên"
+                                          title="Chỉnh sửa thông tin và thành viên đội"
                                         >
                                           <Edit2 className="w-3 h-3" />
                                           <span>Sửa ({team.members?.length || 0})</span>
@@ -1288,7 +1308,7 @@ export const AdminTeamsPage: React.FC = () => {
                                           type="button"
                                           onClick={() => handleDeleteTeam(team)}
                                           className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
-                                          title="Giải thể tổ đội"
+                                          title="Xóa đội"
                                         >
                                           <Trash2 className="w-3.5 h-3.5" />
                                         </button>
@@ -1310,7 +1330,7 @@ export const AdminTeamsPage: React.FC = () => {
                           <div className="flex items-center gap-2">
                             <span className="w-2 h-2 rounded-full bg-slate-300" />
                             <h4 className="font-semibold text-xs text-slate-700">
-                              Các Tỉnh / Thành phố chưa có tổ đội trực thuộc ({emptyGroup.length} tỉnh)
+                              Các tỉnh / thành phố chưa có tổ đội ({emptyGroup.length} tỉnh)
                             </h4>
                           </div>
                           <button
@@ -1318,7 +1338,7 @@ export const AdminTeamsPage: React.FC = () => {
                             onClick={() => setShowEmptyProvinces(!showEmptyProvinces)}
                             className="text-xs text-blue-600 hover:text-blue-800 font-medium cursor-pointer"
                           >
-                            {showEmptyProvinces ? 'Thu gọn' : 'Xem danh sách & thiết lập'}
+                            {showEmptyProvinces ? 'Thu gọn' : 'Xem danh sách'}
                           </button>
                         </div>
 
@@ -1356,8 +1376,9 @@ export const AdminTeamsPage: React.FC = () => {
           {/* NỘI DUNG 2: CHẾ ĐỘ THẺ LƯỚI (FLAT CARDS)                                   */}
           {/* ========================================================================= */}
           {teamsDisplayMode === 'CARDS' && (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-              {filteredTeams.map((team) => (
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                {paginatedTeams.map((team) => (
                 <div
                   key={team.id}
                   className="bg-white rounded-xl border border-slate-200/90 shadow-xs p-4 flex flex-col justify-between gap-3 hover:border-blue-400 transition-all hover:shadow-sm"
@@ -1371,13 +1392,13 @@ export const AdminTeamsPage: React.FC = () => {
                     <div className="text-xs bg-slate-50 px-3 py-2 rounded-lg border border-slate-100 flex items-start gap-2">
                       <Building2 className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
                       <div className="min-w-0 flex-1">
-                        <span className="font-semibold text-slate-700 block">Trụ sở đóng quân:</span>
+                        <span className="font-semibold text-slate-700 block">Địa chỉ trụ sở:</span>
                         <span className="text-slate-600 line-clamp-2">
                           {team.baseAddress || team.zoneName || 'Chưa thiết lập trụ sở'}
                         </span>
                         {team.baseLatitude && team.baseLongitude && (
                           <span className="text-[10px] text-blue-600 font-mono block mt-0.5">
-                            Tọa độ GPS: [{team.baseLatitude.toFixed(4)}, {team.baseLongitude.toFixed(4)}]
+                            Tọa độ: [{team.baseLatitude.toFixed(4)}, {team.baseLongitude.toFixed(4)}]
                           </span>
                         )}
                       </div>
@@ -1393,7 +1414,7 @@ export const AdminTeamsPage: React.FC = () => {
                   <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
                     <div className="min-w-0">
                       <span className="text-slate-700 font-medium block truncate">
-                        {team.leaderName ? `👑 ${parseStaffName(team.leaderName).name}` : 'Chưa có tổ trưởng'}
+                        {team.leaderName ? `👑 ${parseStaffName(team.leaderName).name}` : 'Chưa có đội trưởng'}
                       </span>
                       <div className="mt-0.5">
                         {team.activeTaskCount && team.activeTaskCount > 0 ? (
@@ -1413,7 +1434,7 @@ export const AdminTeamsPage: React.FC = () => {
                         type="button"
                         onClick={() => handleOpenEditTeam(team)}
                         className="px-2.5 py-1 text-xs text-slate-600 hover:text-blue-700 hover:bg-blue-50 border border-slate-200 rounded-md flex items-center gap-1 cursor-pointer transition-colors"
-                        title="Chỉnh sửa tổ đội và quản lý thành viên"
+                        title="Chỉnh sửa thông tin và thành viên đội"
                       >
                         <Edit2 className="w-3 h-3" />
                         <span>Sửa ({team.members?.length || 0})</span>
@@ -1422,15 +1443,27 @@ export const AdminTeamsPage: React.FC = () => {
                         type="button"
                         onClick={() => handleDeleteTeam(team)}
                         className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
-                        title="Giải thể tổ đội"
+                        title="Xóa đội"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>
                 </div>
-              ))}
-            </div>
+                ))}
+              </div>
+              <Pagination
+                currentPage={teamPage}
+                totalPages={Math.ceil(filteredTeams.length / teamPageSize) || 1}
+                totalElements={filteredTeams.length}
+                pageSize={teamPageSize}
+                onPageChange={setTeamPage}
+                onPageSizeChange={(newSize) => {
+                  setTeamPageSize(newSize);
+                  setTeamPage(0);
+                }}
+              />
+            </>
           )}
 
           {/* ========================================================================= */}
@@ -1442,18 +1475,18 @@ export const AdminTeamsPage: React.FC = () => {
                 <table className="w-full text-left text-xs text-slate-700">
                   <thead className="bg-slate-50 text-[11px] font-semibold uppercase text-slate-500 border-b border-slate-200 tracking-wider">
                     <tr>
-                      <th className="py-3 px-4">Tên tổ đội</th>
-                      <th className="py-3 px-4">Địa bàn phụ trách</th>
-                      <th className="py-3 px-4">Loại chuyên trách</th>
-                      <th className="py-3 px-4">Tổ trưởng & Quân số</th>
-                      <th className="py-3 px-4">Trụ sở & Tọa độ GPS</th>
-                      <th className="py-3 px-4 text-center">Nhiệm vụ</th>
+                      <th className="py-3 px-4">Tên đội</th>
+                      <th className="py-3 px-4">Khu vực phụ trách</th>
+                      <th className="py-3 px-4">Loại đội</th>
+                      <th className="py-3 px-4">Đội trưởng & thành viên</th>
+                      <th className="py-3 px-4">Trụ sở & vị trí</th>
+                      <th className="py-3 px-4 text-center">Việc đang làm</th>
                       <th className="py-3 px-4 text-center">Trạng thái</th>
                       <th className="py-3 px-4 text-right">Thao tác</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {filteredTeams.map((team) => (
+                    {paginatedTeams.map((team) => (
                       <tr key={team.id} className="hover:bg-slate-50/80 transition-colors">
                         <td className="py-3 px-4">
                           <div className="font-semibold text-slate-900">{team.name}</div>
@@ -1518,7 +1551,7 @@ export const AdminTeamsPage: React.FC = () => {
                               type="button"
                               onClick={() => handleOpenEditTeam(team)}
                               className="px-2.5 py-1 text-xs text-slate-600 hover:text-blue-700 hover:bg-blue-50 border border-slate-200 rounded-md flex items-center gap-1 cursor-pointer transition-colors"
-                              title="Chỉnh sửa tổ đội và quản lý thành viên"
+                              title="Chỉnh sửa thông tin và thành viên đội"
                             >
                               <Edit2 className="w-3 h-3" />
                               <span>Sửa ({team.members?.length || 0})</span>
@@ -1527,7 +1560,7 @@ export const AdminTeamsPage: React.FC = () => {
                               type="button"
                               onClick={() => handleDeleteTeam(team)}
                               className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
-                              title="Giải thể"
+                              title="Xóa đội"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -1537,6 +1570,19 @@ export const AdminTeamsPage: React.FC = () => {
                     ))}
                   </tbody>
                 </table>
+              </div>
+              <div className="px-4 pb-4 border-t border-slate-100">
+                <Pagination
+                  currentPage={teamPage}
+                  totalPages={Math.ceil(filteredTeams.length / teamPageSize) || 1}
+                  totalElements={filteredTeams.length}
+                  pageSize={teamPageSize}
+                  onPageChange={setTeamPage}
+                  onPageSizeChange={(newSize) => {
+                    setTeamPageSize(newSize);
+                    setTeamPage(0);
+                  }}
+                />
               </div>
             </div>
           )}
@@ -1596,7 +1642,7 @@ export const AdminTeamsPage: React.FC = () => {
                   searchPlaceholder="Tìm nhanh tổ đội..."
                   options={[
                     { value: 'ALL', label: 'Tất cả tổ đội' },
-                    { value: 'UNASSIGNED', label: '🆓 Chưa phân đội (Nhân sự tự do)' },
+                    { value: 'UNASSIGNED', label: '🆓 Chưa vào đội nào' },
                     ...teams.map((t) => ({ value: t.id.toString(), label: t.name })),
                   ]}
                 />
@@ -1637,7 +1683,7 @@ export const AdminTeamsPage: React.FC = () => {
                 </span>
                 <span>•</span>
                 <span>
-                  Tự do: <strong className="text-amber-700 font-bold">{unassignedStaff.length}</strong> người
+                  Chưa vào đội: <strong className="text-amber-700 font-bold">{unassignedStaff.length}</strong> người
                 </span>
 
                 {(staffProvinceFilter !== 'ALL' || staffRegionFilter !== 'ALL' || staffTeamFilter !== 'ALL' || staffSearch) && (
@@ -1665,10 +1711,10 @@ export const AdminTeamsPage: React.FC = () => {
               <table className="w-full text-left text-xs text-slate-700">
                 <thead className="bg-slate-50 text-[11px] font-semibold uppercase text-slate-500 border-b border-slate-200 tracking-wider">
                   <tr>
-                    <th className="py-3 px-4">Nhân sự</th>
+                    <th className="py-3 px-4">Nhân viên</th>
                     <th className="py-3 px-4">Thông tin liên hệ</th>
-                    <th className="py-3 px-4">Tổ đội phụ trách</th>
-                    <th className="py-3 px-4 text-center">Nhiệm vụ active</th>
+                    <th className="py-3 px-4">Đội phụ trách</th>
+                    <th className="py-3 px-4 text-center">Việc đang làm</th>
                     <th className="py-3 px-4 text-center">Trạng thái</th>
                     <th className="py-3 px-4 text-right">Thao tác</th>
                   </tr>
@@ -1677,11 +1723,11 @@ export const AdminTeamsPage: React.FC = () => {
                   {filteredStaff.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="py-10 text-center text-slate-400">
-                        Không có nhân viên nào phù hợp với bộ lọc tìm kiếm.
+                        Không có nhân viên nào phù hợp với bộ lọc bạn chọn.
                       </td>
                     </tr>
                   ) : (
-                    filteredStaff.map((staff) => (
+                    paginatedStaff.map((staff) => (
                       <tr key={staff.id} className="hover:bg-slate-50/80 transition-colors">
                         {/* Avatar & Tên */}
                         <td className="py-3 px-4">
@@ -1693,13 +1739,13 @@ export const AdminTeamsPage: React.FC = () => {
                               <div className="font-semibold text-slate-900 flex items-center gap-1.5">
                                 <span>{staff.fullName}</span>
                                 {staff.isTeamLeader && (
-                                  <span title="Tổ trưởng">
+                                  <span title="Đội trưởng">
                                     <Crown className="w-3.5 h-3.5 text-amber-500" />
                                   </span>
                                 )}
                               </div>
                               <div className="text-[11px] text-slate-500 mt-0.5 line-clamp-1 max-w-xs">
-                                {staff.teamName ? 'Kỹ thuật viên thuộc ' + staff.teamName : 'Kỹ thuật viên tự do'}
+                                {staff.teamName ? 'Kỹ thuật viên thuộc ' + staff.teamName : 'Chưa vào đội nào'}
                               </div>
                             </div>
                           </div>
@@ -1728,7 +1774,7 @@ export const AdminTeamsPage: React.FC = () => {
                               </div>
                             ) : (
                               <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
-                                🆓 Nhân sự tự do
+                                🆓 Chưa vào đội
                               </span>
                             )}
                             <div className="flex flex-wrap items-center gap-1.5">
@@ -1742,7 +1788,7 @@ export const AdminTeamsPage: React.FC = () => {
                               {staff.isTeamLeader && (
                                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
                                   <Crown className="w-3 h-3 text-amber-600" />
-                                  Tổ trưởng
+                                  Đội trưởng
                                 </span>
                               )}
                             </div>
@@ -1800,6 +1846,19 @@ export const AdminTeamsPage: React.FC = () => {
                 </tbody>
               </table>
             </div>
+            <div className="px-4 pb-4 border-t border-slate-100">
+              <Pagination
+                currentPage={staffPage}
+                totalPages={Math.ceil(filteredStaff.length / staffPageSize) || 1}
+                totalElements={filteredStaff.length}
+                pageSize={staffPageSize}
+                onPageChange={setStaffPage}
+                onPageSizeChange={(newSize) => {
+                  setStaffPageSize(newSize);
+                  setStaffPage(0);
+                }}
+              />
+            </div>
           </div>
         </div>
       )}
@@ -1818,10 +1877,10 @@ export const AdminTeamsPage: React.FC = () => {
                 </div>
                 <div>
                   <h3 className="font-bold text-slate-900 text-sm">
-                    {editingTeam ? 'Cập Nhật Tổ Đội Chuyên Trách' : 'Thêm Tổ Đội Chuyên Trách Mới'}
+                    {editingTeam ? 'Cập nhật thông tin đội' : 'Thêm tổ đội mới'}
                   </h3>
                   <p className="text-[11px] text-slate-500">
-                    {editingTeam ? ('Hiệu chỉnh thông tin & phân bổ nhân sự tổ: ' + editingTeam.name) : 'Thiết lập thông tin tổ đội và chỉ định nhân sự'}
+                    {editingTeam ? ('Chỉnh sửa thông tin và thành viên của ' + editingTeam.name) : 'Điền thông tin đội và chọn thành viên phụ trách'}
                   </p>
                 </div>
               </div>
@@ -1887,7 +1946,7 @@ export const AdminTeamsPage: React.FC = () => {
                   <input
                     type="text"
                     required
-                    placeholder="VD: Tổ Khảo Sát Hiện Trường Miền Bắc (Khu QLĐB I)"
+                    placeholder="VD: Đội khảo sát khu vực Hải Châu"
                     value={teamFormData.name}
                     onChange={(e) => setTeamFormData({ ...teamFormData, name: e.target.value })}
                     className="w-full px-3 py-2 bg-white border border-slate-300 rounded-md text-slate-800 focus:outline-none focus:border-blue-500"
@@ -1905,7 +1964,7 @@ export const AdminTeamsPage: React.FC = () => {
                       onChange={(e) => setTeamFormData({ ...teamFormData, teamType: e.target.value as TeamType })}
                       className="w-full px-3 py-2 bg-white border border-slate-300 rounded-md text-slate-800 focus:outline-none focus:border-blue-500"
                     >
-                      <option value="INSPECTION">Khảo sát & đánh giá kỹ thuật</option>
+                      <option value="INSPECTION">Khảo sát & đánh giá hiện trường</option>
                       <option value="CONSTRUCTION">Thi công sửa chữa</option>
                       <option value="EMERGENCY">Cơ động khẩn cấp 24/7</option>
                     </select>
@@ -1914,10 +1973,10 @@ export const AdminTeamsPage: React.FC = () => {
                   <div>
                     <div className="flex items-center justify-between mb-1">
                       <label className="block font-medium text-slate-700">
-                        Chỉ định Tổ Trưởng
+                        Chọn đội trưởng
                       </label>
                       <span className="text-[10px] text-slate-500">
-                        {editingTeam ? ('Tổ có ' + (editingTeam.members?.length || 0) + ' thành viên') : 'Nhân sự tự do'}
+                        {editingTeam ? ('Đội có ' + (editingTeam.members?.length || 0) + ' thành viên') : 'Chưa vào đội'}
                       </span>
                     </div>
                     <select
@@ -1930,7 +1989,7 @@ export const AdminTeamsPage: React.FC = () => {
                       }
                       className="w-full px-3 py-2 bg-white border border-slate-300 rounded-md text-slate-800 focus:outline-none focus:border-blue-500 text-xs font-medium"
                     >
-                      <option value="">-- Chưa chỉ định tổ trưởng --</option>
+                      <option value="">-- Chưa chọn đội trưởng --</option>
                       {eligibleLeaders.map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.name} ({s.email})
@@ -1945,10 +2004,10 @@ export const AdminTeamsPage: React.FC = () => {
                   <div className="flex items-center justify-between">
                     <label className="block font-semibold text-slate-800 text-xs flex items-center gap-1.5">
                       <MapPin className="w-4 h-4 text-blue-600" />
-                      Trụ sở trạm đóng quân & Tọa độ điều phối
+                      Vị trí trụ sở của đội
                     </label>
                     <span className="text-[10px] text-slate-500">
-                      Click bản đồ hoặc tìm địa chỉ để cắm mốc trạm
+                      Nhấp vào bản đồ hoặc tìm địa chỉ để chọn vị trí
                     </span>
                   </div>
 
@@ -2008,7 +2067,7 @@ export const AdminTeamsPage: React.FC = () => {
                       </label>
                       <input
                         type="text"
-                        placeholder="Địa chỉ trụ sở trạm đóng quân"
+                        placeholder="Nhập địa chỉ trụ sở"
                         value={teamFormData.baseAddress || ''}
                         onChange={(e) => setTeamFormData({ ...teamFormData, baseAddress: e.target.value })}
                         className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs text-slate-800 focus:outline-none focus:border-blue-500"
@@ -2031,25 +2090,25 @@ export const AdminTeamsPage: React.FC = () => {
                 {/* Hàng 4: Mô tả nhiệm vụ */}
                 <div>
                   <label className="block font-medium text-slate-700 mb-1">
-                    Mô tả nhiệm vụ & phương tiện máy móc
+                    Mô tả công việc & thiết bị
                   </label>
                   <textarea
                     rows={2}
-                    placeholder="Mô tả phạm vi ứng trực, trang thiết bị chuyên dùng..."
+                    placeholder="Mô tả phạm vi phụ trách, phương tiện hay thiết bị của đội..."
                     value={teamFormData.description}
                     onChange={(e) => setTeamFormData({ ...teamFormData, description: e.target.value })}
                     className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-md text-slate-800 focus:outline-none focus:border-blue-500"
                   />
                 </div>
 
-                {/* Hàng 5: Thành viên tổ đội & Chức năng cho out tổ đội / Thêm nhân sự */}
+                {/* Hàng 5: Thành viên tổ đội & Chức năng rời đội / Thêm nhân viên */}
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <label className="block font-medium text-slate-700">
-                      Thành viên tổ đội ({teamFormData.memberIds?.length || 0} người)
+                      Thành viên trong đội ({teamFormData.memberIds?.length || 0} người)
                     </label>
                     <span className="text-[11px] text-slate-500">
-                      {unassignedStaff.length > 0 ? ('Có ' + unassignedStaff.length + ' nhân sự tự do') : 'Chỉ thành viên thuộc tổ này'}
+                      {unassignedStaff.length > 0 ? ('Có ' + unassignedStaff.length + ' người chưa vào đội') : 'Chỉ thành viên thuộc đội này'}
                     </span>
                   </div>
 
@@ -2057,7 +2116,7 @@ export const AdminTeamsPage: React.FC = () => {
                   <div className="border border-slate-200 rounded-lg divide-y divide-slate-100 max-h-40 overflow-y-auto bg-slate-50/50">
                     {(teamFormData.memberIds || []).length === 0 ? (
                       <div className="p-3 text-center text-xs text-slate-400 italic">
-                        Tổ đội chưa có thành viên nào. Hãy chọn nhân sự tự do bên dưới để thêm vào.
+                        Đội chưa có thành viên nào. Bạn có thể chọn nhân viên bên dưới để thêm vào nhé.
                       </div>
                     ) : (
                       (teamFormData.memberIds || []).map((mId) => {
@@ -2083,12 +2142,12 @@ export const AdminTeamsPage: React.FC = () => {
                               <span className="text-slate-400 text-[11px] truncate hidden sm:inline">({staff.email})</span>
                               {isLeader && (
                                 <span className="shrink-0 text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded">
-                                  Tổ trưởng
+                                  Đội trưởng
                                 </span>
                               )}
                             </div>
 
-                            {/* Nút Cho out tổ đội trực tiếp */}
+                            {/* Nút rời đội trực tiếp */}
                             <button
                               type="button"
                               onClick={() => {
@@ -2099,13 +2158,13 @@ export const AdminTeamsPage: React.FC = () => {
                                   memberIds: newIds,
                                   leaderId: wasLeader ? undefined : teamFormData.leaderId,
                                 });
-                                toast.info('Đã gỡ ' + parsed.name + ' khỏi tổ (bấm Lưu thay đổi để hoàn tất)');
+                                toast.info('Đã gỡ ' + parsed.name + ' khỏi đội (bấm Lưu thay đổi để hoàn tất)');
                               }}
                               className="px-2.5 py-1 text-[11px] font-medium text-rose-600 hover:text-rose-700 hover:bg-rose-50 border border-rose-200 rounded transition-colors cursor-pointer shrink-0 flex items-center gap-1"
-                              title="Cho thành viên này out tổ đội"
+                              title="Chuyển thành viên này ra khỏi đội"
                             >
                               <LogOut className="w-3 h-3" />
-                              <span>Cho out tổ</span>
+                              <span>Rời đội</span>
                             </button>
                           </div>
                         );
@@ -2113,14 +2172,14 @@ export const AdminTeamsPage: React.FC = () => {
                     )}
                   </div>
 
-                  {/* Thanh thêm nhanh nhân sự tự do vào tổ đội */}
+                  {/* Thanh thêm nhanh nhân viên chưa vào đội */}
                   <div className="mt-2 flex items-center gap-2">
                     <select
                       value={staffToAddInTeamForm}
                       onChange={(e) => setStaffToAddInTeamForm(e.target.value)}
                       className="flex-1 px-3 py-1.5 bg-white border border-slate-300 rounded-md text-xs text-slate-800 focus:outline-none focus:border-blue-500"
                     >
-                      <option value="">-- Chọn nhân sự tự do cần bổ sung --</option>
+                      <option value="">-- Chọn nhân viên chưa vào đội --</option>
                       {unassignedStaff
                         .filter((s) => !(teamFormData.memberIds || []).includes(s.id))
                         .map((s) => {
@@ -2214,10 +2273,10 @@ export const AdminTeamsPage: React.FC = () => {
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                   <UserPlus className="w-3.5 h-3.5 text-blue-600" />
-                  Bổ sung nhân sự tự do vào tổ đội
+                  Thêm nhân viên vào đội
                 </span>
                 <span className="text-[11px] text-slate-500">
-                  {unassignedStaffInManagingTeamProvince.length} nhân sự tự do tại địa bàn
+                  {unassignedStaffInManagingTeamProvince.length} người chưa vào đội tại khu vực
                 </span>
               </div>
 
@@ -2228,9 +2287,9 @@ export const AdminTeamsPage: React.FC = () => {
                   onChange={(e) => setSelectedStaffToAdd(e.target.value)}
                   className="flex-1 px-3 py-1.5 bg-white border border-slate-300 rounded-md text-xs text-slate-800 focus:outline-none focus:border-blue-500 font-medium"
                 >
-                  <option value="">-- Chọn nhân sự tự do cần thêm --</option>
+                  <option value="">-- Chọn nhân viên chưa vào đội --</option>
                   {unassignedStaffInManagingTeamProvince.length > 0 && (
-                    <optgroup label={`Nhân sự tự do tại ${managingMembersTeam.zoneName || 'địa bàn'} (${unassignedStaffInManagingTeamProvince.length})`}>
+                    <optgroup label={`Nhân viên chưa vào đội tại ${managingMembersTeam.zoneName || 'khu vực'} (${unassignedStaffInManagingTeamProvince.length})`}>
                       {unassignedStaffInManagingTeamProvince.map((s) => {
                         const parsed = parseStaffName(s.fullName);
                         return (
@@ -2242,7 +2301,7 @@ export const AdminTeamsPage: React.FC = () => {
                     </optgroup>
                   )}
                   {otherUnassignedStaff.length > 0 && (
-                    <optgroup label={`Nhân sự tự do khu vực khác (${otherUnassignedStaff.length})`}>
+                    <optgroup label={`Nhân viên chưa vào đội ở khu vực khác (${otherUnassignedStaff.length})`}>
                       {otherUnassignedStaff.map((s) => {
                         const parsed = parseStaffName(s.fullName);
                         return (
@@ -2262,14 +2321,14 @@ export const AdminTeamsPage: React.FC = () => {
                   className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold rounded-md shadow-2xs flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
                 >
                   <UserPlus className="w-3.5 h-3.5" />
-                  <span>{submitting ? 'Thêm...' : 'Thêm vào tổ'}</span>
+                  <span>{submitting ? 'Đang thêm...' : 'Thêm vào đội'}</span>
                 </button>
               </div>
 
-              {/* Quick-add chips: Ưu tiên nhân sự tự do cùng địa bàn, click 1 phát là vào tổ ngay */}
+              {/* Quick-add chips: Ưu tiên nhân sự chưa vào đội cùng địa bàn */}
               {unassignedStaff.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 pt-0.5">
-                  <span className="text-slate-400 font-medium">Thêm nhanh 1-chạm:</span>
+                  <span className="text-slate-400 font-medium">Thêm nhanh:</span>
                   {(unassignedStaffInManagingTeamProvince.length > 0
                     ? unassignedStaffInManagingTeamProvince
                     : unassignedStaff.slice(0, 6)
@@ -2280,7 +2339,7 @@ export const AdminTeamsPage: React.FC = () => {
                       disabled={submitting}
                       onClick={() => handleAddMemberToTeam(s.id)}
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 hover:border-blue-300 transition-all cursor-pointer font-medium shadow-2xs"
-                      title={`Bổ sung ngay ${s.fullName} vào tổ`}
+                      title={`Thêm ngay ${s.fullName} vào đội`}
                     >
                       <Plus className="w-3 h-3 text-blue-600" />
                       <span>{parseStaffName(s.fullName).name}</span>
@@ -2300,13 +2359,13 @@ export const AdminTeamsPage: React.FC = () => {
                   </span>
                 </h4>
                 <span className="text-[11px] text-slate-500">
-                  Tổ trưởng: <strong className="text-slate-800">{managingMembersTeam.leaderName || 'Chưa có'}</strong>
+                  Đội trưởng: <strong className="text-slate-800">{managingMembersTeam.leaderName || 'Chưa có'}</strong>
                 </span>
               </div>
 
               {(!managingMembersTeam.members || managingMembersTeam.members.length === 0) ? (
                 <div className="p-8 bg-slate-50 rounded-xl border border-dashed border-slate-300 text-center text-xs text-slate-500">
-                  Tổ đội này hiện chưa có thành viên nào. Hãy chọn nhân sự ở trên để thêm vào tổ.
+                  Đội này hiện chưa có thành viên nào. Bạn hãy chọn nhân viên ở trên để thêm vào đội nhé.
                 </div>
               ) : (
                 <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden bg-white shadow-2xs">
@@ -2354,7 +2413,7 @@ export const AdminTeamsPage: React.FC = () => {
 
                               {isLeader && (
                                 <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.2 rounded">
-                                  <Crown className="w-2.5 h-2.5 text-amber-600" /> Tổ trưởng
+                                  <Crown className="w-2.5 h-2.5 text-amber-600" /> Đội trưởng
                                 </span>
                               )}
 
@@ -2385,9 +2444,9 @@ export const AdminTeamsPage: React.FC = () => {
                               disabled={submitting}
                               onClick={() => handleSetTeamLeader(member.id, cleanName)}
                               className="text-[11px] font-medium text-slate-600 hover:text-amber-800 hover:bg-amber-50 px-2 py-1 rounded transition-colors cursor-pointer"
-                              title="Chỉ định nhân sự này làm tổ trưởng"
+                              title="Chọn người này làm đội trưởng"
                             >
-                              Làm Tổ trưởng
+                              Chọn làm đội trưởng
                             </button>
                           )}
 
@@ -2396,9 +2455,9 @@ export const AdminTeamsPage: React.FC = () => {
                             disabled={submitting}
                             onClick={() => handleRemoveMemberFromTeam(member.id, cleanName)}
                             className="px-2.5 py-1 text-[11px] font-semibold text-rose-600 hover:text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-md transition-colors cursor-pointer flex items-center gap-1 shadow-2xs"
-                            title="Cho nhân sự này out tổ đội (trở về nhân sự tự do)"
+                            title="Chuyển nhân viên này ra khỏi đội"
                           >
-                            <span>🚪 Cho out tổ</span>
+                            <span>Rời đội</span>
                           </button>
                         </div>
                       </div>
@@ -2411,7 +2470,7 @@ export const AdminTeamsPage: React.FC = () => {
             {/* Footer */}
             <div className="pt-3 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
               <span>
-                💡 Khi nhân sự rời tổ, họ sẽ ở trạng thái <strong>Tự do</strong> và có thể gán vào bất kỳ tổ đội nào khác.
+                💡 Khi rời đội, nhân viên sẽ chuyển về trạng thái <strong>Chưa vào đội</strong> và có thể thêm vào đội khác bất cứ lúc nào.
               </span>
               <button
                 type="button"
@@ -2437,7 +2496,7 @@ export const AdminTeamsPage: React.FC = () => {
                   <UserCheck className="w-4 h-4" />
                 </div>
                 <h3 className="font-semibold text-slate-900 text-sm">
-                  {editingStaff ? 'Cập Nhật Hồ Sơ Nhân Viên' : 'Thêm Nhân Viên Kỹ Thuật Mới'}
+                  {editingStaff ? 'Cập nhật thông tin nhân viên' : 'Thêm nhân viên mới'}
                 </h3>
               </div>
               <button
@@ -2451,7 +2510,7 @@ export const AdminTeamsPage: React.FC = () => {
             <form onSubmit={handleSubmitStaff} className="flex flex-col gap-3.5 text-xs">
               <div>
                 <label className="block font-medium text-slate-700 mb-1">
-                  Họ và tên nhân sự <span className="text-rose-600">*</span>
+                  Họ và tên <span className="text-rose-600">*</span>
                 </label>
                 <input
                   type="text"
@@ -2531,7 +2590,7 @@ export const AdminTeamsPage: React.FC = () => {
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="block font-medium text-slate-700">
-                      Gán vào Tổ Đội
+                      Thuộc tổ đội
                     </label>
                     <span className="text-[10px] text-slate-500">
                       {teamsInSelectedProvince.length} đội tại địa bàn
@@ -2551,7 +2610,7 @@ export const AdminTeamsPage: React.FC = () => {
                     }}
                     className="w-full px-3 py-2 bg-white border border-slate-300 rounded-md text-slate-800 focus:outline-none focus:border-blue-500 font-medium"
                   >
-                    <option value="">-- Chưa phân đội (Nhân sự tự do) --</option>
+                    <option value="">-- Chưa vào đội nào --</option>
                     {teamsInSelectedProvince.map((t) => (
                       <option key={t.id} value={t.id}>
                         {t.name}
@@ -2561,7 +2620,7 @@ export const AdminTeamsPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Chỉ định làm Tổ Trưởng (Chỉ khả dụng khi đã chọn Tổ Đội) */}
+              {/* Chỉ định làm Đội trưởng (Chỉ khả dụng khi đã chọn Tổ Đội) */}
               {staffFormData.teamId && (
                 <div className="p-2.5 rounded-lg bg-amber-50/70 border border-amber-200 flex items-center">
                   <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-700">
@@ -2573,7 +2632,7 @@ export const AdminTeamsPage: React.FC = () => {
                     />
                     <span className="flex items-center gap-1 font-semibold text-slate-900">
                       <Crown className="w-3.5 h-3.5 text-amber-500" />
-                      Chỉ định làm Tổ Trưởng của tổ này
+                      Chọn làm đội trưởng của đội này
                     </span>
                   </label>
                 </div>
@@ -2618,7 +2677,7 @@ export const AdminTeamsPage: React.FC = () => {
                   <div className="text-xs text-slate-500 mt-0.5 flex items-center gap-2">
                     <span>📍 {viewingTasksTeam.zoneName || viewingTasksTeam.corridor || 'Toàn mạng lưới'}</span>
                     <span>•</span>
-                    <span>👤 {viewingTasksTeam.leaderName || 'Chưa chỉ định tổ trưởng'}</span>
+                    <span>👤 {viewingTasksTeam.leaderName || 'Chưa có đội trưởng'}</span>
                   </div>
                 </div>
               </div>
@@ -2733,7 +2792,7 @@ export const AdminTeamsPage: React.FC = () => {
             {/* Modal Footer */}
             <div className="flex justify-between items-center pt-3 border-t border-slate-200">
               <span className="text-[11px] text-slate-500">
-                Nhấp vào mã phiếu sự cố để mở toàn bộ hồ sơ kỹ thuật & ảnh hiện trường.
+                Nhấp vào mã sự cố để xem chi tiết thông tin và ảnh hiện trường.
               </span>
               <button
                 type="button"

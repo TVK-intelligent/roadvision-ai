@@ -12,8 +12,8 @@ interface BeforeAfterSliderProps {
 export const BeforeAfterSlider: React.FC<BeforeAfterSliderProps> = ({
   beforeImageUrl,
   afterImageUrl,
-  beforeLabel = 'Trước xử lý',
-  afterLabel = 'Sau nghiệm thu',
+  beforeLabel = 'Trước khi sửa',
+  afterLabel = 'Sau khi sửa',
   className = 'min-h-[420px] w-full',
 }) => {
   const [sliderPosition, setSliderPosition] = useState<number>(50);
@@ -185,7 +185,7 @@ export const BeforeAfterSlider: React.FC<BeforeAfterSliderProps> = ({
             </div>
 
             <div className="absolute bottom-2 left-1/2 -translate-x-1/2 z-10 px-2.5 py-0.5 rounded-md bg-black/60 backdrop-blur-xs text-[11px] text-white/90 pointer-events-none">
-              Kéo thanh trượt để so sánh trước và sau thi công
+              Kéo thanh trượt để so sánh trước và sau khi sửa
             </div>
           </div>
         )}
@@ -203,7 +203,7 @@ export const BeforeAfterSlider: React.FC<BeforeAfterSliderProps> = ({
       {isFullscreen && (
         <div className="fixed inset-0 z-[10000] bg-slate-900/90 flex flex-col p-4 md:p-6 animate-in fade-in">
           <div className="flex items-center justify-between pb-3 border-b border-white/10 text-white">
-            <span className="font-semibold text-sm">So sánh trước và sau thi công hoàn thiện</span>
+            <span className="font-semibold text-sm">So sánh trước và sau khi sửa</span>
             <button
               onClick={() => setIsFullscreen(false)}
               className="px-3 py-1.5 rounded-md bg-white/10 hover:bg-white/20 text-white text-xs font-medium flex items-center gap-1.5 transition-colors"

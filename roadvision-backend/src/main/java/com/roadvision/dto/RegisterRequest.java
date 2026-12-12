@@ -1,6 +1,5 @@
 package com.roadvision.dto;
 
-import com.roadvision.enums.Role;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -26,6 +25,4 @@ public class RegisterRequest {
     private String fullName;
 
     private String phone;
-
-    private Role role; // Mặc định ROLE_CITIZEN nếu null
 }

@@ -109,6 +109,7 @@ public class IncidentResponse {
         private java.math.BigDecimal aiVerificationConfidence;
         private String aiVerificationDetectionsJson;
         private String aiVerificationNotes;
+        private String actualMaterialsJson;
         private java.util.List<com.roadvision.util.ImageTensorUtil.BoundingBox> verificationBoxes;
         private LocalDateTime resolvedAt;
     }

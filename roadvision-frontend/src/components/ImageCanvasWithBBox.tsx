@@ -54,11 +54,61 @@ export const ImageCanvasWithBBox: React.FC<ImageCanvasProps> = ({
         onLoad={handleImageLoad}
       />
 
+      {/* Lớp SVG Polygon ôm sát đường bao đối tượng (Segmentation Contour) */}
+      {naturalSize &&
+        naturalSize.width > 0 &&
+        naturalSize.height > 0 &&
+        aiDetection?.boxes &&
+        aiDetection.boxes.some((b) => Array.isArray(b.polygon) && b.polygon.length >= 3) && (
+          <svg
+            viewBox={`0 0 ${naturalSize.width} ${naturalSize.height}`}
+            preserveAspectRatio="none"
+            className="absolute inset-0 w-full h-full pointer-events-none z-[5]"
+          >
+            {aiDetection.boxes.map((box, idx) => {
+              if (!Array.isArray(box.polygon) || box.polygon.length < 3) return null;
+              const isCrack = box.className?.includes('CRACK');
+              const isFlood = box.className?.includes('FLOOD');
+              const isObstacle = box.className?.includes('OBSTACLE');
+              const stroke = isCrack
+                ? '#f59e0b'
+                : isFlood
+                  ? '#06b6d4'
+                  : isObstacle
+                    ? '#f43f5e'
+                    : '#2563eb';
+              const fill = isCrack
+                ? 'rgba(245, 158, 11, 0.22)'
+                : isFlood
+                  ? 'rgba(6, 182, 212, 0.22)'
+                  : isObstacle
+                    ? 'rgba(244, 63, 94, 0.22)'
+                    : 'rgba(37, 99, 235, 0.22)';
+              const pointsAttr = box.polygon
+                .filter((pt) => Array.isArray(pt) && pt.length >= 2)
+                .map((pt) => `${pt[0]},${pt[1]}`)
+                .join(' ');
+              if (!pointsAttr) return null;
+              return (
+                <polygon
+                  key={`poly-${idx}`}
+                  points={pointsAttr}
+                  fill={fill}
+                  stroke={stroke}
+                  strokeWidth={Math.max(2, naturalSize.width / 260)}
+                  strokeLinejoin="round"
+                />
+              );
+            })}
+          </svg>
+        )}
+
       {/* Render danh sách TẤT CẢ các Hộp bao Bounding Box của AI */}
       {naturalSize && naturalSize.width > 0 && naturalSize.height > 0 && (
         <>
           {aiDetection?.boxes && aiDetection.boxes.length > 0 ? (
             aiDetection.boxes.map((box, idx) => {
+              const hasPolygon = Array.isArray(box.polygon) && box.polygon.length >= 3;
               const bTop = (box.y / naturalSize.height) * 100;
               const bLeft = (box.x / naturalSize.width) * 100;
               const bW = (box.width / naturalSize.width) * 100;
@@ -113,7 +163,9 @@ export const ImageCanvasWithBBox: React.FC<ImageCanvasProps> = ({
               return (
                 <div
                   key={idx}
-                  className={`absolute border-2 rounded transition-all duration-300 pointer-events-none ${borderColor}`}
+                  className={`absolute rounded transition-all duration-300 pointer-events-none ${
+                    hasPolygon ? 'border border-dashed opacity-85' : 'border-2'
+                  } ${borderColor}`}
                   style={{
                     top: `${Math.max(0, bTop)}%`,
                     left: `${Math.max(0, bLeft)}%`,
@@ -207,8 +259,8 @@ export const ImageCanvasWithBBox: React.FC<ImageCanvasProps> = ({
             <AlertCircle className="w-4 h-4 text-secondary shrink-0" />
             <span>
               {aiDetection
-                ? `AI quét ảnh (${aiDetection.inferenceMs || 0}ms): Chưa phát hiện hư hỏng có độ tin cậy ≥ ${Math.round((aiDetection.activeThreshold ?? 0.20) * 100)}%. Bạn có thể kéo thanh trượt xuống để phát hiện nhạy hơn hoặc gửi báo cáo để chuyên viên thẩm định.`
-                : 'Đang chuẩn bị quét thị giác AI...'}
+                ? `Chưa nhận diện rõ hư hỏng ở mức ${Math.round((aiDetection.activeThreshold ?? 0.20) * 100)}% (${aiDetection.inferenceMs || 0}ms). Bạn có thể kéo mức lọc xuống thấp hơn hoặc gửi ảnh để nhân viên kiểm tra trực tiếp.`
+                : 'Đang chuẩn bị phân tích ảnh...'}
             </span>
           </div>
         )}
@@ -219,7 +271,7 @@ export const ImageCanvasWithBBox: React.FC<ImageCanvasProps> = ({
         <div className="fixed inset-0 z-[10000] bg-black/90 backdrop-blur-md flex flex-col p-4 md:p-6 animate-in fade-in">
           <div className="flex items-center justify-between pb-3 border-b border-white/10 text-white">
             <div className="flex items-center gap-2">
-              <span className="font-bold text-base">Xem Toàn Cảnh Độ Phân Giải Cao & Khung Nhận Diện AI</span>
+              <span className="font-bold text-base">Xem ảnh kích thước lớn</span>
               {naturalSize && (
                 <span className="text-xs font-mono text-white/70 bg-white/10 px-2 py-0.5 rounded">
                   {naturalSize.width} x {naturalSize.height} px
@@ -231,7 +283,7 @@ export const ImageCanvasWithBBox: React.FC<ImageCanvasProps> = ({
               className="px-4 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs flex items-center gap-1.5 transition-colors"
             >
               <Minimize2 className="w-4 h-4" />
-              <span>Đóng / Thu Nhỏ</span>
+              <span>Đóng</span>
             </button>
           </div>
 
