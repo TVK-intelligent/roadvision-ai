@@ -1473,6 +1473,9 @@ public class GeminiChatService {
             case CLOSED -> "Đã đóng sự cố";
             case REJECTED -> "Từ chối tiếp nhận";
             case REWORK_REQUIRED -> "Yêu cầu làm lại (Chưa đạt chuẩn)";
+            case WITHDRAWN -> "Người dân đã rút lại phản ánh";
+            case DISPUTED -> "Đang khiếu nại chất lượng";
+            case DUPLICATE -> "Trùng lặp với sự cố đã ghi nhận";
         };
     }
 }

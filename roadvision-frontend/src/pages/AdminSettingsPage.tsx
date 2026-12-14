@@ -254,7 +254,7 @@ export const AdminSettingsPage: React.FC = () => {
   ];
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-5 pb-24">
       {/* ========================================================= */}
       {/* 1. PHÍA TRÊN: TIÊU ĐỀ, MÔ TẢ VÀ TRẠNG THÁI CẤU HÌNH      */}
       {/* ========================================================= */}
@@ -296,7 +296,7 @@ export const AdminSettingsPage: React.FC = () => {
       {/* ========================================================= */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
         {/* Bên trái: Menu danh mục cài đặt */}
-        <div className="md:col-span-4 lg:col-span-3 bg-white rounded-2xl border border-slate-200/80 p-2.5 shadow-xs space-y-1">
+        <div className="md:col-span-4 lg:col-span-3 bg-white rounded-lg border border-slate-200 p-2.5 space-y-1">
           <div className="px-3 py-2 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
             Danh mục cài đặt
           </div>
@@ -310,9 +310,9 @@ export const AdminSettingsPage: React.FC = () => {
                   key={item.key}
                   type="button"
                   onClick={() => setActiveCategory(item.key)}
-                  className={`w-full text-left px-3 py-2.5 rounded-xl text-xs transition-all cursor-pointer flex items-center justify-between group ${
+                  className={`w-full text-left px-3 py-2.5 rounded-md text-xs transition-all cursor-pointer flex items-center justify-between group ${
                     isActive
-                      ? 'bg-blue-600 text-white font-semibold shadow-xs shadow-blue-500/20'
+                      ? 'bg-blue-600 text-white font-semibold'
                       : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium'
                   }`}
                 >
@@ -333,7 +333,7 @@ export const AdminSettingsPage: React.FC = () => {
         </div>
 
         {/* Bên phải: Nội dung cấu hình */}
-        <div className="md:col-span-8 lg:col-span-9 bg-white rounded-2xl border border-slate-200/80 p-6 shadow-xs space-y-6">
+        <div className="md:col-span-8 lg:col-span-9 bg-white rounded-lg border border-slate-200 p-6 space-y-6">
           {/* ========================================================= */}
           {/* MỤC 1: CẤU HÌNH AI                                        */}
           {/* ========================================================= */}

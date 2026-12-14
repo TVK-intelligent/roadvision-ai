@@ -117,7 +117,7 @@ export const DashboardIncidentMap: React.FC<DashboardIncidentMapProps> = ({
           <p className="text-xs text-slate-500 max-w-xs">{emptyText}</p>
         </div>
       ) : (
-        <div className={`${heightClassName} w-full rounded-lg overflow-hidden border border-slate-200 relative z-0`}>
+        <div className={`${heightClassName} w-full rounded-lg overflow-hidden border border-slate-200 relative z-0 isolate`}>
           <MapContainer
             center={defaultCenter}
             zoom={focusVietnam ? 13.5 : 12}

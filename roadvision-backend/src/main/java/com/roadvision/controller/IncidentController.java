@@ -41,6 +41,9 @@ public class IncidentController {
     private final UserService userService;
     private final JwtTokenProvider jwtTokenProvider;
     private final com.roadvision.service.AiInferenceService aiInferenceService;
+    private final com.roadvision.ai.queue.InferenceQueueService inferenceQueueService;
+    private final com.roadvision.ai.verify.DetectionVerifier detectionVerifier;
+    private final com.roadvision.security.PublicIpRateLimiter publicIpRateLimiter;
 
     /**
      * PHA 1 & 2: Tiếp nhận phản ánh từ người dân & AI tự động phân tích
@@ -114,7 +117,21 @@ public class IncidentController {
     @Operation(summary = "Quét thử và phân tích ảnh thời gian thực qua YOLOv8 ONNX Runtime (Công khai)")
     public ResponseEntity<Map<String, Object>> analyzeImage(
             @RequestParam("image") MultipartFile image,
-            @RequestParam(value = "threshold", required = false, defaultValue = "0.25") float threshold) {
+            @RequestParam(value = "threshold", required = false, defaultValue = "0.25") float threshold,
+            jakarta.servlet.http.HttpServletRequest httpRequest) {
+        if (!publicIpRateLimiter.tryAcquire("ai-analyze", httpRequest, 20, 60_000L)) {
+            return ResponseEntity.status(429).body(Map.of(
+                    "message", "Bạn đang quét ảnh quá nhanh. Vui lòng đợi 1 phút rồi thử lại.",
+                    "count", 0,
+                    "boxes", List.of()
+            ));
+        }
+        if (image == null || image.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Vui lòng chọn tệp ảnh hợp lệ."));
+        }
+        if (image.getSize() > 5L * 1024 * 1024) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Ảnh vượt quá giới hạn tối đa 5MB cho phân tích AI."));
+        }
         long start = System.currentTimeMillis();
         List<com.roadvision.util.ImageTensorUtil.BoundingBox> boxes = new ArrayList<>();
         int imgWidth = 0;
@@ -139,8 +156,83 @@ public class IncidentController {
             if (bimg != null) {
                 imgWidth = bimg.getWidth();
                 imgHeight = bimg.getHeight();
+                var cached = (imageSha256 != null && threshold >= 0.20f && threshold <= 0.30f)
+                        ? aiInferenceService.getCachedInference(imageSha256)
+                        : null;
+                if (cached != null && !cached.boxes().isEmpty()) {
+                    boxes = new ArrayList<>(cached.boxes());
+                } else {
+                    List<com.roadvision.ai.postprocess.DetectionBox> rawBoxes = inferenceQueueService.submitAndWait(bimg);
+                    List<com.roadvision.ai.postprocess.DetectionBox> thresholdFiltered = rawBoxes.stream()
+                            .filter(d -> d.confidence() >= threshold)
+                            .toList();
+                    var vr = detectionVerifier.verify(thresholdFiltered, bimg);
+                    for (com.roadvision.ai.postprocess.DetectionBox d : vr.acceptedBoxes()) {
+                        int bx = Math.max(0, Math.round(d.x1()));
+                        int by = Math.max(0, Math.round(d.y1()));
+                        int bw = Math.max(1, Math.min(imgWidth - bx, Math.round(d.x2() - d.x1())));
+                        int bh = Math.max(1, Math.min(imgHeight - by, Math.round(d.y2() - d.y1())));
+                        boxes.add(com.roadvision.util.ImageTensorUtil.BoundingBox.builder()
+                                .className(d.className())
+                                .confidence(d.confidence())
+                                .x(bx)
+                                .y(by)
+                                .width(bw)
+                                .height(bh)
+                                .polygon(d.polygon())
+                                .build());
+                    }
+
+                    // Fallback 1-tile Road-ROI: chỉ chạy khi Pass 1 không bắt được box nào (hỗ trợ ảnh góc rộng/vết nứt mảnh)
+                    if (boxes.isEmpty() && imgWidth >= 120 && imgHeight >= 120) {
+                        int roiX = Math.round(imgWidth * 0.08f);
+                        int roiY = Math.round(imgHeight * 0.22f);
+                        int roiW = Math.min(imgWidth - roiX, Math.round(imgWidth * 0.84f));
+                        int roiH = imgHeight - roiY;
+                        if (roiW >= 64 && roiH >= 64) {
+                            java.awt.image.BufferedImage roiImg = bimg.getSubimage(roiX, roiY, roiW, roiH);
+                            List<com.roadvision.ai.postprocess.DetectionBox> roiRaw = inferenceQueueService.submitAndWait(roiImg);
+                            List<com.roadvision.ai.postprocess.DetectionBox> roiFiltered = roiRaw.stream()
+                                    .filter(d -> d.confidence() >= threshold)
+                                    .toList();
+                            var roiVr = detectionVerifier.verify(roiFiltered, roiImg);
+                            for (com.roadvision.ai.postprocess.DetectionBox d : roiVr.acceptedBoxes()) {
+                                int bx = Math.max(0, Math.min(imgWidth - 1, roiX + Math.round(d.x1())));
+                                int by = Math.max(0, Math.min(imgHeight - 1, roiY + Math.round(d.y1())));
+                                int bw = Math.max(1, Math.min(imgWidth - bx, Math.round(d.x2() - d.x1())));
+                                int bh = Math.max(1, Math.min(imgHeight - by, Math.round(d.y2() - d.y1())));
+                                java.util.List<int[]> offsetPoly = null;
+                                if (d.polygon() != null && !d.polygon().isEmpty()) {
+                                    offsetPoly = new java.util.ArrayList<>(d.polygon().size());
+                                    for (int[] pt : d.polygon()) {
+                                        if (pt != null && pt.length >= 2) {
+                                            offsetPoly.add(new int[]{
+                                                    Math.max(0, Math.min(imgWidth - 1, roiX + pt[0])),
+                                                    Math.max(0, Math.min(imgHeight - 1, roiY + pt[1]))
+                                            });
+                                        }
+                                    }
+                                }
+                                boxes.add(com.roadvision.util.ImageTensorUtil.BoundingBox.builder()
+                                        .className(d.className())
+                                        .confidence(d.confidence())
+                                        .x(bx)
+                                        .y(by)
+                                        .width(bw)
+                                        .height(bh)
+                                        .polygon(offsetPoly)
+                                        .build());
+                            }
+                        }
+                    }
+                }
             }
-            boxes = aiInferenceService.runInferenceList(new java.io.ByteArrayInputStream(bytes), threshold);
+        } catch (com.roadvision.ai.queue.InferenceOverloadException overload) {
+            return ResponseEntity.status(429).body(Map.of(
+                    "message", overload.getMessage(),
+                    "count", 0,
+                    "boxes", List.of()
+            ));
         } catch (Exception e) {
             // empty boxes
         }
@@ -234,7 +326,7 @@ public class IncidentController {
     @GetMapping("/lookup/{code}")
     @Operation(summary = "Tra cứu nhanh phản ánh theo mã phiếu (#RC-...) hoặc ID")
     public ResponseEntity<IncidentResponse> lookupIncident(@PathVariable("code") String code) {
-        return ResponseEntity.ok(incidentService.getIncidentByTicketOrId(code));
+        return ResponseEntity.ok(sanitizeForPublic(incidentService.getIncidentByTicketOrId(code)));
     }
 
     /**
@@ -310,21 +402,6 @@ public class IncidentController {
     }
 
     /**
-     * PHA 3: Quản trị viên duyệt và phân công kỹ thuật viên phụ trách
-     */
-    @PatchMapping("/{id}/assign")
-    @PreAuthorize("hasRole('ADMIN')")
-    @Operation(summary = "Pha 3: Quản trị viên thẩm định và phân công nhân viên kỹ thuật")
-    public ResponseEntity<IncidentResponse> assignIncident(
-            @RequestHeader("Authorization") String authHeader,
-            @PathVariable("id") Long id,
-            @Valid @RequestBody AssignmentRequest request) {
-
-        Long adminId = getUserIdFromHeader(authHeader);
-        return ResponseEntity.ok(incidentService.assignIncident(id, request, adminId));
-    }
-
-    /**
      * PHA 3: Quản trị viên từ chối tiếp nhận sự cố
      */
     @PostMapping("/{id}/reject")
@@ -350,23 +427,8 @@ public class IncidentController {
 
         Long userId = getUserIdFromHeader(authHeader);
         IncidentStatus status = IncidentStatus.valueOf(body.get("status"));
-        return ResponseEntity.ok(incidentService.updateStatus(id, status, userId));
-    }
-
-    /**
-     * PHA 4: Kỹ thuật viên nộp ảnh nghiệm thu hiện trường (Proof of Work)
-     */
-    @PostMapping(value = "/{id}/resolve", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @PreAuthorize("hasRole('STAFF')")
-    @Operation(summary = "Pha 4: Kỹ thuật viên nộp ảnh hoàn tất nghiệm thu mặt đường (Proof of Work)")
-    public ResponseEntity<IncidentResponse> resolveIncident(
-            @RequestHeader("Authorization") String authHeader,
-            @PathVariable("id") Long id,
-            @RequestParam("proofImage") MultipartFile proofImage,
-            @RequestParam(value = "notes", required = false) String notes) {
-
-        Long staffId = getUserIdFromHeader(authHeader);
-        return ResponseEntity.ok(incidentService.resolveIncident(id, proofImage, notes, staffId));
+        String reason = body.get("reason");
+        return ResponseEntity.ok(incidentService.updateStatus(id, status, userId, reason));
     }
 
     /**
@@ -418,6 +480,27 @@ public class IncidentController {
         Long userId = getUserIdFromHeader(authHeader);
         Role userRole = resolveRoleFromAuthentication(authentication);
         return ResponseEntity.ok(incidentService.disputeIncident(id, request, userId, userRole));
+    }
+
+    @GetMapping("/disputes")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Admin lấy danh sách các sự cố đang bị khiếu nại (DISPUTED)")
+    public ResponseEntity<Page<IncidentResponse>> getDisputedIncidents(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        Pageable pageable = PageRequest.of(page, size, Sort.by("updatedAt").descending());
+        return ResponseEntity.ok(incidentService.getDisputedIncidents(pageable));
+    }
+
+    @PostMapping("/{id}/resolve-dispute")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Admin giải quyết khiếu nại: REOPEN (yêu cầu thi công lại) hoặc DISMISS (bác bỏ, giữ đóng hồ sơ)")
+    public ResponseEntity<IncidentResponse> resolveDispute(
+            @RequestHeader("Authorization") String authHeader,
+            @PathVariable("id") Long id,
+            @RequestBody Map<String, String> body) {
+        Long adminId = getUserIdFromHeader(authHeader);
+        return ResponseEntity.ok(incidentService.resolveDispute(id, body.get("decision"), body.get("note"), adminId));
     }
 
     private Role resolveRoleFromAuthentication(org.springframework.security.core.Authentication authentication) {
@@ -475,16 +558,6 @@ public class IncidentController {
     }
 
     /**
-     * API Tiện ích: Lấy danh sách nhân viên kỹ thuật cho dropdown phân công
-     */
-    @GetMapping("/staff-list")
-    @PreAuthorize("hasRole('ADMIN')")
-    @Operation(summary = "Lấy danh sách các kỹ thuật viên phục vụ dropdown điều phối")
-    public ResponseEntity<List<User>> getStaffList() {
-        return ResponseEntity.ok(userService.getAllStaff());
-    }
-
-    /**
      * API Công khai: Lấy chỉ số tổng quan cho trang chủ và bản đồ công cộng
      */
     @GetMapping("/public-stats")
@@ -497,12 +570,25 @@ public class IncidentController {
      * API Công khai: Lấy danh sách toàn bộ sự cố có tọa độ để vẽ bản đồ số hóa GIS
      */
     @GetMapping("/public-map")
-    @Operation(summary = "API công khai cung cấp danh sách sự cố hợp lệ kèm tọa độ hiển thị trên bản đồ số GIS (loại bỏ REJECTED)")
+    @Operation(summary = "API công khai cung cấp danh sách sự cố hợp lệ kèm tọa độ hiển thị trên bản đồ số GIS (loại bỏ REJECTED/WITHDRAWN/DUPLICATE và ẩn PII)")
     public ResponseEntity<List<IncidentResponse>> getPublicMapIncidents() {
         List<IncidentResponse> visible = incidentService.getAllIncidentsForMap().stream()
-                .filter(i -> i.getStatus() != IncidentStatus.REJECTED)
+                .filter(i -> i.getStatus() != IncidentStatus.REJECTED
+                        && i.getStatus() != IncidentStatus.WITHDRAWN
+                        && i.getStatus() != IncidentStatus.DUPLICATE)
+                .map(this::sanitizeForPublic)
                 .toList();
         return ResponseEntity.ok(visible);
+    }
+
+    private IncidentResponse sanitizeForPublic(IncidentResponse r) {
+        if (r == null) return null;
+        r.setReporterPhone(null);
+        r.setCitizenId(null);
+        r.setReporterName("Công dân");
+        r.setRejectionReason(null);
+        r.setFastTrackReason(null);
+        return r;
     }
 
     /**

@@ -84,9 +84,7 @@ export const LeaderboardPage: React.FC = () => {
   useEffect(() => {
     incidentApi.getCitizenLeaderboard(period === 'all' ? 'all' : 'month')
       .then((res) => {
-        if (res.data && res.data.length > 0) {
-          setApiData(res.data);
-        }
+        setApiData(res.data || []);
       })
       .catch((err) => {
         console.warn('Không thể tải bảng xếp hạng thực tế:', err);
@@ -338,7 +336,9 @@ export const LeaderboardPage: React.FC = () => {
                 <th className="py-3 px-4 font-semibold text-center">Phản ánh</th>
                 <th className="py-3 px-4 font-semibold text-center">Đã sửa</th>
                 <th className="py-3 px-4 font-semibold text-center">Cấp bậc</th>
-                <th className="py-3 px-4 font-semibold text-right">Điểm uy tín</th>
+                <th className="py-3 px-4 font-semibold text-right">
+                  {period === 'all' ? 'Điểm uy tín' : 'Điểm tháng này'}
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -391,8 +391,10 @@ export const LeaderboardPage: React.FC = () => {
                     </span>
                   </td>
                   <td className="py-3.5 px-4 text-right">
-                    <span className="text-sm font-bold text-blue-600 font-mono">
-                      ⭐ {item.points} {period === 'all' ? '/ 1.000' : 'đ'}
+                    <span className="text-sm font-bold text-blue-600 font-mono tabular-nums whitespace-nowrap">
+                      {period === 'all'
+                        ? `⭐ ${item.points} / 1.000`
+                        : `${item.points > 0 ? `+${item.points}` : '0'} điểm tháng`}
                     </span>
                   </td>
                 </tr>

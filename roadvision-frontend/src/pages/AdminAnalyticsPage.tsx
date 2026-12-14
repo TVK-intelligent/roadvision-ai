@@ -7,6 +7,15 @@ import { NATIONAL_34_PROVINCES } from '../data/national34Provinces';
 import { SelectDropdown } from '../components/SelectDropdown';
 import { ProvinceSelectDropdown } from '../components/ProvinceSelectDropdown';
 import { PageHeader } from '../components/ui/PageHeader';
+import { StatusBadge } from '../components/StatusBadge';
+
+const CATEGORY_LABELS: Record<string, string> = {
+  POTHOLE: 'Ổ gà',
+  ROAD_CRACK: 'Vết nứt',
+  ROAD_FLOODING: 'Ngập úng',
+  ROAD_OBSTACLE: 'Chướng ngại vật',
+  COMPLEX_DAMAGE: 'Đa sự cố',
+};
 import {
   Activity,
   AlertTriangle,
@@ -179,7 +188,7 @@ export const AdminAnalyticsPage: React.FC = () => {
   const citAreaD = `${citLineD} L 700,160 L 0,160 Z`;
 
   return (
-    <div className="flex flex-col gap-5 pb-8">
+    <div className="flex flex-col gap-5 pb-24">
       {/* 1. HEADER BANNER ĐỒNG BỘ */}
       <PageHeader
         eyebrow="Thống kê & hiệu suất xử lý"
@@ -230,82 +239,81 @@ export const AdminAnalyticsPage: React.FC = () => {
         }
       />
 
-      {/* 2. DẢI 5 THẺ CHỈ SỐ KPI VẬN HÀNH CHUẨN */}
+      {/* 2. DẢI 5 THẺ CHỈ SỐ KPI VẬN HÀNH CHUẨN (ENTERPRISE SAAS) */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         {/* Card 1: Tổng số sự cố */}
-        <div className="p-4 rounded-lg bg-white border border-slate-200 shadow-xs flex items-center justify-between">
-          <div>
-            <div className="text-[11px] font-medium text-slate-500">Tổng sự cố ghi nhận</div>
-            <div className="text-xl font-bold text-slate-900 mt-0.5">{total.toLocaleString()} vụ</div>
-            <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1">
-              <TrendingUp className="w-3 h-3 text-emerald-600" />
-              <span className="font-semibold text-emerald-600">+{growthPercent}%</span>
-              <span>so kỳ trước</span>
-            </div>
+        <div className="h-full p-4 rounded-lg bg-white border border-slate-200 border-t-2 border-t-slate-400 hover:shadow-xs transition-shadow flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[13px] font-medium text-slate-600 truncate">Tổng số sự cố</span>
+            <TrafficCone className="w-4 h-4 text-slate-500 shrink-0" strokeWidth={1.75} />
           </div>
-          <div className="w-9 h-9 rounded-md bg-slate-50 text-slate-600 border border-slate-200 flex items-center justify-center">
-            <TrafficCone className="w-5 h-5" />
+          <div className="text-2xl font-bold text-slate-900 tabular-nums whitespace-nowrap mt-2 leading-tight">
+            {total.toLocaleString()} vụ
+          </div>
+          <div className="text-xs text-slate-500 mt-1 flex items-center gap-1 tabular-nums truncate">
+            <TrendingUp className="w-3.5 h-3.5 text-emerald-600 shrink-0" strokeWidth={1.75} />
+            <span className="font-semibold text-emerald-600">+{growthPercent}%</span>
+            <span>so kỳ trước</span>
           </div>
         </div>
 
         {/* Card 2: Chờ kiểm tra */}
-        <div className="p-4 rounded-lg bg-white border border-slate-200 shadow-xs flex items-center justify-between">
-          <div>
-            <div className="text-[11px] font-medium text-slate-500">Chờ kiểm tra</div>
-            <div className="text-xl font-bold text-rose-600 mt-0.5">{triageCount} vụ</div>
-            <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
-              <span>Chờ phân công xử lý</span>
-            </div>
+        <div className="h-full p-4 rounded-lg bg-white border border-slate-200 border-t-2 border-t-rose-500 hover:shadow-xs transition-shadow flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[13px] font-medium text-slate-600 truncate">Chờ kiểm tra</span>
+            <Clock className="w-4 h-4 text-slate-500 shrink-0" strokeWidth={1.75} />
           </div>
-          <div className="w-9 h-9 rounded-md bg-rose-50 text-rose-600 border border-rose-100 flex items-center justify-center">
-            <Clock className="w-5 h-5" />
+          <div className="text-2xl font-bold text-slate-900 tabular-nums whitespace-nowrap mt-2 leading-tight">
+            {triageCount} vụ
+          </div>
+          <div className="text-xs text-slate-500 mt-1 flex items-center gap-1.5 truncate">
+            <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />
+            <span>Chờ phân công xử lý</span>
           </div>
         </div>
 
         {/* Card 3: Đang thi công */}
-        <div className="p-4 rounded-lg bg-white border border-slate-200 shadow-xs flex items-center justify-between">
-          <div>
-            <div className="text-[11px] font-medium text-slate-500">Đang thi công</div>
-            <div className="text-xl font-bold text-amber-600 mt-0.5">{inProgressCount} vụ</div>
-            <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1">
-              <Truck className="w-3 h-3 text-slate-400" />
-              <span>{activeCrews} đội đang làm việc</span>
-            </div>
+        <div className="h-full p-4 rounded-lg bg-white border border-slate-200 border-t-2 border-t-amber-500 hover:shadow-xs transition-shadow flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[13px] font-medium text-slate-600 truncate">Đang thi công</span>
+            <Wrench className="w-4 h-4 text-slate-500 shrink-0" strokeWidth={1.75} />
           </div>
-          <div className="w-9 h-9 rounded-md bg-amber-50 text-amber-600 border border-amber-100 flex items-center justify-center">
-            <Wrench className="w-5 h-5" />
+          <div className="text-2xl font-bold text-slate-900 tabular-nums whitespace-nowrap mt-2 leading-tight">
+            {inProgressCount} vụ
+          </div>
+          <div className="text-xs text-slate-500 mt-1 flex items-center gap-1 tabular-nums truncate">
+            <Truck className="w-3.5 h-3.5 text-slate-400 shrink-0" strokeWidth={1.75} />
+            <span>{activeCrews} đội đang làm việc</span>
           </div>
         </div>
 
         {/* Card 4: Đã hoàn tất */}
-        <div className="p-4 rounded-lg bg-white border border-slate-200 shadow-xs flex items-center justify-between">
-          <div>
-            <div className="text-[11px] font-medium text-slate-500">Đã sửa chữa xong</div>
-            <div className="text-xl font-bold text-emerald-600 mt-0.5">{resolvedCount.toLocaleString()} vụ</div>
-            <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1">
-              <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-              <span className="font-semibold text-emerald-600">{clearanceRate}%</span>
-              <span>tỷ lệ hoàn thành</span>
-            </div>
+        <div className="h-full p-4 rounded-lg bg-white border border-slate-200 border-t-2 border-t-emerald-500 hover:shadow-xs transition-shadow flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[13px] font-medium text-slate-600 truncate">Đã sửa chữa xong</span>
+            <CheckCircle2 className="w-4 h-4 text-slate-500 shrink-0" strokeWidth={1.75} />
           </div>
-          <div className="w-9 h-9 rounded-md bg-emerald-50 text-emerald-600 border border-emerald-100 flex items-center justify-center">
-            <CheckCircle2 className="w-5 h-5" />
+          <div className="text-2xl font-bold text-slate-900 tabular-nums whitespace-nowrap mt-2 leading-tight">
+            {resolvedCount.toLocaleString()} vụ
+          </div>
+          <div className="text-xs text-slate-500 mt-1 flex items-center gap-1 tabular-nums truncate">
+            <span className="font-semibold text-emerald-600">{clearanceRate}%</span>
+            <span>tỷ lệ hoàn thành</span>
           </div>
         </div>
 
         {/* Card 5: Thời gian khắc phục trung bình */}
-        <div className="p-4 rounded-lg bg-white border border-slate-200 shadow-xs flex items-center justify-between">
-          <div>
-            <div className="text-[11px] font-medium text-slate-500">Thời gian sửa trung bình</div>
-            <div className="text-xl font-bold text-blue-600 mt-0.5">{meanResolution} giờ</div>
-            <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1">
-              <Shield className="w-3 h-3 text-blue-500" />
-              <span className="font-semibold text-blue-700">Đúng tiến độ mục tiêu</span>
-            </div>
+        <div className="h-full p-4 rounded-lg bg-white border border-slate-200 border-t-2 border-t-blue-500 hover:shadow-xs transition-shadow flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[13px] font-medium text-slate-600 truncate">Thời gian sửa TB</span>
+            <Activity className="w-4 h-4 text-slate-500 shrink-0" strokeWidth={1.75} />
           </div>
-          <div className="w-9 h-9 rounded-md bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center">
-            <Activity className="w-5 h-5" />
+          <div className="text-2xl font-bold text-slate-900 tabular-nums whitespace-nowrap mt-2 leading-tight">
+            {meanResolution} giờ
+          </div>
+          <div className="text-xs text-slate-500 mt-1 flex items-center gap-1 truncate">
+            <Shield className="w-3.5 h-3.5 text-blue-500 shrink-0" strokeWidth={1.75} />
+            <span className="font-medium text-slate-600">Đúng tiến độ mục tiêu</span>
           </div>
         </div>
       </div>
@@ -603,40 +611,38 @@ export const AdminAnalyticsPage: React.FC = () => {
                   {data?.urgentIncidents && data.urgentIncidents.length > 0 ? (
                     data.urgentIncidents.map((inc) => (
                       <tr key={inc.id} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="py-2.5 px-3 font-semibold text-blue-700">
+                        <td className="py-2.5 px-3 font-mono font-semibold text-slate-900 tabular-nums whitespace-nowrap">
                           {inc.ticketCode?.startsWith('#') ? inc.ticketCode : `#${inc.ticketCode}`}
                         </td>
                         <td className="py-2.5 px-3 font-medium text-slate-800 max-w-[200px] truncate" title={inc.address}>
                           {inc.address || 'Chưa cập nhật'}
                         </td>
-                        <td className="py-2.5 px-3 font-semibold">
-                          <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px]">
-                            {inc.category}
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs font-medium">
+                            {CATEGORY_LABELS[inc.category] || inc.category}
                           </span>
                         </td>
-                        <td className="py-2.5 px-3 text-slate-600">
+                        <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap tabular-nums">
                           {inc.aiDetection ? (
-                            <span className="inline-flex items-center gap-1 text-blue-600 font-semibold text-[11px]">
-                              <Cpu className="w-3 h-3" />
-                              Nhận diện ảnh ({Math.round(inc.aiDetection.confidence * 100)}%)
+                            <span className="inline-flex items-center gap-1 text-slate-700 font-medium text-xs">
+                              <Cpu className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.75} />
+                              Nhận diện AI ({Math.round(inc.aiDetection.confidence * 100)}%)
                             </span>
                           ) : (
-                            <span className="text-[11px]">Người dân báo</span>
+                            <span className="text-xs">Người dân báo</span>
                           )}
                         </td>
-                        <td className="py-2.5 px-3">
+                        <td className="py-2.5 px-3 whitespace-nowrap">
                           {inc.flag === 'DISPUTED' ? (
-                            <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 font-semibold border border-rose-200 text-[10px] uppercase">
+                            <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-700 font-semibold text-[11px]">
                               Khiếu nại
                             </span>
                           ) : inc.flag === 'NEEDS_MANUAL_REVIEW' ? (
-                            <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 font-semibold border border-amber-200 text-[10px] uppercase">
+                            <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-700 font-semibold text-[11px]">
                               Cần duyệt
                             </span>
                           ) : (
-                            <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px]">
-                              {inc.status}
-                            </span>
+                            <StatusBadge status={inc.status} />
                           )}
                         </td>
                         <td className="py-2.5 px-3 text-right">

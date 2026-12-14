@@ -268,7 +268,7 @@ export const TaskMapView: React.FC<TaskMapViewProps> = ({ tasks, mode }) => {
       </div>
 
       {/* Cột phải: Bản đồ Leaflet */}
-      <div className="lg:col-span-8 rounded-lg overflow-hidden border border-slate-200 relative min-h-[300px]">
+      <div className="lg:col-span-8 rounded-lg overflow-hidden border border-slate-200 relative z-0 isolate min-h-[300px]">
         <MapContainer center={initialCenter} zoom={13} className="w-full h-full">
           <MapAutoResize />
           <TileLayer
@@ -302,7 +302,7 @@ export const TaskMapView: React.FC<TaskMapViewProps> = ({ tasks, mode }) => {
                     <div className="flex items-center gap-2 pt-1.5 border-t border-slate-100">
                       <Link
                         to={`/incidents/${task.id}`}
-                        className="px-2.5 py-1 rounded bg-blue-600 text-white font-semibold text-[11px]"
+                        className="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-700 !text-white !no-underline font-semibold text-[11px] transition-colors"
                       >
                         Xem chi tiết
                       </Link>
@@ -311,7 +311,7 @@ export const TaskMapView: React.FC<TaskMapViewProps> = ({ tasks, mode }) => {
                           href={mapsUrl}
                           target="_blank"
                           rel="noreferrer"
-                          className="px-2.5 py-1 rounded bg-slate-100 text-slate-800 font-semibold text-[11px]"
+                          className="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 !text-slate-800 !no-underline font-semibold text-[11px] transition-colors"
                         >
                           Chỉ đường
                         </a>

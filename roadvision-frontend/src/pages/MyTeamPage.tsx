@@ -185,7 +185,7 @@ export const MyTeamPage: React.FC = () => {
   const activeTasks = team.activeTasks || [];
 
   return (
-    <div className="flex flex-col gap-5 pb-12">
+    <div className="flex flex-col gap-5 pb-24">
       <PageHeader
         eyebrow={teamTypeLabel}
         eyebrowIcon={team.teamType === 'INSPECTION' ? <Compass className="w-3.5 h-3.5" /> : <HardHat className="w-3.5 h-3.5" />}
@@ -211,38 +211,57 @@ export const MyTeamPage: React.FC = () => {
         }
       />
 
-      {/* 4 chỉ số nhanh của tổ đội */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          label="Thành viên trong đội"
-          value={`${team.memberCount} người`}
-          icon={<Users className="w-5 h-5" />}
-          iconWrapperClassName="bg-blue-50 text-blue-600"
-        />
-        <StatCard
-          label="Việc đội đang xử lý"
-          value={`${team.activeTaskCount} việc`}
-          icon={<Briefcase className="w-5 h-5" />}
-          iconWrapperClassName="bg-amber-50 text-amber-600"
-        />
-        <StatCard
-          label="Việc quá hạn"
-          value={`${overdueActiveCount} việc`}
-          icon={<Clock className="w-5 h-5" />}
-          iconWrapperClassName={overdueActiveCount > 0 ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-600'}
-        />
-        <StatCard
-          label="Vai trò của bạn"
-          value={user?.isTeamLeader || team.leaderId === user?.id ? 'Tổ trưởng' : 'Thành viên'}
-          icon={<Crown className="w-5 h-5" />}
-          iconWrapperClassName="bg-violet-50 text-violet-600"
-        />
+      {/* 4 chỉ số nhanh của tổ đội (Enterprise SaaS: border-t-2, tabular-nums) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="h-full bg-white p-4 rounded-lg border border-slate-200 border-t-2 border-t-blue-500 flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[13px] font-medium text-slate-600 truncate">Thành viên trong đội</span>
+            <Users className="w-4 h-4 text-slate-500 shrink-0" strokeWidth={1.75} />
+          </div>
+          <div className="text-2xl font-bold text-slate-900 tabular-nums whitespace-nowrap mt-2 leading-tight">
+            {team.memberCount} người
+          </div>
+          <div className="text-xs text-slate-500 mt-1 truncate">Nhân sự biên chế tổ đội</div>
+        </div>
+
+        <div className="h-full bg-white p-4 rounded-lg border border-slate-200 border-t-2 border-t-amber-500 flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[13px] font-medium text-slate-600 truncate">Việc đội đang xử lý</span>
+            <Briefcase className="w-4 h-4 text-slate-500 shrink-0" strokeWidth={1.75} />
+          </div>
+          <div className="text-2xl font-bold text-slate-900 tabular-nums whitespace-nowrap mt-2 leading-tight">
+            {team.activeTaskCount} việc
+          </div>
+          <div className="text-xs text-slate-500 mt-1 truncate">Hồ sơ đang phụ trách</div>
+        </div>
+
+        <div className={`h-full bg-white p-4 rounded-lg border border-slate-200 border-t-2 ${overdueActiveCount > 0 ? 'border-t-rose-500' : 'border-t-emerald-500'} flex flex-col justify-between`}>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[13px] font-medium text-slate-600 truncate">Việc quá hạn</span>
+            <Clock className="w-4 h-4 text-slate-500 shrink-0" strokeWidth={1.75} />
+          </div>
+          <div className="text-2xl font-bold text-slate-900 tabular-nums whitespace-nowrap mt-2 leading-tight">
+            {overdueActiveCount} việc
+          </div>
+          <div className="text-xs text-slate-500 mt-1 truncate">Theo hạn hoàn thành dự kiến</div>
+        </div>
+
+        <div className="h-full bg-white p-4 rounded-lg border border-slate-200 border-t-2 border-t-slate-400 flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[13px] font-medium text-slate-600 truncate">Vai trò của bạn</span>
+            <Crown className="w-4 h-4 text-slate-500 shrink-0" strokeWidth={1.75} />
+          </div>
+          <div className="text-2xl font-bold text-slate-900 whitespace-nowrap mt-2 leading-tight">
+            {user?.isTeamLeader || team.leaderId === user?.id ? 'Tổ trưởng' : 'Thành viên'}
+          </div>
+          <div className="text-xs text-slate-500 mt-1 truncate">Quyền hạn trong tổ</div>
+        </div>
       </div>
 
       {/* Thành viên + Thông tin trụ sở / bản đồ */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Danh sách thành viên */}
-        <section className="lg:col-span-7 bg-white rounded-xl border border-slate-200/90 shadow-xs p-5 flex flex-col gap-4">
+        <section className="lg:col-span-7 bg-white rounded-lg border border-slate-200 p-5 flex flex-col gap-4">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-bold text-slate-900">Thành viên trong đội ({sortedMembers.length})</h2>

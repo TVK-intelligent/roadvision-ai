@@ -199,11 +199,6 @@ export const incidentApi = {
     return axiosClient.post<Incident>(`/incidents/${id}/withdraw`);
   },
 
-  // Pha 3: Phân công kỹ thuật viên
-  assignIncident: (id: number | string, data: { staffId: number; verifiedCategory?: string; priority?: string; notes?: string }) => {
-    return axiosClient.patch<Incident>(`/incidents/${id}/assign`, data);
-  },
-
   // Pha 3: Từ chối sự cố
   rejectIncident: (id: number | string, data: { rejectionReason: string }) => {
     return axiosClient.post<Incident>(`/incidents/${id}/reject`, data);
@@ -212,13 +207,6 @@ export const incidentApi = {
   // Pha 4: Chuyển trạng thái sang IN_PROGRESS
   updateStatus: (id: number | string, status: IncidentStatus) => {
     return axiosClient.patch<Incident>(`/incidents/${id}/status`, { status });
-  },
-
-  // Pha 4: Nộp ảnh bằng chứng nghiệm thu (Proof of Work) -> PENDING_INSPECTION
-  resolveIncident: (id: number | string, formData: FormData) => {
-    return axiosClient.post<Incident>(`/incidents/${id}/resolve`, formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    });
   },
 
   // Pha 4.5: Quản trị viên phê duyệt nghiệm thu mặt đường (RESOLVED)
@@ -239,6 +227,15 @@ export const incidentApi = {
   // Pha 5: Người dân khiếu nại nghiệm thu chưa đạt (Dispute)
   disputeIncident: (id: number | string, data: { reason: string; rating?: number }) => {
     return axiosClient.post<Incident>(`/incidents/${id}/dispute`, data);
+  },
+
+  // Admin xem & giải quyết khiếu nại (DISPUTED)
+  getDisputes: (page = 0, size = 20) => {
+    return axiosClient.get<PageResponse<Incident>>('/incidents/disputes', { params: { page, size } });
+  },
+
+  resolveDispute: (id: number | string, data: { decision: 'REOPEN' | 'DISMISS'; note?: string }) => {
+    return axiosClient.post<Incident>(`/incidents/${id}/resolve-dispute`, data);
   },
 
   // Pha 5: Quản trị viên bác bỏ nghiệm thu và ra lệnh thi công lại (Rework)
@@ -309,9 +306,9 @@ export const incidentApi = {
     return axiosClient.post<Incident>(`/incidents/${id}/review-acceptance`, data);
   },
 
-  // Danh sách kỹ thuật viên
+  // Danh sách kỹ thuật viên (dùng endpoint chuẩn /admin/staff)
   getStaffList: () => {
-    return axiosClient.get<any[]>('/incidents/staff-list');
+    return axiosClient.get<any[]>('/admin/staff');
   },
 
   // Số liệu công khai

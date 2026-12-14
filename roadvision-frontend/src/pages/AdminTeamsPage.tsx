@@ -412,35 +412,35 @@ export const AdminTeamsPage: React.FC = () => {
     };
   }, [teams, staffList]);
 
-  // Helper for Team Type badges
+  // Helper for Team Type badges (Enterprise SaaS: restrained 90/10, rounded 4px, 1-line)
   const renderTeamTypeBadge = (type: TeamType) => {
     switch (type) {
       case 'PATROL':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-medium bg-cyan-50 text-cyan-700 border border-cyan-200">
-            <Video className="w-3.5 h-3.5 text-cyan-600" />
-            Tuần tra qua camera
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200 whitespace-nowrap shrink-0">
+            <Video className="w-3 h-3 text-slate-500" strokeWidth={1.5} />
+            <span>Tuần tra</span>
           </span>
         );
       case 'INSPECTION':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200">
-            <Compass className="w-3.5 h-3.5 text-blue-600" />
-            Khảo sát hiện trường
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200 whitespace-nowrap shrink-0">
+            <Compass className="w-3 h-3 text-blue-600" strokeWidth={1.5} />
+            <span>Khảo sát</span>
           </span>
         );
       case 'CONSTRUCTION':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200">
-            <HardHat className="w-3.5 h-3.5 text-amber-600" />
-            Thi công sửa chữa
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200 whitespace-nowrap shrink-0">
+            <HardHat className="w-3 h-3 text-amber-600" strokeWidth={1.5} />
+            <span>Thi công</span>
           </span>
         );
       case 'EMERGENCY':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200">
-            <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
-            Cơ động khẩn cấp
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200 whitespace-nowrap shrink-0">
+            <AlertTriangle className="w-3 h-3 text-rose-600" strokeWidth={1.5} />
+            <span>Cơ động 24/7</span>
           </span>
         );
     }
@@ -846,7 +846,7 @@ export const AdminTeamsPage: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col gap-5 pb-8">
+    <div className="flex flex-col gap-5 pb-24">
       {/* 1. HEADER BANNER ĐỒNG BỘ */}
       <PageHeader
         eyebrow="Quản lý đội ngũ hiện trường"
@@ -888,110 +888,111 @@ export const AdminTeamsPage: React.FC = () => {
         }
       />
 
-      {/* 2. CÁC THẺ KPI TỔNG QUAN (5 THẺ CHUYÊN MÔN HÓA) */}
+      {/* 2. CÁC THẺ KPI TỔNG QUAN (5 THẺ ENTERPRISE SAAS ĐỒNG NHẤT 3 TẦNG) */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         {/* Card 1: Tổng số đội */}
-        <div className="p-4 rounded-lg bg-white border border-slate-200 shadow-xs flex items-center justify-between">
-          <div>
-            <div className="text-[11px] font-medium text-slate-500">Tổng số tổ đội</div>
-            <div className="text-xl font-bold text-slate-900 mt-0.5">{kpiStats.totalTeams} đội</div>
-            <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1.5 flex-wrap">
-              <span>{kpiStats.assignedStaff}/{kpiStats.totalStaff} đã vào đội</span>
-              {kpiStats.unassignedCount > 0 && (
-                <span className="font-semibold text-amber-700 bg-amber-50 px-1 rounded border border-amber-200">
-                  {kpiStats.unassignedCount} chưa vào đội
-                </span>
-              )}
-            </div>
+        <div className="h-full p-4 rounded-lg bg-white border border-slate-200 border-t-2 border-t-slate-400 hover:shadow-xs transition-shadow flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[13px] font-medium text-slate-600 truncate">Tổng số tổ đội</span>
+            <Building2 className="w-4 h-4 text-slate-500 shrink-0" strokeWidth={1.75} />
           </div>
-          <div className="w-9 h-9 rounded-md bg-slate-50 text-slate-600 border border-slate-200 flex items-center justify-center">
-            <Building2 className="w-5 h-5" />
+          <div className="text-xl xl:text-2xl font-bold text-slate-900 tabular-nums whitespace-nowrap mt-2 leading-tight">
+            {kpiStats.totalTeams} đội
+          </div>
+          <div className="text-xs text-slate-500 mt-1.5 tabular-nums truncate">
+            {kpiStats.assignedStaff}/{kpiStats.totalStaff} nhân sự đã vào đội
           </div>
         </div>
 
         {/* Card 2: Độ phủ địa bàn toàn quốc */}
-        <div className="p-4 rounded-lg bg-white border border-slate-200 shadow-xs flex items-center justify-between">
-          <div>
-            <div className="text-[11px] font-medium text-slate-500">Phủ sóng toàn quốc</div>
-            <div className="text-xl font-bold text-emerald-600 mt-0.5">34 / 34 Tỉnh/Thành</div>
-            <div className="text-[11px] text-slate-500 mt-0.5">Mỗi tỉnh 4 Khảo sát + 4 Thi công</div>
+        <div className="h-full p-4 rounded-lg bg-white border border-slate-200 border-t-2 border-t-emerald-500 hover:shadow-xs transition-shadow flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[13px] font-medium text-slate-600 truncate">Phủ sóng toàn quốc</span>
+            <MapPin className="w-4 h-4 text-slate-500 shrink-0" strokeWidth={1.75} />
           </div>
-          <div className="w-9 h-9 rounded-md bg-emerald-50 text-emerald-600 border border-emerald-100 flex items-center justify-center">
-            <MapPin className="w-5 h-5" />
+          <div className="text-xl xl:text-2xl font-bold text-slate-900 tabular-nums whitespace-nowrap mt-2 leading-tight">
+            34 / 34 tỉnh
+          </div>
+          <div className="text-xs text-slate-500 mt-1.5 truncate">
+            Mỗi tỉnh 4 Khảo sát + 4 Thi công
           </div>
         </div>
 
         {/* Card 3: Đội Khảo sát */}
-        <div className="p-4 rounded-lg bg-white border border-slate-200 shadow-xs flex items-center justify-between">
-          <div>
-            <div className="text-[11px] font-medium text-slate-500">Đội khảo sát</div>
-            <div className="text-xl font-bold text-blue-600 mt-0.5">{kpiStats.inspectionTeams} đội</div>
-            <div className="text-[11px] text-slate-500 mt-0.5">Kiểm tra thực tế & đo đạc</div>
+        <div className="h-full p-4 rounded-lg bg-white border border-slate-200 border-t-2 border-t-blue-500 hover:shadow-xs transition-shadow flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[13px] font-medium text-slate-600 truncate">Đội khảo sát</span>
+            <Compass className="w-4 h-4 text-slate-500 shrink-0" strokeWidth={1.75} />
           </div>
-          <div className="w-9 h-9 rounded-md bg-blue-50 text-blue-600 border border-blue-100 flex items-center justify-center">
-            <Compass className="w-5 h-5" />
+          <div className="text-xl xl:text-2xl font-bold text-slate-900 tabular-nums whitespace-nowrap mt-2 leading-tight">
+            {kpiStats.inspectionTeams} đội
+          </div>
+          <div className="text-xs text-slate-500 mt-1.5 truncate">
+            Kiểm tra thực tế &amp; đo đạc
           </div>
         </div>
 
         {/* Card 4: Đội Thi công */}
-        <div className="p-4 rounded-lg bg-white border border-slate-200 shadow-xs flex items-center justify-between">
-          <div>
-            <div className="text-[11px] font-medium text-slate-500">Đội thi công</div>
-            <div className="text-xl font-bold text-amber-600 mt-0.5">{kpiStats.constructionTeams} đội</div>
-            <div className="text-[11px] text-slate-500 mt-0.5">Vá đường & khắc phục hư hỏng</div>
+        <div className="h-full p-4 rounded-lg bg-white border border-slate-200 border-t-2 border-t-amber-500 hover:shadow-xs transition-shadow flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[13px] font-medium text-slate-600 truncate">Đội thi công</span>
+            <HardHat className="w-4 h-4 text-slate-500 shrink-0" strokeWidth={1.75} />
           </div>
-          <div className="w-9 h-9 rounded-md bg-amber-50 text-amber-600 border border-amber-100 flex items-center justify-center">
-            <HardHat className="w-5 h-5" />
+          <div className="text-xl xl:text-2xl font-bold text-slate-900 tabular-nums whitespace-nowrap mt-2 leading-tight">
+            {kpiStats.constructionTeams} đội
+          </div>
+          <div className="text-xs text-slate-500 mt-1.5 truncate">
+            Vá đường &amp; khắc phục hư hỏng
           </div>
         </div>
 
         {/* Card 5: Cơ động khẩn cấp */}
-        <div className="p-4 rounded-lg bg-white border border-slate-200 shadow-xs flex items-center justify-between">
-          <div>
-            <div className="text-[11px] font-medium text-slate-500">Đội cơ động 24/7</div>
-            <div className="text-xl font-bold text-rose-600 mt-0.5">{kpiStats.emergencyTeams} đội</div>
-            <div className="text-[11px] text-slate-500 mt-0.5">Xử lý cây đổ, ngập úng gấp</div>
+        <div className="h-full p-4 rounded-lg bg-white border border-slate-200 border-t-2 border-t-rose-500 hover:shadow-xs transition-shadow flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[13px] font-medium text-slate-600 truncate">Đội cơ động 24/7</span>
+            <AlertTriangle className="w-4 h-4 text-slate-500 shrink-0" strokeWidth={1.75} />
           </div>
-          <div className="w-9 h-9 rounded-md bg-rose-50 text-rose-600 border border-rose-100 flex items-center justify-center">
-            <AlertTriangle className="w-5 h-5" />
+          <div className="text-xl xl:text-2xl font-bold text-slate-900 tabular-nums whitespace-nowrap mt-2 leading-tight">
+            {kpiStats.emergencyTeams} đội
+          </div>
+          <div className="text-xs text-slate-500 mt-1.5 truncate">
+            Xử lý cây đổ, ngập úng gấp
           </div>
         </div>
       </div>
 
-      {/* 3. TABS CHUYỂN ĐỔI CHUẨN */}
+      {/* 3. TABS + FILTER GỘP CHUNG 1 KHỐI HEADER THỐNG NHẤT */}
       <div className="flex border-b border-slate-200 bg-white px-4 rounded-t-lg border-t border-l border-r">
         <button
           onClick={() => setActiveTab('TEAMS')}
-          className={`flex items-center gap-2 py-3 px-4 font-semibold text-xs border-b-2 transition-colors ${
+          className={`flex items-center gap-2 py-3 px-4 font-semibold text-xs border-b-2 transition-colors cursor-pointer ${
             activeTab === 'TEAMS'
               ? 'border-blue-600 text-blue-600'
               : 'border-transparent text-slate-500 hover:text-slate-800'
           }`}
         >
-          <Building2 className="w-4 h-4" />
-          <span>Danh sách tổ đội ({teams.length})</span>
+          <Building2 className="w-4 h-4" strokeWidth={1.5} />
+          <span className="tabular-nums">Danh sách tổ đội ({teams.length})</span>
         </button>
 
         <button
           onClick={() => setActiveTab('STAFF')}
-          className={`flex items-center gap-2 py-3 px-4 font-semibold text-xs border-b-2 transition-colors ${
+          className={`flex items-center gap-2 py-3 px-4 font-semibold text-xs border-b-2 transition-colors cursor-pointer ${
             activeTab === 'STAFF'
               ? 'border-blue-600 text-blue-600'
               : 'border-transparent text-slate-500 hover:text-slate-800'
           }`}
         >
-          <Users className="w-4 h-4" />
-          <span>Danh sách nhân viên ({staffList.length})</span>
+          <Users className="w-4 h-4" strokeWidth={1.5} />
+          <span className="tabular-nums">Danh sách nhân viên ({staffList.length})</span>
         </button>
       </div>
 
       {/* 4. NỘI DUNG TAB 1: QUẢN LÝ TỔ ĐỘI THEO TỈNH THÀNH & TRỤ SỞ BẢN ĐỒ GIS */}
       {activeTab === 'TEAMS' && (
-        <div className="flex flex-col gap-3.5">
-          {/* ========================================================================= */}
-          {/* THANH ĐIỀU HÀNH TỔ ĐỘI DUY NHẤT: TẤT CẢ TRONG 1 THANH CÔNG CỤ COMPACT     */}
-          {/* ========================================================================= */}
-          <div className="bg-white p-3.5 rounded-xl border border-slate-200/90 shadow-xs flex flex-col gap-2.5">
+        <div className="flex flex-col gap-4 -mt-5">
+          {/* Thanh Filter dính liền khối Tab ở trên */}
+          <div className="bg-white p-4 rounded-b-lg border-x border-b border-slate-200 flex flex-col gap-3">
             <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3 text-xs">
               {/* Dãy bộ lọc chính bên trái: Khu vực (Miền), Tỉnh/Thành phố, Loại tổ đội, Tìm kiếm */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 flex-1">
@@ -1007,7 +1008,7 @@ export const AdminTeamsPage: React.FC = () => {
                       setSelectedProvinceId('ALL');
                     }}
                     options={[
-                      { value: 'ALL', label: '🌐 Toàn quốc' },
+                      { value: 'ALL', label: 'Toàn quốc' },
                       { value: 'NORTH', label: 'Miền Bắc' },
                       { value: 'CENTRAL', label: 'Miền Trung' },
                       { value: 'SOUTH', label: 'Miền Nam' },
@@ -1154,8 +1155,9 @@ export const AdminTeamsPage: React.FC = () => {
               </div>
 
               {selectedProvinceId !== 'ALL' && currentProvince && (
-                <div className="text-slate-600 font-medium">
-                  📍 {currentProvince.name} • [{currentProvince.center[0]}, {currentProvince.center[1]}]
+                <div className="text-slate-600 font-medium flex items-center gap-1.5 tabular-nums">
+                  <MapPin className="w-3.5 h-3.5 text-slate-400" strokeWidth={1.75} />
+                  <span>{currentProvince.name} • [{currentProvince.center[0]}, {currentProvince.center[1]}]</span>
                 </div>
               )}
             </div>
@@ -1198,15 +1200,15 @@ export const AdminTeamsPage: React.FC = () => {
                       return (
                         <div
                           key={prov.id}
-                          className="bg-white rounded-xl border border-slate-200/90 shadow-xs overflow-hidden transition-all"
+                          className="bg-white rounded-lg border border-slate-200 overflow-hidden transition-all"
                         >
                           {/* Header của Tỉnh Thành */}
-                          <div className="px-4 py-3 bg-slate-50/80 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                          <div className="px-4 py-3 bg-slate-50/70 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                             <div className="flex items-center gap-2.5 min-w-0">
                               <button
                                 type="button"
                                 onClick={() => toggleProvinceCollapse(prov.id)}
-                                className="p-1 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer"
+                                className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer"
                                 title={isCollapsed ? 'Mở rộng tỉnh này' : 'Thu gọn tỉnh này'}
                               >
                                 {isCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
@@ -1214,15 +1216,15 @@ export const AdminTeamsPage: React.FC = () => {
 
                               <div className="min-w-0">
                                 <div className="flex items-center gap-2 flex-wrap">
-                                  <span className="font-bold text-sm text-slate-900 truncate">
+                                  <span className="font-bold text-sm text-[#0F172A] truncate">
                                     {prov.name}
                                   </span>
                                   {prov.isDirectCity && (
-                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                                      ⭐ TP. trực thuộc TW
+                                    <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
+                                      TP. trực thuộc TW
                                     </span>
                                   )}
-                                  <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-100">
+                                  <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200">
                                     {prov.regionLabel}
                                   </span>
                                 </div>
@@ -1235,7 +1237,7 @@ export const AdminTeamsPage: React.FC = () => {
                             </div>
 
                             <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-medium bg-emerald-50/80 text-emerald-700 tabular-nums">
                                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                                 <span>{provTeams.length} tổ đội</span>
                               </span>
@@ -1244,30 +1246,30 @@ export const AdminTeamsPage: React.FC = () => {
 
                           {/* Danh sách thẻ đội con bên trong tỉnh */}
                           {!isCollapsed && (
-                            <div className="p-4 bg-slate-50/30">
+                            <div className="p-4 bg-white">
                               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                                 {provTeams.map((team) => (
                                   <div
                                     key={team.id}
-                                    className="bg-white rounded-lg border border-slate-200 shadow-2xs p-3.5 flex flex-col justify-between gap-3 hover:border-blue-400 transition-all hover:shadow-xs"
+                                    className="bg-white rounded-lg border border-slate-200 p-4 flex flex-col justify-between gap-3 hover:border-slate-300 hover:shadow-xs transition-all"
                                   >
                                     <div>
-                                      <div className="flex items-center justify-between gap-2 mb-1.5">
-                                        <span className="font-bold text-xs text-slate-900 truncate" title={team.name}>
+                                      <div className="flex items-start justify-between gap-2 mb-2">
+                                        <span className="font-semibold text-xs text-[#0F172A] leading-snug line-clamp-1" title={team.name}>
                                           {team.name}
                                         </span>
                                         {renderTeamTypeBadge(team.teamType)}
                                       </div>
 
-                                      {/* Trụ sở & GPS */}
-                                      <div className="text-[11px] bg-slate-50 px-2.5 py-1.5 rounded border border-slate-100 flex items-start gap-1.5">
-                                        <MapPin className="w-3.5 h-3.5 text-blue-600 shrink-0 mt-0.5" />
+                                      {/* Trụ sở & GPS dạng text thuần gọn gàng */}
+                                      <div className="text-xs flex items-start gap-1.5">
+                                        <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" strokeWidth={1.5} />
                                         <div className="min-w-0 flex-1">
-                                          <span className="text-slate-700 line-clamp-1 font-medium">
+                                          <span className="text-[#334155] line-clamp-1">
                                             {team.baseAddress || team.zoneName || 'Chưa thiết lập trụ sở'}
                                           </span>
                                           {team.baseLatitude && team.baseLongitude && (
-                                            <span className="text-[10px] text-blue-600 font-mono block">
+                                            <span className="text-xs text-slate-500 font-mono tabular-nums block mt-0.5">
                                               [{team.baseLatitude.toFixed(4)}, {team.baseLongitude.toFixed(4)}]
                                             </span>
                                           )}
@@ -1275,43 +1277,48 @@ export const AdminTeamsPage: React.FC = () => {
                                       </div>
                                     </div>
 
-                                    {/* Footer thẻ */}
-                                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
-                                      <div className="min-w-0">
-                                        <span className="text-slate-700 font-medium block truncate text-[11px]">
-                                          {team.leaderName ? `👑 ${parseStaffName(team.leaderName).name}` : 'Chưa có đội trưởng'}
+                                    {/* Tổ trưởng + trạng thái + Footer 2 bên */}
+                                    <div className="pt-2.5 border-t border-slate-100 flex flex-col gap-2.5 text-xs">
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span className="text-[#334155] font-medium truncate text-xs">
+                                          {team.leaderName ? `Tổ trưởng: ${parseStaffName(team.leaderName).name}` : 'Chưa có đội trưởng'}
                                         </span>
-                                        <div className="mt-0.5">
-                                          {team.activeTaskCount && team.activeTaskCount > 0 ? (
-                                            <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 px-1.5 py-0.2 rounded border border-amber-200">
-                                              Đang làm: {team.activeTaskCount} việc
-                                            </span>
-                                          ) : (
-                                            <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200">
-                                              ● Sẵn sàng
-                                            </span>
-                                          )}
-                                        </div>
+                                        {team.activeTaskCount && team.activeTaskCount > 0 ? (
+                                          <span className="text-[11px] font-medium text-amber-700 bg-amber-50/80 px-2 py-0.5 rounded whitespace-nowrap tabular-nums">
+                                            Đang làm: {team.activeTaskCount} việc
+                                          </span>
+                                        ) : (
+                                          <span className="text-[11px] font-medium text-emerald-700 bg-emerald-50/80 px-2 py-0.5 rounded whitespace-nowrap">
+                                            ● Sẵn sàng
+                                          </span>
+                                        )}
                                       </div>
 
-                                      <div className="flex items-center gap-1.5 shrink-0">
-                                        <button
-                                          type="button"
-                                          onClick={() => handleOpenEditTeam(team)}
-                                          className="px-2.5 py-1 text-xs text-slate-600 hover:text-blue-700 hover:bg-blue-50 border border-slate-200 rounded-md flex items-center gap-1 cursor-pointer transition-colors"
-                                          title="Chỉnh sửa thông tin và thành viên đội"
-                                        >
-                                          <Edit2 className="w-3 h-3" />
-                                          <span>Sửa ({team.members?.length || 0})</span>
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => handleDeleteTeam(team)}
-                                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
-                                          title="Xóa đội"
-                                        >
-                                          <Trash2 className="w-3.5 h-3.5" />
-                                        </button>
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span className="inline-flex items-center gap-1.5 text-xs text-slate-600 tabular-nums">
+                                          <Users className="w-3.5 h-3.5 text-slate-400" strokeWidth={1.5} />
+                                          <span>{team.members?.length || 0} thành viên</span>
+                                        </span>
+
+                                        <div className="flex items-center gap-1.5 shrink-0">
+                                          <button
+                                            type="button"
+                                            onClick={() => handleOpenEditTeam(team)}
+                                            className="px-2.5 py-1 text-xs font-medium text-slate-700 hover:text-blue-600 hover:border-blue-600 border border-slate-300 rounded-md flex items-center gap-1 cursor-pointer transition-colors"
+                                            title="Chỉnh sửa thông tin và thành viên đội"
+                                          >
+                                            <Edit2 className="w-3 h-3" strokeWidth={1.5} />
+                                            <span>Sửa</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleDeleteTeam(team)}
+                                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
+                                            title="Xóa đội"
+                                          >
+                                            <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} />
+                                          </button>
+                                        </div>
                                       </div>
                                     </div>
                                   </div>
@@ -1381,24 +1388,23 @@ export const AdminTeamsPage: React.FC = () => {
                 {paginatedTeams.map((team) => (
                 <div
                   key={team.id}
-                  className="bg-white rounded-xl border border-slate-200/90 shadow-xs p-4 flex flex-col justify-between gap-3 hover:border-blue-400 transition-all hover:shadow-sm"
+                  className="bg-white rounded-lg border border-slate-200 p-4 flex flex-col justify-between gap-3 hover:border-slate-300 hover:shadow-xs transition-all"
                 >
                   <div>
-                    <div className="flex items-center justify-between gap-2 mb-2">
-                      <span className="font-bold text-sm text-slate-900 truncate">{team.name}</span>
+                    <div className="flex items-start justify-between gap-2 mb-2">
+                      <span className="font-semibold text-sm text-[#0F172A] leading-snug line-clamp-1" title={team.name}>{team.name}</span>
                       {renderTeamTypeBadge(team.teamType)}
                     </div>
 
-                    <div className="text-xs bg-slate-50 px-3 py-2 rounded-lg border border-slate-100 flex items-start gap-2">
-                      <Building2 className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+                    <div className="text-xs flex items-start gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" strokeWidth={1.5} />
                       <div className="min-w-0 flex-1">
-                        <span className="font-semibold text-slate-700 block">Địa chỉ trụ sở:</span>
-                        <span className="text-slate-600 line-clamp-2">
+                        <span className="text-[#334155] line-clamp-2">
                           {team.baseAddress || team.zoneName || 'Chưa thiết lập trụ sở'}
                         </span>
                         {team.baseLatitude && team.baseLongitude && (
-                          <span className="text-[10px] text-blue-600 font-mono block mt-0.5">
-                            Tọa độ: [{team.baseLatitude.toFixed(4)}, {team.baseLongitude.toFixed(4)}]
+                          <span className="text-xs text-slate-500 font-mono tabular-nums block mt-0.5">
+                            [{team.baseLatitude.toFixed(4)}, {team.baseLongitude.toFixed(4)}]
                           </span>
                         )}
                       </div>
@@ -1411,42 +1417,47 @@ export const AdminTeamsPage: React.FC = () => {
                     )}
                   </div>
 
-                  <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
-                    <div className="min-w-0">
-                      <span className="text-slate-700 font-medium block truncate">
-                        {team.leaderName ? `👑 ${parseStaffName(team.leaderName).name}` : 'Chưa có đội trưởng'}
+                  <div className="pt-2.5 border-t border-slate-100 flex flex-col gap-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#334155] font-medium truncate">
+                        {team.leaderName ? `Tổ trưởng: ${parseStaffName(team.leaderName).name}` : 'Chưa có đội trưởng'}
                       </span>
-                      <div className="mt-0.5">
-                        {team.activeTaskCount && team.activeTaskCount > 0 ? (
-                          <span className="text-[10px] font-semibold text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
-                            Đang làm: {team.activeTaskCount} việc
-                          </span>
-                        ) : (
-                          <span className="text-[10px] font-semibold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
-                            ● Sẵn sàng
-                          </span>
-                        )}
-                      </div>
+                      {team.activeTaskCount && team.activeTaskCount > 0 ? (
+                        <span className="text-[11px] font-medium text-amber-700 bg-amber-50/80 px-2 py-0.5 rounded whitespace-nowrap tabular-nums">
+                          Đang làm: {team.activeTaskCount} việc
+                        </span>
+                      ) : (
+                        <span className="text-[11px] font-medium text-emerald-700 bg-emerald-50/80 px-2 py-0.5 rounded whitespace-nowrap">
+                          ● Sẵn sàng
+                        </span>
+                      )}
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEditTeam(team)}
-                        className="px-2.5 py-1 text-xs text-slate-600 hover:text-blue-700 hover:bg-blue-50 border border-slate-200 rounded-md flex items-center gap-1 cursor-pointer transition-colors"
-                        title="Chỉnh sửa thông tin và thành viên đội"
-                      >
-                        <Edit2 className="w-3 h-3" />
-                        <span>Sửa ({team.members?.length || 0})</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteTeam(team)}
-                        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
-                        title="Xóa đội"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs text-slate-600 tabular-nums">
+                        <Users className="w-3.5 h-3.5 text-slate-400" strokeWidth={1.5} />
+                        <span>{team.members?.length || 0} thành viên</span>
+                      </span>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditTeam(team)}
+                          className="px-2.5 py-1 text-xs font-medium text-slate-700 hover:text-blue-600 hover:border-blue-600 border border-slate-300 rounded-md flex items-center gap-1 cursor-pointer transition-colors"
+                          title="Chỉnh sửa thông tin và thành viên đội"
+                        >
+                          <Edit2 className="w-3 h-3" strokeWidth={1.5} />
+                          <span>Sửa</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteTeam(team)}
+                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
+                          title="Xóa đội"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1591,11 +1602,9 @@ export const AdminTeamsPage: React.FC = () => {
 
       {/* 5. NỘI DUNG TAB 2: DANH BẠ NHÂN VIÊN */}
       {activeTab === 'STAFF' && (
-        <div className="flex flex-col gap-3.5">
-          {/* ========================================================================= */}
-          {/* THANH ĐIỀU HÀNH NHÂN VIÊN DUY NHẤT: TẤT CẢ TRONG 1 THANH CÔNG CỤ COMPACT  */}
-          {/* ========================================================================= */}
-          <div className="bg-white p-3.5 rounded-xl border border-slate-200/90 shadow-xs flex flex-col gap-2.5">
+        <div className="flex flex-col gap-4 -mt-5">
+          {/* Thanh Filter dính liền khối Tab ở trên */}
+          <div className="bg-white p-4 rounded-b-lg border-x border-b border-slate-200 flex flex-col gap-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 items-end text-xs">
               {/* 1. Chọn Miền / Khu vực (Select Miền) */}
               <div>
@@ -1609,7 +1618,7 @@ export const AdminTeamsPage: React.FC = () => {
                     setStaffProvinceFilter('ALL');
                   }}
                   options={[
-                    { value: 'ALL', label: '🌐 Toàn quốc' },
+                    { value: 'ALL', label: 'Toàn quốc' },
                     { value: 'NORTH', label: 'Miền Bắc' },
                     { value: 'CENTRAL', label: 'Miền Trung' },
                     { value: 'SOUTH', label: 'Miền Nam' },
@@ -1642,7 +1651,7 @@ export const AdminTeamsPage: React.FC = () => {
                   searchPlaceholder="Tìm nhanh tổ đội..."
                   options={[
                     { value: 'ALL', label: 'Tất cả tổ đội' },
-                    { value: 'UNASSIGNED', label: '🆓 Chưa vào đội nào' },
+                    { value: 'UNASSIGNED', label: 'Chưa vào đội nào' },
                     ...teams.map((t) => ({ value: t.id.toString(), label: t.name })),
                   ]}
                 />

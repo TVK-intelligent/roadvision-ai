@@ -22,6 +22,7 @@ public class NotificationController {
 
     private final NotificationService notificationService;
     private final UserRepository userRepository;
+    private final com.roadvision.service.AdminAuditService adminAuditService;
 
     private User getAuthenticatedUser(Authentication auth) {
         if (auth == null || !auth.isAuthenticated()) return null;
@@ -94,7 +95,9 @@ public class NotificationController {
             if (body.get("title") != null) title = String.valueOf(body.get("title"));
             if (body.get("message") != null) message = String.valueOf(body.get("message"));
         }
-        return ResponseEntity.ok(notificationService.broadcastEmergency(title, message, active));
+        NotificationDTO res = notificationService.broadcastEmergency(title, message, active);
+        adminAuditService.record("BROADCAST_EMERGENCY", "NOTIFICATION", "GLOBAL", "active=" + active + ", title=" + title);
+        return ResponseEntity.ok(res);
     }
 
     @GetMapping("/emergency-status")

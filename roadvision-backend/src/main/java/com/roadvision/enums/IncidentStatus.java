@@ -14,5 +14,8 @@ public enum IncidentStatus {
     RESOLVED,               // Tương thích cũ: Đã xử lý
     REWORK_REQUIRED,        // Giai đoạn 7: Nghiệm thu không đạt, yêu cầu thi công lại
     CLOSED,                 // Giai đoạn 7: Nghiệm thu đạt yêu cầu, đóng hồ sơ phản ánh
-    REJECTED                // Giai đoạn 3: Bị từ chối
+    REJECTED,               // Giai đoạn 3: Bị từ chối (vi phạm / không hợp lệ)
+    WITHDRAWN,              // Người dân tự rút lại phản ánh khi chưa kiểm duyệt/điều phối
+    DISPUTED,               // Người dân khiếu nại chất lượng sau khi xử lý/đóng hồ sơ
+    DUPLICATE               // Trùng lặp khách quan với sự cố đã có (không phạt uy tín)
 }

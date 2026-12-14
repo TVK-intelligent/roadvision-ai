@@ -39,6 +39,78 @@ import {
   Eye,
 } from 'lucide-react';
 import { routingService, RouteResult } from '../services/routingService';
+import { NATIONAL_34_PROVINCES } from '../data/national34Provinces';
+import { ConfirmSkipStepModal, SkipStepWarningKind } from '../components/ConfirmSkipStepModal';
+
+const LEGACY_PROVINCE_LABELS: Record<string, string> = {
+  HANOI: 'Hà Nội',
+  TPHCM: 'TP. Hồ Chí Minh',
+  HAIPHONG: 'Hải Phòng',
+  DANANG: 'Đà Nẵng',
+  CANTHO: 'Cần Thơ',
+  HUE: 'Huế',
+  QUANGNINH: 'Quảng Ninh',
+  KHANHHOA: 'Khánh Hòa',
+  LAMDONG: 'Lâm Đồng',
+  NGHEAN: 'Nghệ An',
+  BINHDUONG: 'Bình Dương',
+  DONGNAI: 'Đồng Nai',
+  BACNINH: 'Bắc Ninh',
+  LAOCAI: 'Lào Cai',
+  CAMAU: 'Cà Mau',
+};
+
+const formatProvinceLabel = (raw?: string): string => {
+  if (!raw) return '';
+  const key = raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (LEGACY_PROVINCE_LABELS[key]) return LEGACY_PROVINCE_LABELS[key];
+  const matched = NATIONAL_34_PROVINCES.find((p) => p.id === key);
+  if (matched) return matched.shortName;
+  return raw.replace(/^KHU_/i, 'Khu ');
+};
+
+const formatRelativeTimeVi = (iso?: string): string => {
+  if (!iso) return '';
+  const diffMs = Date.now() - new Date(iso).getTime();
+  if (!Number.isFinite(diffMs) || diffMs < 0) return 'Vừa xong';
+  const mins = Math.floor(diffMs / 60000);
+  if (mins < 1) return 'Vừa xong';
+  if (mins < 60) return `${mins} phút trước`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours} giờ trước`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days} ngày trước`;
+  const months = Math.floor(days / 30);
+  return `${months} tháng trước`;
+};
+
+const CATEGORY_UI_META: Record<string, { label: string; dotClass: string }> = {
+  POTHOLE: { label: 'Ổ gà', dotClass: 'bg-rose-500' },
+  ROAD_CRACK: { label: 'Vết nứt mặt đường', dotClass: 'bg-amber-500' },
+  ROAD_FLOODING: { label: 'Điểm ngập úng', dotClass: 'bg-sky-500' },
+  ROAD_OBSTACLE: { label: 'Chướng ngại vật', dotClass: 'bg-slate-500' },
+  COMPLEX_DAMAGE: { label: 'Đa sự cố', dotClass: 'bg-violet-500' },
+};
+
+const SEVERITY_UI_META: Record<string, { label: string; className: string; dotClass?: string }> = {
+  CRITICAL: {
+    label: 'Khẩn cấp',
+    className: 'bg-rose-50 text-rose-700 border border-rose-200 font-semibold',
+    dotClass: 'bg-rose-600',
+  },
+  HIGH: {
+    label: 'Nghiêm trọng',
+    className: 'bg-amber-50 text-amber-700 border border-amber-200 font-medium',
+  },
+  MEDIUM: {
+    label: 'Trung bình',
+    className: 'bg-slate-100 text-slate-700 font-medium',
+  },
+  LOW: {
+    label: 'Thấp',
+    className: 'bg-slate-50 text-slate-500 font-medium',
+  },
+};
 
 export const DispatchQueuePage: React.FC = () => {
   const toast = useToast();
@@ -54,6 +126,10 @@ export const DispatchQueuePage: React.FC = () => {
   const [totalPages, setTotalPages] = useState<number>(0);
   const [totalElements, setTotalElements] = useState<number>(0);
   const [dispatchDropdownIncidentId, setDispatchDropdownIncidentId] = useState<number | null>(null);
+  const [skipStepPrompt, setSkipStepPrompt] = useState<{
+    kind: SkipStepWarningKind;
+    incident: Incident;
+  } | null>(null);
 
   // Teams & Staff
   const [teams, setTeams] = useState<Team[]>([]);
@@ -376,7 +452,7 @@ export const DispatchQueuePage: React.FC = () => {
     });
   };
 
-  const handleOpenAssignInspectionModal = (incident: Incident) => {
+  const openAssignInspectionModalDirect = (incident: Incident) => {
     setSelectedIncident(incident);
     const defaultPriority: Priority = incident.severity === 'CRITICAL' ? 'CRITICAL' : incident.severity === 'HIGH' ? 'HIGH' : 'NORMAL';
     setInspectionPriority(defaultPriority);
@@ -387,6 +463,14 @@ export const DispatchQueuePage: React.FC = () => {
     }
     fetchDrivingRoutes(candidateTeams.length > 0 ? candidateTeams : teams, incident);
     setIsAssignInspectionModalOpen(true);
+  };
+
+  const handleOpenAssignInspectionModal = (incident: Incident) => {
+    if (incident.status !== 'VERIFIED') {
+      setSkipStepPrompt({ kind: 'UNVERIFIED_INSPECTION', incident });
+      return;
+    }
+    openAssignInspectionModalDirect(incident);
   };
 
   const handleAssignInspectionSubmit = async (e: React.FormEvent) => {
@@ -406,7 +490,7 @@ export const DispatchQueuePage: React.FC = () => {
     }
   };
 
-  const handleOpenAssignConstructionModal = (incident: Incident) => {
+  const openAssignConstructionModalDirect = (incident: Incident) => {
     setSelectedIncident(incident);
     const isHotspot = Boolean(incident.upvoteCount && incident.upvoteCount >= 5);
     const isElevated = Boolean(incident.upvoteCount && incident.upvoteCount >= 3);
@@ -433,6 +517,14 @@ export const DispatchQueuePage: React.FC = () => {
     }
     fetchDrivingRoutes(candidateTeams.length > 0 ? candidateTeams : teams, incident);
     setIsAssignConstructionModalOpen(true);
+  };
+
+  const handleOpenAssignConstructionModal = (incident: Incident) => {
+    if (incident.status !== 'INSPECTED' && !incident.inspection) {
+      setSkipStepPrompt({ kind: 'UNINSPECTED_CONSTRUCTION', incident });
+      return;
+    }
+    openAssignConstructionModalDirect(incident);
   };
 
   const handleAssignConstructionSubmit = async (e: React.FormEvent) => {
@@ -613,9 +705,9 @@ export const DispatchQueuePage: React.FC = () => {
       : '---';
 
   return (
-    <div className="flex flex-col gap-6 py-4">
+    <div className="flex flex-col gap-5 py-4 pb-24">
       {/* Header Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-lg border border-slate-200 shadow-xs">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-5 rounded-lg border border-slate-200">
         <div>
           <div className="flex items-center gap-2 text-slate-500 text-xs font-semibold uppercase tracking-wide">
             <ShieldAlert className="w-4 h-4 text-blue-600" />
@@ -842,7 +934,10 @@ export const DispatchQueuePage: React.FC = () => {
                 { value: 'PENDING_ACCEPTANCE', label: '6. Chờ nghiệm thu' },
                 { value: 'RESOLVED', label: '7. Đã hoàn thành' },
                 { value: 'REWORK_REQUIRED', label: 'Cần sửa lại' },
+                { value: 'DISPUTED', label: 'Đang khiếu nại' },
                 { value: 'CLOSED', label: 'Đã đóng hồ sơ' },
+                { value: 'WITHDRAWN', label: 'Người dân đã rút' },
+                { value: 'DUPLICATE', label: 'Trùng lặp' },
                 { value: 'REJECTED', label: 'Đã từ chối' },
               ]}
               buttonClassName="py-2"
@@ -872,30 +967,31 @@ export const DispatchQueuePage: React.FC = () => {
       </div>
 
       {/* Bảng Hàng Đợi Sự Cố */}
-      <div className="bg-white rounded-lg border border-slate-200 shadow-xs overflow-visible">
+      <div className="bg-white rounded-lg border border-slate-200 overflow-visible">
         <div className="overflow-x-auto min-h-[340px]">
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-slate-600 uppercase text-[11px] font-semibold tracking-wide border-b border-slate-200">
+            <thead className="bg-slate-50 text-[#64748B] uppercase text-[11px] font-semibold tracking-wider border-b border-slate-200">
               <tr>
-                <th className="py-3 px-4">Mã sự cố</th>
-                <th className="py-3 px-4">Ảnh & Vị trí</th>
-                <th className="py-3 px-4">Loại sự cố</th>
-                <th className="py-3 px-4">Độ tin cậy</th>
-                <th className="py-3 px-4">Trạng thái</th>
-                <th className="py-3.5 px-4 text-right min-w-[210px] whitespace-nowrap">Thao tác</th>
+                <th className="py-3 px-2.5 whitespace-nowrap">Mã sự cố</th>
+                <th className="py-3 px-2.5">Ảnh &amp; Vị trí</th>
+                <th className="py-3 px-2.5 whitespace-nowrap">Loại sự cố</th>
+                <th className="py-3 px-2.5 whitespace-nowrap">Mức độ</th>
+                <th className="py-3 px-2.5 text-right whitespace-nowrap">Độ tin cậy</th>
+                <th className="py-3 px-2.5 whitespace-nowrap">Trạng thái</th>
+                <th className="py-3 px-2.5 text-right whitespace-nowrap">Thao tác</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-slate-500">
+                  <td colSpan={7} className="py-12 text-center text-slate-500">
                     <div className="inline-block animate-spin rounded-full h-5 w-5 border-2 border-blue-600 border-t-transparent mb-2"></div>
                     <div>Đang tải danh sách sự cố...</div>
                   </td>
                 </tr>
               ) : incidents.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-slate-500">
+                  <td colSpan={7} className="py-12 text-center text-slate-500">
                     <AlertCircle className="w-6 h-6 text-slate-400 mx-auto mb-2" />
                     <p className="font-medium">Không có sự cố nào phù hợp với bộ lọc bạn chọn.</p>
                   </td>
@@ -903,102 +999,124 @@ export const DispatchQueuePage: React.FC = () => {
               ) : (
                 incidents.map((incident) => {
                   const isDisputed = incident.flag === 'DISPUTED';
+                  const provinceLabel = formatProvinceLabel(incident.routeCorridor);
+                  const categoryMeta = CATEGORY_UI_META[incident.category] || {
+                    label: incident.category,
+                    dotClass: 'bg-slate-400',
+                  };
+                  const severityMeta = SEVERITY_UI_META[incident.severity] || SEVERITY_UI_META.MEDIUM;
+                  const confPct = incident.aiDetection?.confidence
+                    ? incident.aiDetection.confidence * 100
+                    : null;
                   return (
                     <tr
                       key={incident.id}
                       className={`transition-colors ${
                         isDisputed
-                          ? 'bg-rose-50/60 border-l-4 border-l-rose-600 hover:bg-rose-50'
-                          : 'hover:bg-slate-50/70'
+                          ? 'bg-rose-50/50 border-l-4 border-l-rose-600 hover:bg-rose-50/80'
+                          : 'hover:bg-slate-50/80'
                       }`}
                     >
-                      {/* Mã Ticket */}
-                      <td className="py-3 px-4 align-middle whitespace-nowrap">
-                        <div className="flex flex-col gap-1 items-start whitespace-nowrap">
+                      {/* Mã Ticket + Thời gian tương đối */}
+                      <td className="py-2.5 px-2.5 align-middle whitespace-nowrap">
+                        <div className="flex flex-col gap-0.5 items-start whitespace-nowrap">
                           <Link
                             to={`/incidents/${incident.id}`}
-                            className="font-mono font-bold text-blue-700 hover:text-blue-800 hover:underline"
+                            className="font-mono font-semibold text-[#0F172A] hover:text-blue-600 hover:underline tabular-nums"
                           >
                             {incident.ticketCode}
                           </Link>
+                          <span className="text-[11px] text-[#64748B] tabular-nums">
+                            {formatRelativeTimeVi(incident.createdAt)}
+                          </span>
                           {isDisputed && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-semibold whitespace-nowrap">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-semibold whitespace-nowrap mt-0.5">
                               <AlertTriangle className="w-2.5 h-2.5" /> Có khiếu nại
                             </span>
                           )}
                         </div>
                       </td>
 
-                      {/* Thumbnail & Địa chỉ */}
-                      <td className="py-3 px-4 align-middle">
-                        <div className="flex items-center gap-3">
+                      {/* Thumbnail & Địa chỉ • Tỉnh thành */}
+                      <td className="py-2.5 px-2.5 align-middle">
+                        <div className="flex items-center gap-2">
                           <img
                             src={incident.imageUrl}
                             alt={incident.title}
-                            className="w-10 h-10 rounded-md object-cover border border-slate-200 shrink-0"
+                            className="w-9 h-9 rounded-md object-cover border border-slate-200 shrink-0"
                           />
                           <div className="flex flex-col min-w-0">
-                            <span className="font-semibold text-slate-900 line-clamp-1 max-w-[220px]">
+                            <span className="font-semibold text-[#0F172A] line-clamp-1 max-w-[160px]" title={incident.title}>
                               {incident.title}
                             </span>
-                            <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
-                              <span className="text-[11px] text-slate-500 line-clamp-1 max-w-[160px]">
+                            <div className="flex items-center gap-1 mt-0.5 text-[11px] text-[#64748B] min-w-0">
+                              <span className="truncate max-w-[100px]" title={incident.address}>
                                 {incident.address || `${incident.latitude?.toFixed(5)}, ${incident.longitude?.toFixed(5)}`}
                               </span>
-                              {incident.routeCorridor && (
-                                <span
-                                  className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[10px] font-medium bg-slate-100 text-slate-700 border border-slate-200"
-                                  title={incident.zoneName || incident.routeCorridor}
-                                >
-                                  <MapPin className="w-2.5 h-2.5 text-slate-500" />
-                                  {incident.routeCorridor.replace('KHU_', 'Khu ')}
+                              {provinceLabel && (
+                                <span className="shrink-0 font-medium text-slate-600">
+                                  • {provinceLabel}
                                 </span>
                               )}
                               {incident.flag === 'POTENTIAL_DUPLICATE' && (
-                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-300 text-[10px] font-semibold" title="Có báo cáo khác gần vị trí này (<25m)">
-                                  <AlertCircle className="w-2.5 h-2.5 text-amber-600" /> Gần điểm đã báo
+                                <span className="inline-flex items-center gap-0.5 px-1 py-0.2 rounded bg-amber-50 text-amber-700 text-[10px] font-medium shrink-0" title="Có báo cáo khác gần vị trí này (<25m)">
+                                  <AlertCircle className="w-2.5 h-2.5 text-amber-600" /> Trùng
                                 </span>
                               )}
                               {incident.upvoteCount != null && incident.upvoteCount > 1 && (
-                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-medium" title="Lượt người dân ủng hộ">
-                                  <ThumbsUp className="w-2.5 h-2.5" /> {incident.upvoteCount}
+                                <span className="text-[10px] font-medium text-slate-600 tabular-nums shrink-0" title="Lượt người dân ủng hộ">
+                                  • {incident.upvoteCount}
                                 </span>
                               )}
                             </div>
                             {isDisputed && incident.reworkReason && (
-                              <span className="text-[11px] text-rose-700 font-medium italic mt-1 line-clamp-1 max-w-[240px]" title={incident.reworkReason}>
-                                Phản hồi: "{incident.reworkReason}"
+                              <span className="text-[11px] text-rose-700 font-medium italic mt-1 line-clamp-1 max-w-[160px]" title={incident.reworkReason}>
+                                Phản hồi: &quot;{incident.reworkReason}&quot;
                               </span>
                             )}
                           </div>
                         </div>
                       </td>
 
-                      {/* Phân loại */}
-                      <td className="py-3 px-4 align-middle whitespace-nowrap">
-                        <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200/60">
-                          {incident.category === 'POTHOLE' && 'Ổ gà'}
-                          {incident.category === 'ROAD_CRACK' && 'Vết nứt mặt đường'}
-                          {incident.category === 'ROAD_FLOODING' && 'Điểm ngập úng'}
-                          {incident.category === 'ROAD_OBSTACLE' && 'Chướng ngại vật'}
-                          {incident.category === 'COMPLEX_DAMAGE' && 'Đa sự cố'}
-                          {!['POTHOLE', 'ROAD_CRACK', 'ROAD_FLOODING', 'ROAD_OBSTACLE', 'COMPLEX_DAMAGE'].includes(incident.category) && incident.category}
+                      {/* Phân loại: Badge trung tính + chấm tròn 6px */}
+                      <td className="py-2.5 px-2.5 align-middle whitespace-nowrap">
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-medium bg-slate-100 text-[#334155]">
+                          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${categoryMeta.dotClass}`} />
+                          <span>{categoryMeta.label}</span>
                         </span>
                       </td>
 
-                      {/* AI Confidence */}
-                      <td className="py-3 px-4 align-middle whitespace-nowrap">
-                        {incident.aiDetection?.confidence ? (
-                          <div className="inline-flex items-center px-2 py-0.5 rounded bg-slate-50 border border-slate-200 text-slate-700 font-mono text-[11px] font-medium">
-                            {(incident.aiDetection.confidence * 100).toFixed(1)}%
-                          </div>
+                      {/* Mức độ: Nhận biết ngay sự cố Khẩn cấp / Nghiêm trọng */}
+                      <td className="py-2.5 px-2.5 align-middle whitespace-nowrap">
+                        <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] whitespace-nowrap ${severityMeta.className}`}>
+                          {severityMeta.dotClass && (
+                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${severityMeta.dotClass}`} />
+                          )}
+                          <span>{severityMeta.label}</span>
+                        </span>
+                      </td>
+
+                      {/* AI Confidence: Text thuần căn phải tabular-nums (<80% cảnh báo cam/đỏ) */}
+                      <td className="py-2.5 px-2.5 align-middle text-right whitespace-nowrap tabular-nums">
+                        {confPct !== null ? (
+                          <span
+                            className={`font-mono text-xs font-semibold ${
+                              confPct < 80
+                                ? 'text-amber-600'
+                                : confPct >= 85
+                                  ? 'text-emerald-700'
+                                  : 'text-[#334155]'
+                            }`}
+                          >
+                            {confPct.toFixed(1)}%
+                          </span>
                         ) : (
-                          <span className="text-slate-400 font-mono text-[11px] px-2">—</span>
+                          <span className="text-slate-400 font-mono text-xs">—</span>
                         )}
                       </td>
 
-                      {/* Status Badge */}
-                      <td className="py-3 px-4 align-middle whitespace-nowrap min-w-[130px]">
+                      {/* Status Badge (Cột duy nhất giữ badge màu ngữ nghĩa) */}
+                      <td className="py-2.5 px-2.5 align-middle whitespace-nowrap">
                         <div className="inline-flex flex-col gap-1 items-start whitespace-nowrap">
                           <StatusBadge status={incident.status} />
                           {isDisputed && (
@@ -1009,29 +1127,29 @@ export const DispatchQueuePage: React.FC = () => {
                         </div>
                       </td>
 
-                      {/* Thao tác */}
-                      <td className="py-3 px-4 align-middle text-right whitespace-nowrap">
+                      {/* Thao tác: Outline mảnh, không nút solid lặp lại */}
+                      <td className="py-2.5 px-2.5 align-middle text-right whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
                           {isDisputed ? (
                             <>
                               <Link
                                 to={`/incidents/${incident.id}`}
-                                className="h-7.5 px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-medium text-xs inline-flex items-center gap-1.5 transition-colors shadow-2xs whitespace-nowrap"
+                                className="h-7.5 px-2.5 rounded-md border border-rose-300 bg-rose-50/80 hover:bg-rose-100 text-rose-700 font-medium text-xs inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
                               >
-                                <AlertTriangle className="w-3.5 h-3.5" />
+                                <AlertTriangle className="w-3.5 h-3.5" strokeWidth={1.5} />
                                 <span>Xử lý khiếu nại</span>
                               </Link>
                               <Link
                                 to={`/incidents/${incident.id}`}
                                 title="Xem chi tiết sự cố"
-                                className="w-7.5 h-7.5 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-500 hover:text-blue-600 transition-colors shrink-0 shadow-2xs"
+                                className="w-7.5 h-7.5 inline-flex items-center justify-center rounded-md border border-slate-300 bg-white hover:border-blue-600 hover:text-blue-600 text-slate-500 transition-colors shrink-0"
                               >
-                                <Eye className="w-4 h-4" />
+                                <Eye className="w-4 h-4" strokeWidth={1.5} />
                               </Link>
                             </>
                           ) : (
                             <>
-                              {/* Giai đoạn 3: Phản ánh mới -> Nút Điều phối thông minh */}
+                              {/* Giai đoạn 3: Phản ánh mới -> Nút Điều phối outline mảnh */}
                               {['SUBMITTED', 'AI_ANALYZED', 'VERIFIED'].includes(incident.status) && (
                                 <div className="relative inline-block text-left">
                                   <button
@@ -1040,12 +1158,12 @@ export const DispatchQueuePage: React.FC = () => {
                                       e.stopPropagation();
                                       setDispatchDropdownIncidentId(dispatchDropdownIncidentId === incident.id ? null : incident.id);
                                     }}
-                                    className="h-7.5 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium text-xs inline-flex items-center gap-1.5 transition-colors shadow-2xs cursor-pointer whitespace-nowrap"
+                                    className="h-7.5 px-2.5 rounded-md border border-slate-300 bg-white hover:border-blue-600 hover:text-blue-600 text-[#334155] font-medium text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                                     title="Chọn cách xử lý sự cố"
                                   >
-                                    <Send className="w-3.5 h-3.5" />
+                                    <Send className="w-3.5 h-3.5" strokeWidth={1.5} />
                                     <span>Điều phối</span>
-                                    <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-150 ${dispatchDropdownIncidentId === incident.id ? 'rotate-180' : ''}`} />
+                                    <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-150 ${dispatchDropdownIncidentId === incident.id ? 'rotate-180' : ''}`} strokeWidth={1.5} />
                                   </button>
 
                                   {dispatchDropdownIncidentId === incident.id && (
@@ -1058,6 +1176,25 @@ export const DispatchQueuePage: React.FC = () => {
                                         <div className="px-3 py-1.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider border-b border-slate-100">
                                           Chọn bước xử lý tiếp theo
                                         </div>
+
+                                        {['SUBMITTED', 'AI_ANALYZED'].includes(incident.status) && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setDispatchDropdownIncidentId(null);
+                                              handleVerifyIncident(incident.id);
+                                            }}
+                                            className="w-full px-3 py-2 text-left hover:bg-teal-50 flex items-start gap-2.5 transition-colors cursor-pointer group border-b border-slate-100"
+                                          >
+                                            <div className="w-6 h-6 rounded-md bg-teal-100 text-teal-700 flex items-center justify-center shrink-0 mt-0.5 group-hover:bg-teal-600 group-hover:text-white transition-colors">
+                                              <CheckCircle2 className="w-3.5 h-3.5" />
+                                            </div>
+                                            <div>
+                                              <div className="text-xs font-semibold text-slate-800 group-hover:text-teal-700">Xác nhận hợp lệ</div>
+                                              <div className="text-[11px] text-slate-500 leading-tight mt-0.5">Chuyển sang Đã xác nhận &amp; +50đ uy tín</div>
+                                            </div>
+                                          </button>
+                                        )}
 
                                         <button
                                           type="button"
@@ -1899,6 +2036,23 @@ export const DispatchQueuePage: React.FC = () => {
           </div>
         </div>
       )}
+      <ConfirmSkipStepModal
+        isOpen={Boolean(skipStepPrompt)}
+        kind={skipStepPrompt?.kind ?? null}
+        ticketCode={skipStepPrompt?.incident.ticketCode}
+        currentStatus={skipStepPrompt?.incident.status}
+        onCancel={() => setSkipStepPrompt(null)}
+        onConfirm={() => {
+          if (!skipStepPrompt) return;
+          const { kind, incident } = skipStepPrompt;
+          setSkipStepPrompt(null);
+          if (kind === 'UNVERIFIED_INSPECTION') {
+            openAssignInspectionModalDirect(incident);
+          } else {
+            openAssignConstructionModalDirect(incident);
+          }
+        }}
+      />
     </div>
   );
 };

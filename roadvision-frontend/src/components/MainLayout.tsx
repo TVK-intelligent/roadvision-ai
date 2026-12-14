@@ -59,7 +59,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
   }
 
   return (
-    <div className="min-h-screen bg-[#f4f6fa] flex font-sans text-slate-800">
+    <div className="min-h-screen bg-slate-100 flex font-sans text-slate-800">
       {/* 1. Dark Sidebar Bên Trái (Chỉ dành cho Quản trị viên & Cán bộ kỹ thuật) */}
       <Sidebar
         isCollapsed={isCollapsed}

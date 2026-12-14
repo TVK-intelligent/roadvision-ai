@@ -257,7 +257,7 @@ public class IncidentService {
             if (isUserMulti) {
                 incident.setCategory(Category.COMPLEX_DAMAGE);
             } else {
-                incident.setCategory(request.getCategory() != null ? request.getCategory() : Category.ROAD_OBSTACLE);
+                incident.setCategory(request.getCategory() != null ? request.getCategory() : Category.OTHER);
             }
         }
 
@@ -440,6 +440,7 @@ public class IncidentService {
         boolean isInvalidLocation = rawReason.contains("vị trí") || rawReason.contains("tọa độ") || rawReason.contains("location") || "INVALID_LOCATION".equalsIgnoreCase(incident.getFlag());
 
         if (isDuplicate) {
+            incident.setStatus(IncidentStatus.DUPLICATE);
             incident.setFlag("DUPLICATE");
         } else if (isInvalidLocation) {
             incident.setFlag("INVALID_LOCATION");
@@ -517,6 +518,11 @@ public class IncidentService {
      */
     @Transactional
     public IncidentResponse updateStatus(Long incidentId, IncidentStatus newStatus, Long userId) {
+        return updateStatus(incidentId, newStatus, userId, null);
+    }
+
+    @Transactional
+    public IncidentResponse updateStatus(Long incidentId, IncidentStatus newStatus, Long userId, String reason) {
         if (newStatus == null) {
             throw new BadRequestException("Trạng thái mới không được để trống");
         }
@@ -524,8 +530,21 @@ public class IncidentService {
         User actor = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thông tin người dùng"));
 
-        if (incident.getStatus() == IncidentStatus.CLOSED || incident.getStatus() == IncidentStatus.REJECTED) {
-            throw new BadRequestException("Không thể thay đổi trạng thái của sự cố đã đóng hoặc đã bị từ chối");
+        if (incident.getStatus() == IncidentStatus.CLOSED
+                || incident.getStatus() == IncidentStatus.REJECTED
+                || incident.getStatus() == IncidentStatus.WITHDRAWN) {
+            throw new BadRequestException("Không thể thay đổi trạng thái của sự cố đã đóng, đã rút hoặc đã bị từ chối");
+        }
+
+        if (actor.getRole() == Role.ROLE_ADMIN) {
+            if (reason == null || reason.isBlank()) {
+                throw new BadRequestException("Quản trị viên chuyển trạng thái thủ công bắt buộc phải nhập lý do (reason)");
+            }
+            if (newStatus == IncidentStatus.CLOSED
+                    && incident.getResolution() == null
+                    && incidentEvidenceRepository.findByIncidentIdOrderByCreatedAtAsc(incidentId).isEmpty()) {
+                throw new BadRequestException("Không thể đóng hồ sơ thủ công khi chưa có bằng chứng thi công/nghiệm thu");
+            }
         }
 
         if (actor.getRole() == Role.ROLE_STAFF) {
@@ -553,7 +572,8 @@ public class IncidentService {
         IncidentStatus previousStatus = incident.getStatus();
         incident.setStatus(newStatus);
         Incident saved = incidentRepository.save(incident);
-        recordAuditLog(saved, "STATUS_CHANGE", previousStatus, newStatus, userId, null);
+        String action = actor.getRole() == Role.ROLE_ADMIN ? "MANUAL_STATUS_OVERRIDE" : "STATUS_CHANGE";
+        recordAuditLog(saved, action, previousStatus, newStatus, userId, reason);
         return mapToResponse(saved);
     }
 
@@ -830,14 +850,45 @@ public class IncidentService {
             throw new AccessDeniedException("Bạn không có quyền gửi khiếu nại sự cố này");
         }
 
-        if (incident.getStatus() != IncidentStatus.RESOLVED && incident.getStatus() != IncidentStatus.PENDING_INSPECTION) {
-            throw new BadRequestException("Chỉ có thể khiếu nại khi sự cố đang ở trạng thái PENDING_INSPECTION hoặc RESOLVED");
+        if (incident.getStatus() != IncidentStatus.CLOSED
+                && incident.getStatus() != IncidentStatus.RESOLVED
+                && incident.getStatus() != IncidentStatus.PENDING_INSPECTION) {
+            throw new BadRequestException("Chỉ có thể khiếu nại khi sự cố đang ở trạng thái PENDING_INSPECTION, RESOLVED hoặc CLOSED");
         }
 
+        incident.setStatus(IncidentStatus.DISPUTED);
         incident.setFlag("DISPUTED");
         incident.setReworkReason(request.getReason());
         log.warn("Sự cố #{} bị khiếu nại chất lượng: {}", incident.getTicketCode(), request.getReason());
 
+        return mapToResponse(incidentRepository.save(incident));
+    }
+
+    @Transactional(readOnly = true)
+    public Page<IncidentResponse> getDisputedIncidents(Pageable pageable) {
+        return incidentRepository.findByStatus(IncidentStatus.DISPUTED, pageable)
+                .map(this::mapToResponse);
+    }
+
+    @Transactional
+    public IncidentResponse resolveDispute(Long incidentId, String decision, String note, Long adminId) {
+        Incident incident = getIncidentEntity(incidentId);
+        if (incident.getStatus() != IncidentStatus.DISPUTED) {
+            throw new BadRequestException("Chỉ có thể xử lý khiếu nại cho sự cố đang ở trạng thái DISPUTED");
+        }
+        String normalized = decision != null ? decision.trim().toUpperCase() : "";
+        if ("REOPEN".equals(normalized)) {
+            incident.setStatus(IncidentStatus.REWORK_REQUIRED);
+            incident.setFlag(null);
+            incident.setReworkReason(note != null && !note.isBlank() ? note.trim() : "Admin chấp nhận khiếu nại, yêu cầu thi công lại");
+            incident.setReworkCount(incident.getReworkCount() != null ? incident.getReworkCount() + 1 : 1);
+        } else if ("DISMISS".equals(normalized)) {
+            incident.setStatus(IncidentStatus.CLOSED);
+            incident.setFlag(null);
+        } else {
+            throw new BadRequestException("Quyết định xử lý khiếu nại phải là REOPEN hoặc DISMISS");
+        }
+        log.info("Admin {} đã xử lý khiếu nại sự cố #{} với quyết định {}", adminId, incident.getTicketCode(), normalized);
         return mapToResponse(incidentRepository.save(incident));
     }
 
@@ -850,8 +901,9 @@ public class IncidentService {
 
         if (incident.getStatus() != IncidentStatus.RESOLVED && 
             incident.getStatus() != IncidentStatus.PENDING_INSPECTION && 
-            incident.getStatus() != IncidentStatus.IN_PROGRESS) {
-            throw new BadRequestException("Chỉ có thể yêu cầu làm lại với sự cố ở trạng thái PENDING_INSPECTION, RESOLVED hoặc IN_PROGRESS");
+            incident.getStatus() != IncidentStatus.IN_PROGRESS &&
+            incident.getStatus() != IncidentStatus.DISPUTED) {
+            throw new BadRequestException("Chỉ có thể yêu cầu làm lại với sự cố ở trạng thái PENDING_INSPECTION, RESOLVED, IN_PROGRESS hoặc DISPUTED");
         }
 
         incident.setStatus(IncidentStatus.IN_PROGRESS);
@@ -988,7 +1040,7 @@ public class IncidentService {
         if (incident.getStatus() != IncidentStatus.SUBMITTED && incident.getStatus() != IncidentStatus.AI_ANALYZED) {
             throw new BadRequestException("Chỉ có thể thu hồi khi phản ánh chưa được phân công / điều phối");
         }
-        incident.setStatus(IncidentStatus.REJECTED);
+        incident.setStatus(IncidentStatus.WITHDRAWN);
         incident.setRejectionReason("Người dân tự thu hồi phản ánh khi chưa điều phối");
         return mapToResponse(incidentRepository.save(incident));
     }

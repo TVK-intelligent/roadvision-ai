@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.*;
 public class AdminSettingsController {
 
     private final SystemSettingService systemSettingService;
+    private final com.roadvision.service.AdminAuditService adminAuditService;
 
     @GetMapping
     @Operation(summary = "Lấy toàn bộ cấu hình hệ thống và danh mục sự cố")
@@ -31,13 +32,17 @@ public class AdminSettingsController {
             @RequestBody SystemSettingsDto request,
             Authentication authentication) {
         String email = authentication != null ? authentication.getName() : null;
-        return ResponseEntity.ok(systemSettingService.updateSettings(request, email));
+        SystemSettingsDto res = systemSettingService.updateSettings(request, email);
+        adminAuditService.record("UPDATE_SYSTEM_SETTINGS", "SETTINGS", "GLOBAL", "Updated by " + email);
+        return ResponseEntity.ok(res);
     }
 
     @PostMapping("/reset")
     @Operation(summary = "Khôi phục toàn bộ cấu hình hệ thống về mặc định")
     public ResponseEntity<SystemSettingsDto> resetSettings(Authentication authentication) {
         String email = authentication != null ? authentication.getName() : null;
-        return ResponseEntity.ok(systemSettingService.resetSettings(email));
+        SystemSettingsDto res = systemSettingService.resetSettings(email);
+        adminAuditService.record("RESET_SYSTEM_SETTINGS", "SETTINGS", "GLOBAL", "Reset to defaults by " + email);
+        return ResponseEntity.ok(res);
     }
 }

@@ -51,10 +51,27 @@ roadvision:
     confidence-threshold: 0.20
     iou-threshold: 0.45
     thresholds:
-      pothole: 0.35
+      pothole: 0.28
       crack: 0.22
-      flooding: 0.35
-      obstacle: 0.32
+      flooding: 0.42
+      obstacle: 0.42
+    pipeline:
+      model-path: classpath:models/yolo11_multiclass_roadcare.onnx
+      input-size: 800
+      intra-op-threads: 4
+      inter-op-threads: 2
+      queue-capacity: 64
+      enqueue-timeout-ms: 150
+      max-batch-size: 4
+      max-wait-ms: 25
+      inference-timeout-ms: 5000
+      confidence-threshold: 0.18
+      iou-threshold: 0.45
+      suspect-low-conf: 0.35
+      suspect-high-conf: 0.65
+      duplicate-radius-meters: 35.0
+      duplicate-window-hours: 72
+      duplicate-phash-max-distance: 10
   gemini:
     api-key: ${GEMINI_API_KEY:}
     model: gemini-2.5-flash

@@ -45,11 +45,11 @@ export const ImageCanvasWithBBox: React.FC<ImageCanvasProps> = ({
     : 0;
 
   const renderImageContent = (isModal = false) => (
-    <div className="relative inline-block max-w-full max-h-full">
+    <div className="relative inline-block max-w-full">
       <img
         src={imageUrl}
         alt="Hiện trường sự cố"
-        className={`max-w-full ${isModal ? 'max-h-[80vh]' : 'max-h-[520px]'} object-contain rounded-xl block shadow-md`}
+        className={`max-w-full ${isModal ? 'max-h-[80vh]' : 'max-h-[380px]'} w-auto h-auto rounded-xl block shadow-md`}
         crossOrigin="anonymous"
         onLoad={handleImageLoad}
       />

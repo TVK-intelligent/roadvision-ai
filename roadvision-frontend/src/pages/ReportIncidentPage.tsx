@@ -111,8 +111,8 @@ export const ReportIncidentPage: React.FC = () => {
   const [confidenceThreshold, setConfidenceThreshold] = useState<number>(0.20);
 
   // Phân loại sự cố (Hỗ trợ đa lựa chọn / Multi-select khi hiện trường có nhiều loại hư hại)
-  const [selectedCategories, setSelectedCategories] = useState<Category[]>(['ROAD_OBSTACLE']);
-  const [category, setCategory] = useState<Category>('ROAD_OBSTACLE');
+  const [selectedCategories, setSelectedCategories] = useState<Category[]>(['OTHER']);
+  const [category, setCategory] = useState<Category>('OTHER');
 
   // Vị trí GPS mặc định (Hà Nam / Thanh Liêm theo yêu cầu thực tế của người dùng)
   const [latitude, setLatitude] = useState<number>(20.436036);
@@ -450,8 +450,8 @@ export const ReportIncidentPage: React.FC = () => {
           );
         }
       } else {
-        setSelectedCategories(['ROAD_OBSTACLE']);
-        setCategory('ROAD_OBSTACLE');
+        setSelectedCategories(['OTHER']);
+        setCategory('OTHER');
         setTitle(`Phản ánh sự cố đường bộ tại ${address.split(',')[0] || 'hiện trường'}`);
         if (!description) {
           setDescription(`Mặt đường có dấu hiệu hư hỏng hoặc vật cản cần được kiểm tra và xử lý.`);
@@ -812,7 +812,7 @@ export const ReportIncidentPage: React.FC = () => {
                           }
                         : undefined
                     }
-                    className="h-72 w-full"
+                    className="w-full"
                   />
 
                   {isScanning && (

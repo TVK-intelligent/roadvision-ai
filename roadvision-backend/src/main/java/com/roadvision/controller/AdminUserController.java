@@ -23,6 +23,7 @@ import java.util.Map;
 public class AdminUserController {
 
     private final UserService userService;
+    private final com.roadvision.service.AdminAuditService adminAuditService;
 
     @GetMapping
     @Operation(summary = "Lấy danh sách tất cả người dùng kèm bộ lọc tìm kiếm, vai trò và trạng thái")
@@ -58,7 +59,9 @@ public class AdminUserController {
             @PathVariable Long id,
             @Valid @RequestBody UpdateUserRoleRequest request
     ) {
-        return ResponseEntity.ok(userService.updateUserRole(id, request.getRole()));
+        AdminUserResponse res = userService.updateUserRole(id, request.getRole());
+        adminAuditService.record("UPDATE_USER_ROLE", "USER", String.valueOf(id), "newRole=" + request.getRole());
+        return ResponseEntity.ok(res);
     }
 
     @PutMapping("/{id}/status")
@@ -67,7 +70,9 @@ public class AdminUserController {
             @PathVariable Long id,
             @RequestBody UpdateUserStatusRequest request
     ) {
-        return ResponseEntity.ok(userService.updateUserStatus(id, request));
+        AdminUserResponse res = userService.updateUserStatus(id, request);
+        adminAuditService.record("UPDATE_USER_STATUS", "USER", String.valueOf(id), "request=" + request);
+        return ResponseEntity.ok(res);
     }
 
     @PutMapping("/{id}/reputation")
@@ -76,7 +81,9 @@ public class AdminUserController {
             @PathVariable Long id,
             @Valid @RequestBody UpdateReputationRequest request
     ) {
-        return ResponseEntity.ok(userService.updateReputationScore(id, request));
+        AdminUserResponse res = userService.updateReputationScore(id, request);
+        adminAuditService.record("ADJUST_REPUTATION", "USER", String.valueOf(id), "request=" + request);
+        return ResponseEntity.ok(res);
     }
 
     @PutMapping("/{id}/reset-password")
@@ -86,6 +93,7 @@ public class AdminUserController {
             @Valid @RequestBody AdminResetPasswordRequest request
     ) {
         userService.resetPassword(id, request.getNewPassword());
+        adminAuditService.record("ADMIN_RESET_PASSWORD", "USER", String.valueOf(id), "Admin reset password");
         return ResponseEntity.ok(Map.of("message", "Đã cập nhật mật khẩu mới thành công cho người dùng ID " + id));
     }
 }

@@ -13,6 +13,7 @@ import { ImageCanvasWithBBox } from '../components/ImageCanvasWithBBox';
 import { LeafletMap } from '../components/LeafletMap';
 import { BeforeAfterSlider } from '../components/BeforeAfterSlider';
 import { useToast } from '../components/Toast';
+import { ConfirmSkipStepModal, SkipStepWarningKind } from '../components/ConfirmSkipStepModal';
 import { ArrowLeft, CheckCircle2, Star, Hammer, ThumbsUp, AlertCircle, ShieldCheck, Eye, EyeOff, RotateCcw, AlertTriangle, ShieldAlert, Info, Clock, Compass, HardHat, Camera, FileCheck, X, Send, Ruler, Calendar, MapPin, Calculator, Globe, Navigation, Car, ChevronDown, Zap, Package, Printer } from 'lucide-react';
 import { calculateBoQ, resolveBoQMaterials, parseMaterialsJson } from '../utils/boqCalculator';
 
@@ -45,6 +46,7 @@ export const IncidentDossierPage: React.FC = () => {
   const [isAssignConstructionOpen, setIsAssignConstructionOpen] = useState<boolean>(false);
   const [isRejectOpen, setIsRejectOpen] = useState<boolean>(false);
   const [isDispatchMenuOpen, setIsDispatchMenuOpen] = useState<boolean>(false);
+  const [skipStepKind, setSkipStepKind] = useState<SkipStepWarningKind | null>(null);
   const [isSubmittingDispatch, setIsSubmittingDispatch] = useState<boolean>(false);
   const [routeDetails, setRouteDetails] = useState<Record<number, RouteResult>>({});
   const [showRouteMap, setShowRouteMap] = useState<boolean>(false);
@@ -170,7 +172,7 @@ export const IncidentDossierPage: React.FC = () => {
     formData.append('notes', proofNotes);
 
     try {
-      const res = await incidentApi.resolveIncident(incident.id, formData);
+      const res = await incidentApi.submitAcceptance(incident.id, formData);
       const updated = res.data;
       if (updated.resolution?.aiVerificationStatus === 'AI_VERIFIED_CLEAN') {
         toast.success('Kiểm tra đạt yêu cầu: Mặt đường đã được sửa phẳng phiu!', 'Đạt yêu cầu');
@@ -498,7 +500,7 @@ export const IncidentDossierPage: React.FC = () => {
     });
   };
 
-  const handleOpenAssignInspectionModal = () => {
+  const openAssignInspectionModalDirect = () => {
     const candidates = teams.filter(t => t.teamType === 'INSPECTION' || t.teamType === 'EMERGENCY');
     const sorted = getSortedTeamsForSelection(candidates.length > 0 ? candidates : teams, incident);
     if (sorted.length > 0) {
@@ -512,7 +514,15 @@ export const IncidentDossierPage: React.FC = () => {
     setIsAssignInspectionOpen(true);
   };
 
-  const handleOpenAssignConstructionModal = () => {
+  const handleOpenAssignInspectionModal = () => {
+    if (incident && incident.status !== 'VERIFIED') {
+      setSkipStepKind('UNVERIFIED_INSPECTION');
+      return;
+    }
+    openAssignInspectionModalDirect();
+  };
+
+  const openAssignConstructionModalDirect = () => {
     // Nếu chưa có biên bản khảo sát hiện trường -> kích hoạt quy trình Fast-Track khẩn cấp
     const isFastTrack = !incident?.inspection;
     setFastTrackReason(
@@ -538,6 +548,14 @@ export const IncidentDossierPage: React.FC = () => {
     setPlannedDeadline(localDate.toISOString().slice(0, 16));
     fetchDrivingRoutes(candidates.length > 0 ? candidates : teams, incident);
     setIsAssignConstructionOpen(true);
+  };
+
+  const handleOpenAssignConstructionModal = () => {
+    if (incident && incident.status !== 'INSPECTED' && !incident.inspection) {
+      setSkipStepKind('UNINSPECTED_CONSTRUCTION');
+      return;
+    }
+    openAssignConstructionModalDirect();
   };
 
   useEffect(() => {
@@ -834,6 +852,25 @@ export const IncidentDossierPage: React.FC = () => {
                       <div className="px-3 py-1.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider border-b border-slate-100">
                         Chọn cách xử lý sự cố
                       </div>
+
+                      {['SUBMITTED', 'AI_ANALYZED'].includes(incident.status) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsDispatchMenuOpen(false);
+                            handleVerifyIncident();
+                          }}
+                          className="w-full px-3 py-2 text-left hover:bg-teal-50 flex items-start gap-2.5 transition-colors cursor-pointer group border-b border-slate-100"
+                        >
+                          <div className="w-6 h-6 rounded-md bg-teal-100 text-teal-700 flex items-center justify-center shrink-0 mt-0.5 group-hover:bg-teal-600 group-hover:text-white transition-colors">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                          </div>
+                          <div>
+                            <div className="text-xs font-semibold text-slate-800 group-hover:text-teal-700">Xác nhận hợp lệ</div>
+                            <div className="text-[11px] text-slate-500 leading-tight mt-0.5">Chuyển sang Đã xác nhận &amp; +50đ uy tín</div>
+                          </div>
+                        </button>
+                      )}
 
                       <button
                         type="button"
@@ -2085,6 +2122,64 @@ export const IncidentDossierPage: React.FC = () => {
                         </div>
                       </div>
                     )}
+
+                    {user?.role === 'ROLE_ADMIN' && incident.status === 'DISPUTED' && (
+                      <div className="p-4 rounded-lg bg-amber-50 border border-amber-200 flex flex-col gap-3 mt-2">
+                        <div className="text-xs font-semibold text-amber-900">
+                          Giải quyết khiếu nại của người dân (Trạng thái: Đang khiếu nại)
+                        </div>
+                        {incident.reworkReason && (
+                          <div className="text-xs text-amber-800 bg-white/80 rounded px-3 py-2 border border-amber-200">
+                            Lý do khiếu nại: {incident.reworkReason}
+                          </div>
+                        )}
+                        <textarea
+                          rows={2}
+                          value={reworkInstructions}
+                          onChange={(e) => setReworkInstructions(e.target.value)}
+                          placeholder="Ghi chú quyết định xử lý khiếu nại cho đội thi công / người dân..."
+                          className="w-full px-3 py-2 text-xs rounded-md bg-white border border-amber-300 text-slate-900 focus:outline-none focus:border-amber-500"
+                        />
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                const res = await incidentApi.resolveDispute(incident.id, {
+                                  decision: 'DISMISS',
+                                  note: reworkInstructions || 'Bác bỏ khiếu nại, giữ nguyên kết quả nghiệm thu',
+                                });
+                                toast.success('Đã bác bỏ khiếu nại và đóng lại hồ sơ.', 'Đã xử lý');
+                                setIncident(res.data);
+                              } catch (err: any) {
+                                toast.error(getApiErrorMessage(err, 'Không thể xử lý khiếu nại'));
+                              }
+                            }}
+                            className="px-3 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium"
+                          >
+                            Bác bỏ & Đóng hồ sơ
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                const res = await incidentApi.resolveDispute(incident.id, {
+                                  decision: 'REOPEN',
+                                  note: reworkInstructions || 'Chấp nhận khiếu nại, yêu cầu đội thi công khắc phục lại',
+                                });
+                                toast.success('Đã chấp nhận khiếu nại và chuyển sang Yêu cầu làm lại.', 'Mở lại thi công');
+                                setIncident(res.data);
+                              } catch (err: any) {
+                                toast.error(getApiErrorMessage(err, 'Không thể mở lại thi công'));
+                              }
+                            }}
+                            className="px-3 py-1.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium"
+                          >
+                            Chấp nhận & Mở lại thi công
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   /* KHU VỰC ĐÁNH GIÁ & KHIẾU NẠI CỦA CÔNG DÂN TẠO PHẢN ÁNH */
@@ -3097,6 +3192,23 @@ export const IncidentDossierPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      <ConfirmSkipStepModal
+        isOpen={Boolean(skipStepKind)}
+        kind={skipStepKind}
+        ticketCode={incident?.ticketCode}
+        currentStatus={incident?.status}
+        onCancel={() => setSkipStepKind(null)}
+        onConfirm={() => {
+          const kind = skipStepKind;
+          setSkipStepKind(null);
+          if (kind === 'UNVERIFIED_INSPECTION') {
+            openAssignInspectionModalDirect();
+          } else if (kind === 'UNINSPECTED_CONSTRUCTION') {
+            openAssignConstructionModalDirect();
+          }
+        }}
+      />
 
       <AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} />
     </div>

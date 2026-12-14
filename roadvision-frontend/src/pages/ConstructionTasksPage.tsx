@@ -410,7 +410,7 @@ export const ConstructionTasksPage: React.FC = () => {
   const paginatedTasks = filteredTasks.slice(page * pageSize, (page + 1) * pageSize);
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-5 pb-24">
       {fetchError && (
         <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-between gap-3 text-xs text-rose-800">
           <div className="flex items-center gap-2">
@@ -445,105 +445,107 @@ export const ConstructionTasksPage: React.FC = () => {
         }
       />
 
-      {/* Bộ Lọc Trạng Thái Thi Công */}
-      <FilterBar
-        activeTab={filter}
-        onTabChange={(id) => {
-          setFilter(id);
-          setPage(0);
-          if (id === 'ALL') {
-            setSearchParams({});
-          } else {
-            setSearchParams({ filter: id });
-          }
-        }}
-        activeColorClass="bg-amber-600 text-white border-amber-600 shadow-xs"
-        tabs={[
-          { id: 'ALL', label: 'Tất cả công trình', count: tasks.length },
-          { id: 'IN_PROGRESS', label: 'Đang thi công', count: tasks.filter((t) => ['ASSIGNED', 'IN_PROGRESS'].includes(t.status)).length },
-          { id: 'OVERDUE', label: 'Quá hạn dự kiến', count: tasks.filter((t) => Boolean(t.plannedDeadline && new Date() > new Date(t.plannedDeadline) && ['ASSIGNED', 'IN_PROGRESS', 'REWORK_REQUIRED'].includes(t.status))).length },
-          { id: 'PENDING_ACCEPTANCE', label: 'Chờ nghiệm thu', count: tasks.filter((t) => ['PENDING_ACCEPTANCE', 'PENDING_INSPECTION'].includes(t.status)).length },
-          { id: 'REWORK_REQUIRED', label: 'Yêu cầu làm lại', count: tasks.filter((t) => t.status === 'REWORK_REQUIRED').length },
-          { id: 'DONE', label: 'Đã hoàn tất', count: tasks.filter((t) => ['RESOLVED', 'CLOSED'].includes(t.status)).length },
-        ]}
-      />
+      {/* Khối lọc & tìm kiếm thống nhất */}
+      <div className="bg-white rounded-lg border border-slate-200 p-3.5 flex flex-col gap-3">
+        <FilterBar
+          activeTab={filter}
+          onTabChange={(id) => {
+            setFilter(id);
+            setPage(0);
+            if (id === 'ALL') {
+              setSearchParams({});
+            } else {
+              setSearchParams({ filter: id });
+            }
+          }}
+          activeColorClass="bg-amber-600 text-white border-amber-600"
+          tabs={[
+            { id: 'ALL', label: 'Tất cả công trình', count: tasks.length },
+            { id: 'IN_PROGRESS', label: 'Đang thi công', count: tasks.filter((t) => ['ASSIGNED', 'IN_PROGRESS'].includes(t.status)).length },
+            { id: 'OVERDUE', label: 'Quá hạn dự kiến', count: tasks.filter((t) => Boolean(t.plannedDeadline && new Date() > new Date(t.plannedDeadline) && ['ASSIGNED', 'IN_PROGRESS', 'REWORK_REQUIRED'].includes(t.status))).length },
+            { id: 'PENDING_ACCEPTANCE', label: 'Chờ nghiệm thu', count: tasks.filter((t) => ['PENDING_ACCEPTANCE', 'PENDING_INSPECTION'].includes(t.status)).length },
+            { id: 'REWORK_REQUIRED', label: 'Yêu cầu làm lại', count: tasks.filter((t) => t.status === 'REWORK_REQUIRED').length },
+            { id: 'DONE', label: 'Đã hoàn tất', count: tasks.filter((t) => ['RESOLVED', 'CLOSED'].includes(t.status)).length },
+          ]}
+        />
 
-      {/* Thanh tìm kiếm & lọc mức độ khẩn cấp */}
-      <div className="bg-white p-3 rounded-xl border border-slate-200/90 shadow-xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => {
-              setSearchQuery(e.target.value);
-              setPage(0);
-            }}
-            placeholder="Tìm theo mã phiếu (#RC-...), tên đường, địa chỉ hoặc tổ thi công..."
-            className="w-full pl-9 pr-8 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white text-slate-800"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => {
-                setSearchQuery('');
+        {/* Thanh tìm kiếm & lọc mức độ khẩn cấp (h-9 đồng đều) */}
+        <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" strokeWidth={1.75} />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
                 setPage(0);
               }}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
+              placeholder="Tìm theo mã phiếu (#RC-...), tên đường, địa chỉ hoặc tổ thi công..."
+              className="w-full h-9 pl-9 pr-8 text-xs bg-slate-50 border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-amber-600 focus:bg-white text-slate-800"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setPage(0);
+                }}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
 
-        <div className="flex items-center gap-1.5 flex-wrap">
-          {[
-            { id: 'ALL', label: 'Mọi mức độ' },
-            { id: 'CRITICAL', label: 'Khẩn cấp' },
-            { id: 'HIGH', label: 'Nghiêm trọng' },
-            { id: 'MEDIUM', label: 'Trung bình' },
-            { id: 'LOW', label: 'Thấp' },
-          ].map((sev) => (
-            <button
-              key={sev.id}
-              type="button"
-              onClick={() => {
-                setSeverityFilter(sev.id);
-                setPage(0);
-              }}
-              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
-                severityFilter === sev.id
-                  ? 'bg-slate-900 text-white border-slate-900'
-                  : 'bg-slate-50 text-slate-600 hover:bg-slate-100 border-slate-200'
-              }`}
-            >
-              {sev.label}
-            </button>
-          ))}
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {[
+              { id: 'ALL', label: 'Mọi mức độ' },
+              { id: 'CRITICAL', label: 'Khẩn cấp' },
+              { id: 'HIGH', label: 'Nghiêm trọng' },
+              { id: 'MEDIUM', label: 'Trung bình' },
+              { id: 'LOW', label: 'Thấp' },
+            ].map((sev) => (
+              <button
+                key={sev.id}
+                type="button"
+                onClick={() => {
+                  setSeverityFilter(sev.id);
+                  setPage(0);
+                }}
+                className={`h-9 px-3 rounded-md text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  severityFilter === sev.id
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-slate-600 hover:bg-slate-50 border-slate-200'
+                }`}
+              >
+                {sev.label}
+              </button>
+            ))}
 
-          <div className="h-5 w-px bg-slate-200 mx-1 hidden sm:block" />
+            <div className="h-5 w-px bg-slate-200 mx-1 hidden sm:block" />
 
-          <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200">
-            <button
-              type="button"
-              onClick={() => setViewMode('LIST')}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
-                viewMode === 'LIST' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <LayoutGrid className="w-3.5 h-3.5" />
-              <span>Danh sách</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('MAP')}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
-                viewMode === 'MAP' ? 'bg-white text-amber-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <MapIcon className="w-3.5 h-3.5" />
-              <span>Bản đồ</span>
-            </button>
+            <div className="inline-flex h-9 items-center p-0.5 rounded-md bg-slate-100 border border-slate-200">
+              <button
+                type="button"
+                onClick={() => setViewMode('LIST')}
+                className={`h-full px-2.5 rounded text-xs font-medium inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                  viewMode === 'LIST' ? 'bg-white text-slate-900' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <span>Danh sách</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('MAP')}
+                className={`h-full px-2.5 rounded text-xs font-medium inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                  viewMode === 'MAP' ? 'bg-white text-amber-700' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <MapIcon className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <span>Bản đồ</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>

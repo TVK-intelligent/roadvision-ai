@@ -124,6 +124,16 @@ public class PatrolSessionController {
         return ResponseEntity.ok(patrolSessionService.updateStatus(id, newStatus, notes));
     }
 
+    @PostMapping("/{id}/convert-to-incident")
+    @PreAuthorize("hasAnyRole('STAFF', 'ADMIN')")
+    @Operation(summary = "Chuyển phiên tuần tra thành sự cố đã xác minh (VERIFIED) để đưa vào luồng điều phối")
+    public ResponseEntity<PatrolSessionResponse> convertToIncident(
+            @RequestHeader("Authorization") String authHeader,
+            @PathVariable("id") Long id) {
+        Long actorId = getUserIdFromHeader(authHeader);
+        return ResponseEntity.ok(patrolSessionService.convertToIncident(id, actorId));
+    }
+
     private Long getUserIdFromHeader(String authHeader) {
         if (authHeader == null || !authHeader.startsWith("Bearer ")) {
             throw new IllegalArgumentException("Header Authorization không hợp lệ");

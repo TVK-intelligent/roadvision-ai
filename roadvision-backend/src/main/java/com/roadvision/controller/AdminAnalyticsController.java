@@ -173,6 +173,9 @@ public class AdminAnalyticsController {
             case RESOLVED -> "Đã sửa xong";
             case CLOSED -> "Đã đóng hồ sơ";
             case REJECTED -> "Đã từ chối";
+            case WITHDRAWN -> "Người dân đã rút";
+            case DISPUTED -> "Đang khiếu nại";
+            case DUPLICATE -> "Trùng lặp";
         };
     }
 

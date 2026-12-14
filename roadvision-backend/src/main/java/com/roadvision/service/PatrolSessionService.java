@@ -192,6 +192,39 @@ public class PatrolSessionService {
         return mapToResponse(saved, false, null, null, null);
     }
 
+    @Transactional
+    public PatrolSessionResponse convertToIncident(Long sessionId, Long actorId) {
+        PatrolSession s = patrolSessionRepository.findById(sessionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phiên tuần tra với ID: " + sessionId));
+        Incident inc = s.getIncident();
+        if (inc == null) {
+            String ticketCode = "RV-PAT-" + String.format("%04d", random.nextInt(10000));
+            inc = Incident.builder()
+                    .ticketCode(ticketCode)
+                    .citizen(s.getInspector())
+                    .title("[TUẦN TRA] Tuyến: " + s.getRouteName())
+                    .description(s.getNotes() != null ? s.getNotes() : "Phát hiện qua tuần tra kỹ thuật")
+                    .imageUrl(s.getKeyframeUrl1() != null ? s.getKeyframeUrl1() : "")
+                    .latitude(s.getStartLatitude() != null ? s.getStartLatitude() : BigDecimal.valueOf(21.0285))
+                    .longitude(s.getStartLongitude() != null ? s.getStartLongitude() : BigDecimal.valueOf(105.8542))
+                    .category(Category.POTHOLE)
+                    .severity(Severity.MEDIUM)
+                    .status(IncidentStatus.VERIFIED)
+                    .flag("PATROL_VERIFIED")
+                    .build();
+            inc = incidentRepository.save(inc);
+            s.setIncident(inc);
+        } else if (inc.getStatus() == IncidentStatus.SUBMITTED || inc.getStatus() == IncidentStatus.AI_ANALYZED) {
+            inc.setStatus(IncidentStatus.VERIFIED);
+            inc.setFlag("PATROL_VERIFIED");
+            inc = incidentRepository.save(inc);
+        }
+        s.setStatus(PatrolStatus.DISPATCHED);
+        PatrolSession saved = patrolSessionRepository.save(s);
+        log.info("Actor {} đã chuyển phiên tuần tra #{} thành sự cố VERIFIED #{}", actorId, s.getSessionCode(), inc.getTicketCode());
+        return mapToResponse(saved, false, null, null, null);
+    }
+
     private PatrolSessionResponse mapToResponse(PatrolSession s,
                                                 Boolean hasDuplicate,
                                                 Long dupIncidentId,

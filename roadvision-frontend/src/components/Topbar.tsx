@@ -365,22 +365,6 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenMobileSidebar }) => {
             <Search className="w-4 h-4" />
           </button>
 
-          {/* Chip ngữ cảnh vận hành / tổ đội (chỉ hiện từ xl để tránh chèn ép tiêu đề ở màn hình vừa) */}
-          {user && (
-            <Link
-              to={defaultWorkspace}
-              className={`hidden xl:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${roleMeta.badgeClass} hover:opacity-90`}
-              title="Đến trang làm việc chính"
-            >
-              <span className={`w-1.5 h-1.5 rounded-full ${roleMeta.dotClass}`} />
-              <span className="truncate max-w-[180px]">
-                {user.role === 'ROLE_STAFF'
-                  ? user.teamName || roleMeta.shortLabel
-                  : roleMeta.shortLabel}
-              </span>
-            </Link>
-          )}
-
           {/* Chuông thông báo Real-time WebSocket */}
           <div className="relative">
             <button

@@ -334,7 +334,7 @@ export const AdminUsersPage: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col gap-5 text-slate-900 pb-6">
+    <div className="flex flex-col gap-5 text-slate-900 pb-24">
       {/* Header đồng bộ */}
       <PageHeader
         eyebrow="Quản trị tài khoản"
@@ -368,124 +368,120 @@ export const AdminUsersPage: React.FC = () => {
       />
 
       <div>
-        {/* Metric KPI Overview Cards */}
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-3.5 mb-6">
-          <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-xs flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
-              <Users className="w-5 h-5" />
+        {/* Metric KPI Overview Cards (Enterprise SaaS: border-t-2, tabular-nums, no pastel icon boxes) */}
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-5">
+          <div className="h-full bg-white p-4 rounded-lg border border-slate-200 border-t-2 border-t-slate-400 hover:shadow-xs transition-shadow flex flex-col justify-between">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[13px] font-medium text-slate-600 truncate">Tổng tài khoản</span>
+              <Users className="w-4 h-4 text-slate-500 shrink-0" strokeWidth={1.75} />
             </div>
-            <div>
-              <p className="text-[11px] font-medium text-slate-500">Tổng tài khoản</p>
-              <p className="text-xl font-bold text-slate-900">{stats?.totalUsers ?? '...'}</p>
-            </div>
+            <p className="text-2xl font-bold text-slate-900 tabular-nums whitespace-nowrap mt-2 leading-tight">{stats?.totalUsers ?? '...'}</p>
+            <p className="text-xs text-slate-500 mt-1 truncate">Toàn hệ thống</p>
           </div>
 
-          <div className="bg-white p-4 rounded-xl border border-rose-100 shadow-xs flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center shrink-0 border border-rose-100">
-              <ShieldAlert className="w-5 h-5" />
+          <div className="h-full bg-white p-4 rounded-lg border border-slate-200 border-t-2 border-t-rose-500 hover:shadow-xs transition-shadow flex flex-col justify-between">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[13px] font-medium text-slate-600 truncate">Quản trị viên</span>
+              <ShieldAlert className="w-4 h-4 text-slate-500 shrink-0" strokeWidth={1.75} />
             </div>
-            <div>
-              <p className="text-[11px] font-medium text-slate-500">Quản trị viên</p>
-              <p className="text-xl font-bold text-rose-700">{stats?.adminCount ?? '...'}</p>
-            </div>
+            <p className="text-2xl font-bold text-slate-900 tabular-nums whitespace-nowrap mt-2 leading-tight">{stats?.adminCount ?? '...'}</p>
+            <p className="text-xs text-slate-500 mt-1 truncate">Điều hành &amp; phân quyền</p>
           </div>
 
-          <div className="bg-white p-4 rounded-xl border border-sky-100 shadow-xs flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-sky-50 text-sky-600 flex items-center justify-center shrink-0 border border-sky-100">
-              <HardHat className="w-5 h-5" />
+          <div className="h-full bg-white p-4 rounded-lg border border-slate-200 border-t-2 border-t-sky-500 hover:shadow-xs transition-shadow flex flex-col justify-between">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[13px] font-medium text-slate-600 truncate">Kỹ thuật viên</span>
+              <HardHat className="w-4 h-4 text-slate-500 shrink-0" strokeWidth={1.75} />
             </div>
-            <div>
-              <p className="text-[11px] font-medium text-slate-500">Kỹ thuật viên</p>
-              <p className="text-xl font-bold text-sky-700">{stats?.staffCount ?? '...'}</p>
-            </div>
+            <p className="text-2xl font-bold text-slate-900 tabular-nums whitespace-nowrap mt-2 leading-tight">{stats?.staffCount ?? '...'}</p>
+            <p className="text-xs text-slate-500 mt-1 truncate">Khảo sát &amp; thi công</p>
           </div>
 
-          <div className="bg-white p-4 rounded-xl border border-emerald-100 shadow-xs flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 border border-emerald-100">
-              <UserCheck className="w-5 h-5" />
+          <div className="h-full bg-white p-4 rounded-lg border border-slate-200 border-t-2 border-t-emerald-500 hover:shadow-xs transition-shadow flex flex-col justify-between">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[13px] font-medium text-slate-600 truncate">Người dân</span>
+              <UserCheck className="w-4 h-4 text-slate-500 shrink-0" strokeWidth={1.75} />
             </div>
-            <div>
-              <p className="text-[11px] font-medium text-slate-500">Người dân</p>
-              <p className="text-xl font-bold text-emerald-700">{stats?.citizenCount ?? '...'}</p>
-            </div>
+            <p className="text-2xl font-bold text-slate-900 tabular-nums whitespace-nowrap mt-2 leading-tight">{stats?.citizenCount ?? '...'}</p>
+            <p className="text-xs text-slate-500 mt-1 truncate">Tài khoản phản ánh</p>
           </div>
 
-          <div className="bg-white p-4 rounded-xl border border-amber-100 shadow-xs flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center shrink-0 border border-amber-100">
-              <Lock className="w-5 h-5" />
+          <div className="h-full bg-white p-4 rounded-lg border border-slate-200 border-t-2 border-t-amber-500 hover:shadow-xs transition-shadow flex flex-col justify-between">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[13px] font-medium text-slate-600 truncate">Đang bị khóa</span>
+              <Lock className="w-4 h-4 text-slate-500 shrink-0" strokeWidth={1.75} />
             </div>
-            <div>
-              <p className="text-[11px] font-medium text-slate-500">Đang bị khóa</p>
-              <p className="text-xl font-bold text-amber-700">{stats?.lockedCount ?? '...'}</p>
-            </div>
+            <p className="text-2xl font-bold text-slate-900 tabular-nums whitespace-nowrap mt-2 leading-tight">{stats?.lockedCount ?? '...'}</p>
+            <p className="text-xs text-slate-500 mt-1 truncate">Tạm đình chỉ hoạt động</p>
           </div>
         </div>
 
-        {/* Filter and Search Bar */}
-        <div className="bg-white p-3.5 rounded-xl border border-slate-200/80 shadow-xs mb-5 flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm theo họ tên, email, số điện thoại, tổ đội, chuyên môn..."
-              className="w-full pl-9 pr-8 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
+        {/* Unified Filter + Table Container */}
+        <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
+          <div className="p-3.5 border-b border-slate-200 flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" strokeWidth={1.75} />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Tìm theo họ tên, email, số điện thoại, tổ đội, chuyên môn..."
+                className="w-full h-9 pl-9 pr-8 text-xs bg-slate-50 border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <div className="flex items-center gap-1.5 text-xs text-slate-600">
+                <Filter className="w-3.5 h-3.5 text-slate-400" strokeWidth={1.75} />
+                <span className="text-[11px] font-medium">Vai trò:</span>
+              </div>
+              <div className="w-44">
+                <SelectDropdown
+                  value={roleFilter}
+                  onChange={setRoleFilter}
+                  options={[
+                    { value: 'ALL', label: 'Tất cả vai trò' },
+                    { value: 'ROLE_ADMIN', label: 'Quản trị viên' },
+                    { value: 'ROLE_STAFF', label: 'Kỹ thuật viên' },
+                    { value: 'ROLE_CITIZEN', label: 'Người dân' },
+                  ]}
+                  buttonClassName="h-9 py-1.5"
+                />
+              </div>
+
+              <div className="flex items-center gap-1.5 text-xs text-slate-600 ml-1">
+                <span className="text-[11px] font-medium">Trạng thái:</span>
+              </div>
+              <div className="w-40">
+                <SelectDropdown
+                  value={statusFilter}
+                  onChange={setStatusFilter}
+                  options={[
+                    { value: 'ALL', label: 'Tất cả trạng thái' },
+                    { value: 'ACTIVE', label: 'Đang hoạt động' },
+                    { value: 'LOCKED', label: 'Bị tạm khóa' },
+                  ]}
+                  buttonClassName="h-9 py-1.5"
+                />
+              </div>
+
+              <span className="text-xs text-slate-500 font-mono tabular-nums ml-auto md:ml-2 whitespace-nowrap">
+                {filteredUsers.length} / {users.length} tài khoản
+              </span>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <div className="flex items-center gap-1.5 text-xs text-slate-600">
-              <Filter className="w-3.5 h-3.5 text-slate-400" />
-              <span className="text-[11px] font-medium">Vai trò:</span>
-            </div>
-            <div className="w-48">
-              <SelectDropdown
-                value={roleFilter}
-                onChange={setRoleFilter}
-                options={[
-                  { value: 'ALL', label: 'Tất cả vai trò' },
-                  { value: 'ROLE_ADMIN', label: 'Quản trị viên' },
-                  { value: 'ROLE_STAFF', label: 'Kỹ thuật viên' },
-                  { value: 'ROLE_CITIZEN', label: 'Người dân' },
-                ]}
-                buttonClassName="py-1.5"
-              />
-            </div>
-
-            <div className="flex items-center gap-1.5 text-xs text-slate-600 ml-1">
-              <span className="text-[11px] font-medium">Trạng thái:</span>
-            </div>
-            <div className="w-44">
-              <SelectDropdown
-                value={statusFilter}
-                onChange={setStatusFilter}
-                options={[
-                  { value: 'ALL', label: 'Tất cả trạng thái' },
-                  { value: 'ACTIVE', label: 'Đang hoạt động' },
-                  { value: 'LOCKED', label: 'Bị tạm khóa' },
-                ]}
-                buttonClassName="py-1.5"
-              />
-            </div>
-
-            <span className="text-xs text-slate-400 font-mono ml-auto md:ml-2">
-              {filteredUsers.length} / {users.length} tài khoản
-            </span>
-          </div>
-        </div>
-
-        {/* Users Table */}
-        <div className="bg-white rounded-xl border border-slate-200/80 shadow-xs overflow-hidden">
+          {/* Users Table */}
+          <div>
           {loading ? (
             <div className="py-20 flex flex-col items-center justify-center text-slate-400">
               <RefreshCw className="w-8 h-8 animate-spin text-blue-600 mb-2" />
@@ -503,11 +499,11 @@ export const AdminUsersPage: React.FC = () => {
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                    <th className="py-3 px-4">Người dùng</th>
-                    <th className="py-3 px-4">Vai trò & đội phụ trách</th>
-                    <th className="py-3 px-4 text-center">Điểm uy tín</th>
-                    <th className="py-3 px-4 text-center">Trạng thái</th>
-                    <th className="py-3 px-4 text-right">Thao tác</th>
+                    <th className="py-3 px-3">Người dùng</th>
+                    <th className="py-3 px-3">Vai trò & đội phụ trách</th>
+                    <th className="py-3 px-3 text-center whitespace-nowrap">Điểm uy tín</th>
+                    <th className="py-3 px-3 text-center whitespace-nowrap">Trạng thái</th>
+                    <th className="py-3 px-3 text-right whitespace-nowrap">Thao tác</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
@@ -525,27 +521,27 @@ export const AdminUsersPage: React.FC = () => {
                     return (
                       <tr key={u.id} className="hover:bg-slate-50/70 transition-colors group">
                         {/* 1. Account info */}
-                        <td className="py-3.5 px-4">
-                          <div className="flex items-center gap-3">
-                            <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-slate-700 to-slate-900 text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-xs">
+                        <td className="py-3 px-3 max-w-[250px]">
+                          <div className="flex items-center gap-2.5">
+                            <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-slate-700 to-slate-900 text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-xs">
                               {initials}
                             </div>
-                            <div className="min-w-0">
+                            <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-1.5">
                                 <span className="font-semibold text-slate-900 truncate">{u.fullName}</span>
                                 {u.isTeamLeader && (
-                                  <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 border border-amber-200">
+                                  <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap shrink-0">
                                     Đội trưởng
                                   </span>
                                 )}
                               </div>
-                              <div className="flex items-center gap-3 text-[11px] text-slate-500 mt-0.5">
-                                <span className="flex items-center gap-1 font-mono">
-                                  <Mail className="w-3 h-3 text-slate-400" />
-                                  {u.email}
+                              <div className="flex items-center gap-2 text-[11px] text-slate-500 mt-0.5 min-w-0">
+                                <span className="flex items-center gap-1 font-mono min-w-0 truncate">
+                                  <Mail className="w-3 h-3 text-slate-400 shrink-0" />
+                                  <span className="truncate">{u.email}</span>
                                 </span>
                                 {u.phone && (
-                                  <span className="flex items-center gap-1 font-mono">
+                                  <span className="hidden xl:flex items-center gap-1 font-mono shrink-0">
                                     <Phone className="w-3 h-3 text-slate-400" />
                                     {u.phone}
                                   </span>
@@ -556,11 +552,11 @@ export const AdminUsersPage: React.FC = () => {
                         </td>
 
                         {/* 2. Role & Team */}
-                        <td className="py-3.5 px-4">
+                        <td className="py-3 px-3 max-w-[190px]">
                           <div className="flex flex-col gap-1">
                             <div className="flex items-center gap-1.5">
                               <span
-                                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${getRoleBadgeStyle(
+                                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ${getRoleBadgeStyle(
                                   u.role
                                 )}`}
                               >
@@ -570,7 +566,7 @@ export const AdminUsersPage: React.FC = () => {
                             </div>
 
                             {u.role === 'ROLE_STAFF' && (
-                              <div className="text-[11px] text-slate-600 flex items-center gap-1">
+                              <div className="text-[11px] text-slate-600 flex items-center gap-1 min-w-0">
                                 <Building2 className="w-3 h-3 text-slate-400 shrink-0" />
                                 <span className="truncate">
                                   {u.teamName ? u.teamName : 'Chưa vào đội nào'}
@@ -579,7 +575,7 @@ export const AdminUsersPage: React.FC = () => {
                             )}
 
                             {u.specialization && (
-                              <p className="text-[10px] text-slate-400 italic truncate max-w-xs">
+                              <p className="text-[10px] text-slate-400 italic truncate">
                                 {u.specialization}
                               </p>
                             )}
@@ -587,14 +583,14 @@ export const AdminUsersPage: React.FC = () => {
                         </td>
 
                         {/* 3. Reputation & Strikes */}
-                        <td className="py-3.5 px-4 text-center">
+                        <td className="py-3 px-3 text-center whitespace-nowrap">
                           <div className="inline-flex flex-col items-center">
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200 shadow-2xs">
-                              <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200 shadow-2xs whitespace-nowrap">
+                              <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500 shrink-0" />
                               <span>{u.reputationScore ?? 50} / 1.000</span>
                             </span>
                             {(u.spamStrikes ?? 0) > 0 && (
-                              <span className="text-[10px] text-rose-600 font-semibold mt-0.5">
+                              <span className="text-[10px] text-rose-600 font-semibold mt-0.5 whitespace-nowrap">
                                 {u.spamStrikes} lần vi phạm
                               </span>
                             )}
@@ -602,30 +598,30 @@ export const AdminUsersPage: React.FC = () => {
                         </td>
 
                         {/* 4. Status */}
-                        <td className="py-3.5 px-4 text-center">
+                        <td className="py-3 px-3 text-center whitespace-nowrap">
                           {isLocked ? (
                             <div className="inline-flex flex-col items-center">
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
-                                <Lock className="w-3 h-3" />
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap">
+                                <Lock className="w-3 h-3 shrink-0" />
                                 <span>Đã khóa</span>
                               </span>
                               {u.suspendReason && (
-                                <span className="text-[10px] text-slate-500 mt-0.5 max-w-[140px] truncate" title={u.suspendReason}>
+                                <span className="text-[10px] text-slate-500 mt-0.5 max-w-[120px] truncate" title={u.suspendReason}>
                                   {u.suspendReason}
                                 </span>
                               )}
                             </div>
                           ) : (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                              <CheckCircle2 className="w-3 h-3" />
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+                              <CheckCircle2 className="w-3 h-3 shrink-0" />
                               <span>Hoạt động</span>
                             </span>
                           )}
                         </td>
 
                         {/* 5. Actions */}
-                        <td className="py-3.5 px-4 text-right">
-                          <div className="flex items-center justify-end gap-1.5">
+                        <td className="py-3 px-3 text-right whitespace-nowrap">
+                          <div className="flex items-center justify-end gap-1">
                             {/* Phân quyền vai trò */}
                             <button
                               type="button"
@@ -704,6 +700,7 @@ export const AdminUsersPage: React.FC = () => {
             </div>
           </>
         )}
+          </div>
         </div>
       </div>
 

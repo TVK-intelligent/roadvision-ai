@@ -127,6 +127,9 @@ public class Incident {
     @JoinColumn(name = "fast_track_approved_by")
     private User fastTrackApprovedBy;
 
+    @Version
+    private Long version;
+
     @Column(name = "rejection_reason", length = 500)
     private String rejectionReason;
 

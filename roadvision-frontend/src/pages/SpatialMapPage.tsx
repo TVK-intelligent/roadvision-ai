@@ -487,7 +487,7 @@ export const SpatialMapPage: React.FC = () => {
         </div>
 
         {/* Bản đồ GIS bên phải (8 cột) */}
-        <div className="lg:col-span-8 bg-white rounded-lg border border-slate-200 shadow-xs overflow-hidden relative">
+        <div className="lg:col-span-8 bg-white rounded-lg border border-slate-200 shadow-xs overflow-hidden relative z-0 isolate">
           <MapContainer
             center={VIETNAM_CENTER}
             zoom={6.5}

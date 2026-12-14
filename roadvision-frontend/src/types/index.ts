@@ -14,7 +14,10 @@ export type IncidentStatus =
   | 'RESOLVED' 
   | 'REWORK_REQUIRED'
   | 'CLOSED' 
-  | 'REJECTED';
+  | 'REJECTED'
+  | 'WITHDRAWN'
+  | 'DISPUTED'
+  | 'DUPLICATE';
 
 export type EvidenceStage = 
   | 'INSPECTION' 
